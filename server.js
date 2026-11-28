@@ -778,6 +778,10 @@ const io = new Server(server, {
     pingTimeout: 10000
 });
 
+// 🏷️ White-label scorecards for clients (their own name/logo/domain) — a no-op
+// for every request whose Host isn't listed in clients.json. See whitelabel.js.
+app.use(require('./whitelabel').middleware);
+
 app.use(express.static(__dirname, {
     setHeaders(res, filePath) {
         // Same reasoning as sendHtmlNoCache() below: never let a browser or
