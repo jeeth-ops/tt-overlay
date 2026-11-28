@@ -159,6 +159,13 @@ function middleware(req, res, next) {
         return res.redirect(302, '/');
     }
 
+    // list for the panels' "Client Scorecard Link" (name + domain only; main site only)
+    if (req.path === '/api/whitelabel/clients' && !byHost[cleanHost(req)]) {
+        return res.json(Object.values(clients)
+            .filter(x => x.domains && x.domains.length)
+            .map(x => ({ slug: x.slug, name: x.name || x.slug, domain: String(x.domains[0]).toLowerCase() })));
+    }
+
     const c = clientFor(req);
     if (!c) return next();
 
