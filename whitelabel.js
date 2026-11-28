@@ -49,8 +49,6 @@ function readCookie(req, name) {
 function esc(s) {
     return String(s == null ? '' : s).replace(/[&<>"']/g, ch => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[ch]));
 }
-// for text dropped inside a JS string / replace() — no regex specials, no $ patterns
-function lit(s) { return String(s == null ? '' : s).replace(/\$/g, '$$$$'); }
 
 // Which client (if any) is this request for?
 function clientFor(req) {
@@ -112,19 +110,34 @@ async function proxyMedia(req, res, url) {
     Readable.fromWeb(r.body).on('error', () => res.end()).pipe(res);
 }
 
-function brandHtml(html, c) {
-    const name = c.name || 'Scorecard';
+// The name is dropped into HTML text AND into JS strings of the page, so it is
+// made safe for both: no quotes/backslashes/brackets/$ that could break either.
+function safeName(n) {
+    return String(n == null ? '' : n).replace(/['`]/g, '\u2019').replace(/[<>"\\$\u0000-\u001f]/g, '').replace(/\s+/g, ' ').trim();
+}
+function slugName(n) { return safeName(n).replace(/[^A-Za-z0-9]+/g, '') || 'Scorecard'; }
+
+// Every "All Sports Live" (any spelling/case) in a page or script → the client's name.
+// File names and storage keys (AllSportsLive_…, allsportslive-…) get the plain slug.
+// "allsportslivestreams…" (the real web address / sign-in domain) is left alone.
+function brandText(s, c) {
+    const name = safeName(c.name) || 'Scorecard';
+    const slug = slugName(c.name);
     const logo = c.logo || '/favicon.ico';
-    html = html
-        // page title / description
-        .replace(/All Sports Live/g, lit(name))
-        .replace(/AllSportsLive/g, lit(String(name).replace(/\s+/g, '')))
-        // links that pointed at the main site
+    return s
         .replace(/https:\/\/allsportslivestreams\.com\/?/g, '/')
-        // the site logo (header image is inlined as base64, footer/other use /logo.png)
-        .replace(/\/logo\.png/g, lit(logo))
+        .replace(/allsportslive(?!streams)(?=[_-])/gi, () => slug)
+        .replace(/all ?sports ?live(?!streams)/gi, m => (m === m.toUpperCase() ? name.toUpperCase() : name))
+        .replace(/\/logo\.png/g, () => logo);
+}
+
+function brandHtml(html, c) {
+    const name = safeName(c.name) || 'Scorecard';
+    const logo = c.logo || '/favicon.ico';
+    html = brandText(html, c)
+        // the header logo is an inlined base64 image
         .replace(/(<div id="brandbar">[\s\S]*?<img[^>]*?src=")[^"]*(")/, (m, a, b) => a + esc(logo) + b);
-    const cfg = { name, logo, tagline: c.tagline || '', accent: c.accent || '' };
+    const cfg = { name, logo, tagline: safeName(c.tagline), accent: /^#[0-9a-f]{3,8}$/i.test(c.accent || '') ? c.accent : '' };
     const inject = '<script>window.__WL=' + JSON.stringify(cfg).replace(/</g, '\\u003c') + ';</script>'
         + '<style>.visit-btn{display:none!important}'
         + (cfg.accent ? ':root{--accent:' + cfg.accent + '}' : '') + '</style>'
@@ -141,7 +154,7 @@ function sendBranded(res, file, c) {
 }
 
 function footerJs(c) {
-    const name = JSON.stringify(c.name || '');
+    const name = JSON.stringify(safeName(c.name));
     return '(function(){function r(){var l=document.querySelectorAll("[data-asl-footer]");for(var i=0;i<l.length;i++){'
         + 'l[i].style.cssText="text-align:center;padding:14px;font:500 12px system-ui,sans-serif;opacity:.65";'
         + 'l[i].textContent="\\u00a9 "+new Date().getFullYear()+" "+' + name + ';}}'
@@ -212,6 +225,12 @@ function middleware(req, res, next) {
         return sendBranded(res, 'score-tournament.html', c);
     }
     if (p === '/cricket-scorecard') return sendBranded(res, 'cricket-scorecard.html', c);
+    if (p === '/clip-player.js') {   // the video player has the site logo + name inside it
+        return fs.readFile(path.join(__dirname, 'clip-player.js'), 'utf8', (err, js) => {
+            if (err) return res.status(500).end();
+            res.type('js').set('Cache-Control', 'no-cache').send(brandText(js, c));
+        });
+    }
     if (p.startsWith('/score/match/')) return next();       // redirects to /cricket-scorecard
 
     if (p.startsWith('/api/public/tournament/')) {
