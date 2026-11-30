@@ -803,6 +803,12 @@
         <label class="csm-f">Header style ${seg('style.header', [['glass', 'Glass'], ['solid', 'Solid colour'], ['minimal', 'Minimal']])}</label>
         <label class="csm-f">Logo position ${seg('style.logoPosition', [['left', 'Left'], ['center', 'Centre']])}</label>
       </div>
+      <div class="csm-card csm-form"><h3 class="full" style="margin:0">Client details</h3>
+        <label class="csm-f">Organisation / client name<input class="csm-input" data-f="name" maxlength="80" value="${E(S.form.name)}" placeholder="Fine Grounds Sports Network"></label>
+        <label class="csm-f">Short name <span class="csm-hint">up to 3 letters show on the badge when there is no logo</span><input class="csm-input" data-f="shortName" maxlength="20" value="${E(S.form.shortName)}" placeholder="FGSN"></label>
+        <label class="csm-f">Website <span class="csm-hint">optional — a chip in the footer and Visit Website</span><input class="csm-input" data-f="website" maxlength="300" value="${E(S.form.website)}" placeholder="https://fgsn.com"></label>
+        <label class="csm-f">Contact <span class="csm-hint">optional — phone / e-mail, tap-to-call in the footer</span><input class="csm-input" data-f="contact" maxlength="120" value="${E(S.form.contact)}" placeholder="+91 … / info@…"></label>
+      </div>
       <div class="csm-card csm-form"><h3 class="full" style="margin:0">Text</h3>
         <label class="csm-f">Name on the scorecard<input class="csm-input" data-f="displayName" maxlength="80" value="${E(S.form.displayName)}" placeholder="FGSN Cricket"></label>
         <label class="csm-f">Tournament display name<input class="csm-input" data-f="tournamentName" maxlength="120" value="${E(S.form.tournamentName)}" placeholder="FGSN Premier League 2026"></label>
@@ -847,9 +853,10 @@
   function brandForPreview(){
     const f = S.form; if(!f) return null;
     const P = HEX.test(f.colors.primary) ? f.colors.primary : '#0a84ff';
-    return { name: f.displayName || f.name || 'Client', tag: f.tournamentName || f.headerText || 'Live match scorecard', primary: P, ink: ink(P), secondary: HEX.test(f.colors.secondary) ? f.colors.secondary : '#0b1220',
+    return { name: f.displayName || f.name || 'Client', fullName: f.name, shortName: f.shortName, tournament: f.tournamentName,
+      primary: P, ink: ink(P), secondary: HEX.test(f.colors.secondary) ? f.colors.secondary : '#0b1220', accent: HEX.test(f.colors.accent || '') ? f.colors.accent : '',
       background: f.style.background, header: f.style.header, logoPosition: f.style.logoPosition, logo: picOf('logo'), sponsor: picOf('sponsor'), banner: picOf('banner'),
-      headerText: f.tournamentName ? f.headerText : '', footerText: f.footerText, contact: f.contact };
+      headerText: f.headerText, footerText: f.footerText, contact: f.contact, website: f.website };
   }
   const pushPreview = debounce(() => {
     const fr = $('csm-pv');

@@ -1090,14 +1090,65 @@ function setup(o) {
         return new Date(Date.UTC(y, mo - 1, d)).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric', timeZone: 'UTC' });
     }
 
+    // Up to three letters for a client without a logo: its short name, else
+    // the first letters of its first two words ("Fine Grounds" → "FG").
+    function initials(name, short) {
+        const sh = String(short || '').trim();
+        if (sh && sh.length <= 3) return sh.toUpperCase();
+        const w = String(name || '?').trim().split(/\s+/).filter(Boolean);
+        if (w.length > 1) return (w[0][0] + w[1][0]).toUpperCase();
+        return (w[0] || '?').slice(0, 2).toUpperCase();
+    }
+    // A header / footer line worth showing: not empty, and not just the
+    // client's name again (that is already on the page).
+    function meaningful(text, names) {
+        const t = String(text || '').trim().toLowerCase();
+        if (!t) return false;
+        return !names.some(n => n && String(n).trim().toLowerCase() === t);
+    }
+    const ICON = {
+        web: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3a14 14 0 0 1 0 18M12 3a14 14 0 0 0 0 18"/></svg>',
+        tel: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M22 16.9v3a2 2 0 0 1-2.2 2 19.8 19.8 0 0 1-8.6-3.1 19.5 19.5 0 0 1-6-6A19.8 19.8 0 0 1 2.1 4.2 2 2 0 0 1 4.1 2h3a2 2 0 0 1 2 1.7c.1 1 .4 1.9.7 2.8a2 2 0 0 1-.5 2.1L8 9.9a16 16 0 0 0 6 6l1.3-1.3a2 2 0 0 1 2.1-.5c.9.3 1.8.6 2.8.7a2 2 0 0 1 1.7 2z"/></svg>',
+        mail: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="5" width="18" height="14" rx="2"/><path d="m3 7 9 6 9-6"/></svg>'
+    };
+    // The website and contact details as small chips a visitor can tap
+    // (call, e-mail, open the site); anything else as plain text.
+    function contactChips(website, contact) {
+        const out = [];
+        if (website) {
+            let host = website;
+            try { host = new URL(website).hostname.replace(/^www\./, ''); } catch (e) { /* keep */ }
+            out.push(`<a class="cs-chip" href="${esc(website)}" target="_blank" rel="noopener">${ICON.web}${esc(host)}</a>`);
+        }
+        String(contact || '').split(/\s*[,/|;]\s*/).map(x => x.trim()).filter(Boolean).slice(0, 3).forEach(part => {
+            if (/^[^\s@]+@[^\s@]+\.[a-z]{2,}$/i.test(part)) out.push(`<a class="cs-chip" href="mailto:${esc(part)}">${ICON.mail}${esc(part)}</a>`);
+            else if (/^\+?[\d\s().-]{7,20}$/.test(part) && part.replace(/\D/g, '').length >= 7) out.push(`<a class="cs-chip" href="tel:${esc(part.replace(/[^\d+]/g, ''))}">${ICON.tel}${esc(part)}</a>`);
+            else out.push(`<span class="cs-chip">${esc(part)}</span>`);
+        });
+        return out.join('');
+    }
+    // Like the website's own footer: flush with the bottom of the page, and
+    // at the bottom of the screen on a short page.
+    const STICK_SCRIPT = `(function(){
+  var f = document.querySelector('footer.cs-foot'); if(!f) return;
+  var q = false;
+  function stick(){ q = false; f.style.marginTop = ''; var base = parseFloat(getComputedStyle(f).marginTop) || 0;
+    var room = window.innerHeight - (f.getBoundingClientRect().bottom + window.scrollY); if(room > 0) f.style.marginTop = (base + room) + 'px'; }
+  function later(){ if(q) return; q = true; (window.requestAnimationFrame || setTimeout)(stick); }
+  window.addEventListener('resize', later); window.addEventListener('load', later);
+  if(window.MutationObserver) new MutationObserver(later).observe(document.body, { childList: true, subtree: true });
+  later();
+})();`;
+
     // The colour / style rules of a client page. html.cs-* classes carry the
     // choices so the panel's live preview can switch them without a reload.
     function brandCss(c) {
         const colors = { ...DEFAULT_COLORS, ...(c.colors || {}) };
         const P = COLOR_RE.test(colors.primary) ? colors.primary : DEFAULT_COLORS.primary;
         const S = COLOR_RE.test(colors.secondary) ? colors.secondary : DEFAULT_COLORS.secondary;
+        const A = COLOR_RE.test(colors.accent || '') ? colors.accent : `color-mix(in srgb, ${P} 55%, #ffffff)`;
         return `
-  html:root:root{ --cs-p:${P}; --cs-s:${S}; --cs-ink:${contrastInk(P)}; --accent:var(--cs-p); --accent-soft:color-mix(in srgb, var(--cs-p) 14%, transparent); --accent-contrast:var(--cs-ink); }
+  html:root:root{ --cs-p:${P}; --cs-s:${S}; --cs-a:${A}; --cs-ink:${contrastInk(P)}; --accent:var(--cs-p); --accent-soft:color-mix(in srgb, var(--cs-p) 14%, transparent); --accent-contrast:var(--cs-ink); }
   html:root:root[data-theme="light"]{ --accent:var(--cs-p); --accent-soft:color-mix(in srgb, var(--cs-p) 10%, transparent); --accent-contrast:var(--cs-ink); }
   html.cs-bg-tint body{ background:
       radial-gradient(85% 55% at 6% 0%, color-mix(in srgb, var(--cs-p) 26%, transparent), transparent 65%),
@@ -1121,58 +1172,126 @@ function setup(o) {
   #hl-studio-link{ display:none !important; }
   .vm-brand{ background:#fff var(--cs-logo, none) center/contain no-repeat !important; }
   html:not(.cs-has-logo) .vm-brand{ display:none !important; }
-  #brand-id .cs-logo{ width:34px; height:34px; border-radius:9px; display:block; object-fit:contain; background:#fff; flex:none; }
-  #brand-id .cs-mono{ width:34px; height:34px; border-radius:9px; display:grid; place-items:center; flex:none; font-weight:800; font-size:15px; background:var(--cs-p); color:var(--cs-ink); }
-  html.cs-hd-solid #brand-id .cs-mono{ background:var(--cs-ink); color:var(--cs-p); }
+  /* the brand bar: the page's own bar, the client's mark, a hairline in its colours */
+  #brandbar::after{ content:""; position:absolute; left:0; right:0; bottom:-1px; height:2px; pointer-events:none; background:linear-gradient(90deg, transparent, var(--cs-p) 18%, var(--cs-a) 82%, transparent); opacity:.85; }
+  html.cs-hd-solid #brandbar::after{ display:none; }
+  #brand-id .cs-logo{ width:36px; height:36px; border-radius:10px; display:block; object-fit:contain; background:#fff; flex:none; box-shadow:0 0 0 1px color-mix(in srgb, var(--text) 10%, transparent), 0 2px 8px rgba(0,0,0,.12); }
+  #brand-id .cs-mono{ width:36px; height:36px; border-radius:10px; display:grid; place-items:center; flex:none; font-family:var(--font-display); font-weight:800; font-size:13.5px; letter-spacing:.03em; background:linear-gradient(135deg, var(--cs-p), color-mix(in srgb, var(--cs-p) 62%, #000)); color:var(--cs-ink); box-shadow:inset 0 1px 0 rgba(255,255,255,.22), 0 2px 8px color-mix(in srgb, var(--cs-p) 30%, transparent); }
+  html.cs-hd-solid #brand-id .cs-mono{ background:var(--cs-ink); color:var(--cs-p); box-shadow:none; }
   html.cs-has-logo #brand-id .cs-mono, html:not(.cs-has-logo) #brand-id .cs-logo{ display:none; }
-  .cs-strip{ position:relative; z-index:1; max-width:1440px; margin:16px auto -2px; padding:0 24px; }
-  .cs-strip:empty, .cs-strip .cs-banner:not([src]), .cs-strip .cs-head:empty{ display:none; }
-  @media (max-width:640px){ .cs-strip{ padding:0 14px; margin-top:14px; } }
-  .cs-strip .cs-banner{ display:block; width:100%; max-height:180px; object-fit:cover; border-radius:14px; border:1px solid var(--border); }
-  .cs-strip .cs-head{ margin-top:8px; padding:10px 14px; border-radius:12px; background:var(--accent-soft); color:var(--text); font-weight:700; font-size:13.5px; line-height:1.35; overflow-wrap:anywhere; }
-  .cs-strip .cs-banner + .cs-head{ margin-top:8px; }
-  .cs-strip > :first-child{ margin-top:0; }
-  footer.cs-foot{ position:relative; z-index:1; margin-top:28px; border-top:1px solid var(--border); background:color-mix(in srgb, var(--panel) 90%, transparent); }
-  footer.cs-foot .cs-row{ max-width:1440px; margin:0 auto; padding:14px 18px; display:flex; flex-wrap:wrap; align-items:center; gap:10px 18px; font-size:12.5px; color:var(--text-dim); }
-  footer.cs-foot .cs-me{ display:flex; align-items:center; gap:8px; color:var(--text); font-weight:800; text-decoration:none; min-width:0; }
-  footer.cs-foot .cs-me img{ width:24px; height:24px; border-radius:7px; object-fit:contain; background:#fff; flex:none; }
-  footer.cs-foot .cs-me img:not([src]){ display:none; }
-  footer.cs-foot .cs-txt{ overflow-wrap:anywhere; }
-  footer.cs-foot .cs-txt:empty{ display:none; }
-  footer.cs-foot .cs-sp{ display:flex; align-items:center; gap:8px; margin-left:auto; }
-  footer.cs-foot .cs-sp.cs-none{ display:none; }
-  footer.cs-foot .cs-sp img{ height:28px; max-width:120px; object-fit:contain; }
-  @media (max-width:640px){ footer.cs-foot .cs-sp{ margin-left:0; } }`;
+  /* the tournament card: banner (always whole), tournament, header text, sponsor */
+  .cs-band{ position:relative; z-index:1; max-width:1440px; margin:16px auto 0; padding:0 24px; }
+  .cs-band:not(.on){ display:none; }
+  .cs-band .cs-card{ overflow:hidden; border-radius:var(--radius-lg, 16px); border:1px solid var(--border); background:color-mix(in srgb, var(--panel) 93%, transparent); box-shadow:var(--shadow), inset 0 1px 0 var(--card-top-light); backdrop-filter:blur(24px); -webkit-backdrop-filter:blur(24px); }
+  .cs-band .cs-ban{ position:relative; height:clamp(110px, 15vw, 210px); overflow:hidden; background:var(--panel-2); }
+  .cs-band:not(.has-banner) .cs-ban{ display:none; }
+  .cs-band .cs-ban-bg{ position:absolute; inset:-40px; background-position:center; background-size:cover; background-repeat:no-repeat; filter:blur(28px) saturate(1.1); opacity:.6; }
+  .cs-band .cs-ban img{ position:relative; display:block; width:100%; height:100%; object-fit:contain; }
+  .cs-band .cs-cap{ display:flex; align-items:center; justify-content:space-between; gap:12px 18px; flex-wrap:wrap; padding:14px 18px; }
+  .cs-band:not(.has-cap) .cs-cap{ display:none; }
+  .cs-band.has-banner .cs-cap{ border-top:1px solid var(--border); }
+  .cs-band .cs-id{ display:flex; align-items:stretch; gap:12px; min-width:0; }
+  .cs-band .cs-bar{ width:4px; border-radius:4px; background:linear-gradient(180deg, var(--cs-p), var(--cs-a)); flex:none; }
+  .cs-band .cs-tt{ min-width:0; padding:1px 0; }
+  .cs-band .cs-tour{ display:block; font-family:var(--font-display); font-weight:800; font-size:16px; letter-spacing:-.01em; color:var(--text); line-height:1.25; overflow-wrap:anywhere; }
+  .cs-band .cs-htext{ display:block; margin-top:3px; font-size:13px; color:var(--text-dim); line-height:1.4; overflow-wrap:anywhere; }
+  .cs-band .cs-tour:empty, .cs-band .cs-htext:empty{ display:none; }
+  .cs-spon{ display:flex; align-items:center; gap:10px; font-size:10.5px; font-weight:700; letter-spacing:.08em; text-transform:uppercase; color:var(--text-faint); white-space:nowrap; }
+  .cs-spon .cs-spon-logo{ display:inline-flex; align-items:center; justify-content:center; height:38px; padding:4px 8px; border-radius:10px; background:#fff; box-shadow:0 0 0 1px rgba(0,0,0,.07); }
+  .cs-spon img{ display:block; height:30px; max-width:150px; object-fit:contain; }
+  .cs-band:not(.has-sponsor) .cs-spon, footer.cs-foot:not(.has-sponsor) .cs-spon{ display:none; }
+  @media (max-width:640px){ .cs-band{ padding:0 14px; margin-top:14px; } .cs-band .cs-cap{ padding:12px 14px; } .cs-band .cs-tour{ font-size:15px; } }
+  /* the footer: the same slim, full-width bar as the website's own, in the client's name and colours */
+  footer.cs-foot{ position:relative; z-index:1; display:block; width:100%; max-width:none; margin:28px 0 0; padding:0; color:var(--text); background:color-mix(in srgb, var(--panel) 88%, transparent); border-top:1px solid var(--border); backdrop-filter:blur(14px); -webkit-backdrop-filter:blur(14px); font:500 12.5px/1.3 Inter, -apple-system, BlinkMacSystemFont, "Segoe UI", system-ui, sans-serif; }
+  footer.cs-foot::before{ content:""; position:absolute; left:0; right:0; top:-1px; height:2px; background:linear-gradient(90deg, transparent, var(--cs-p) 20%, var(--cs-a) 80%, transparent); }
+  footer.cs-foot .cs-row{ max-width:1440px; margin:0 auto; display:flex; flex-wrap:wrap; align-items:center; gap:8px 16px; padding:12px 24px; }
+  footer.cs-foot .cs-me{ display:flex; align-items:center; gap:9px; color:inherit; text-decoration:none; min-width:0; }
+  footer.cs-foot .cs-me img, footer.cs-foot .cs-mini{ width:26px; height:26px; border-radius:8px; object-fit:contain; background:#fff; flex:none; }
+  footer.cs-foot .cs-mini{ display:grid; place-items:center; background:linear-gradient(135deg, var(--cs-p), color-mix(in srgb, var(--cs-p) 62%, #000)); color:var(--cs-ink); font-weight:800; font-size:10px; letter-spacing:.03em; }
+  html.cs-has-logo footer.cs-foot .cs-mini, html:not(.cs-has-logo) footer.cs-foot .cs-me img{ display:none; }
+  footer.cs-foot .cs-me b{ font-size:13.5px; font-weight:800; letter-spacing:-.01em; white-space:nowrap; }
+  footer.cs-foot .cs-me em{ font-style:normal; color:var(--text-faint); font-size:12px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+  footer.cs-foot .cs-me em:empty{ display:none; }
+  footer.cs-foot .cs-links{ display:flex; flex-wrap:wrap; align-items:center; gap:6px; margin:0 auto; }
+  footer.cs-foot .cs-links:empty{ display:none; }
+  footer.cs-foot .cs-links:empty + .cs-spon{ margin-left:auto; }
+  footer.cs-foot:not(.has-sponsor) .cs-links:empty ~ .cs-copy{ margin-left:auto; }
+  footer.cs-foot .cs-chip{ display:inline-flex; align-items:center; gap:6px; height:28px; padding:0 11px; border-radius:99px; font-size:12px; font-weight:700; text-decoration:none; color:var(--text-dim); background:color-mix(in srgb, var(--text) 6%, transparent); transition:color .2s, background .2s; white-space:nowrap; }
+  footer.cs-foot a.cs-chip:hover{ color:var(--text); background:color-mix(in srgb, var(--cs-p) 16%, transparent); }
+  footer.cs-foot .cs-chip svg{ width:13px; height:13px; flex:none; }
+  footer.cs-foot .cs-copy{ font-size:11.5px; letter-spacing:.01em; color:var(--text-faint); white-space:nowrap; }
+  footer.cs-foot .cs-copy b{ color:var(--text-dim); font-weight:700; }
+  @media (max-width:760px){
+    footer.cs-foot .cs-row{ padding:10px 14px; gap:8px 12px; }
+    footer.cs-foot .cs-me em{ display:none; }
+    footer.cs-foot .cs-links{ order:3; width:100%; margin:0; flex-wrap:nowrap; overflow-x:auto; scrollbar-width:none; -webkit-overflow-scrolling:touch; }
+    footer.cs-foot .cs-links::-webkit-scrollbar{ display:none; }
+    footer.cs-foot .cs-spon{ margin-left:auto; }
+    footer.cs-foot .cs-copy{ order:4; width:100%; margin:0; padding-top:8px; border-top:1px solid var(--border); text-align:center; white-space:normal; font-size:11px; }
+  }
+  @media print{ footer.cs-foot{ display:none; } }`;
     }
 
     // The panel's live preview: the real page takes branding from the panel
     // (same site only) and repaints at once — nothing is saved by this.
     const LIVE_SCRIPT = `(function(){
   function q(s){ return document.querySelector(s); }
+  function qa(s){ return Array.prototype.slice.call(document.querySelectorAll(s)); }
   function set(el, v){ if(el) el.textContent = v || ''; }
+  function esc(v){ return String(v == null ? '' : v).replace(/[&<>"']/g, function(c){ return { '&':'&amp;', '<':'&lt;', '>':'&gt;', '"':'&quot;', "'":'&#39;' }[c]; }); }
+  function src(el, v){ if(!el) return; if(v) el.src = v; else el.removeAttribute('src'); }
+  function initials(name, short){ var sh = String(short || '').trim(); if(sh && sh.length <= 3) return sh.toUpperCase();
+    var w = String(name || '?').trim().split(/\\s+/).filter(Boolean); if(w.length > 1) return (w[0][0] + w[1][0]).toUpperCase(); return (w[0] || '?').slice(0, 2).toUpperCase(); }
+  function same(t, list){ t = String(t || '').trim().toLowerCase(); return !t || list.some(function(n){ return n && String(n).trim().toLowerCase() === t; }); }
+  var I = { web: ${JSON.stringify(ICON.web)}, tel: ${JSON.stringify(ICON.tel)}, mail: ${JSON.stringify(ICON.mail)} };
+  function chips(web, contact){
+    var out = [];
+    if(web){ var h = web; try{ h = new URL(/^https?:/i.test(web) ? web : 'https://' + web).hostname.replace(/^www\\./, ''); }catch(e){} out.push('<a class="cs-chip" href="#">' + I.web + esc(h) + '</a>'); }
+    String(contact || '').split(/\\s*[,/|;]\\s*/).filter(Boolean).slice(0, 3).forEach(function(p){
+      if(/^[^\\s@]+@[^\\s@]+\\.[a-z]{2,}$/i.test(p)) out.push('<a class="cs-chip" href="#">' + I.mail + esc(p) + '</a>');
+      else if(/^\\+?[\\d\\s().-]{7,20}$/.test(p) && p.replace(/\\D/g, '').length >= 7) out.push('<a class="cs-chip" href="#">' + I.tel + esc(p) + '</a>');
+      else out.push('<span class="cs-chip">' + esc(p) + '</span>');
+    });
+    return out.join('');
+  }
   window.addEventListener('message', function(e){
     if(e.origin !== location.origin || e.source !== window.parent) return;
     var d = e.data; if(!d || d.type !== 'asl-cs-brand' || !d.brand) return;
     var b = d.brand, root = document.documentElement;
     if(/^#[0-9a-f]{6}$/i.test(b.primary || '')){ root.style.setProperty('--cs-p', b.primary); root.style.setProperty('--cs-ink', b.ink || '#fff'); }
     if(/^#[0-9a-f]{6}$/i.test(b.secondary || '')) root.style.setProperty('--cs-s', b.secondary);
+    root.style.setProperty('--cs-a', /^#[0-9a-f]{6}$/i.test(b.accent || '') ? b.accent : 'color-mix(in srgb, var(--cs-p) 55%, #ffffff)');
     ['theme','tint','deep'].forEach(function(k){ root.classList.toggle('cs-bg-' + k, b.background === k); });
     ['glass','solid','minimal'].forEach(function(k){ root.classList.toggle('cs-hd-' + k, b.header === k); });
     ['left','center'].forEach(function(k){ root.classList.toggle('cs-logo-' + k, b.logoPosition === k); });
-    var name = b.name || 'Client';
-    var nm = q('#brand-text .name'); if(nm) nm.innerHTML = '<span class="name-prefix">Scorecard by </span>' + name.replace(/[&<>]/g, function(c){ return { '&':'&amp;', '<':'&lt;', '>':'&gt;' }[c]; });
-    set(q('#brand-text .tag'), b.tag || 'Live match scorecard');
-    var lg = q('#brand-id .cs-logo'); root.classList.toggle('cs-has-logo', !!b.logo);
-    if(lg){ if(b.logo) lg.src = b.logo; else lg.removeAttribute('src'); }
-    set(q('#brand-id .cs-mono'), name.slice(0,1).toUpperCase());
+    var name = b.name || 'Client', tour = b.tournament || '';
+    var head = same(b.headerText, [name, b.fullName, b.shortName, tour]) ? '' : b.headerText;
+    var foot = same(b.footerText, [name, b.fullName, b.shortName]) ? '' : b.footerText;
+    var mono = initials(name, b.shortName);
+    var nm = q('#brand-text .name'); if(nm) nm.innerHTML = '<span class="name-prefix">Scorecard by </span>' + esc(name);
+    set(q('#brand-text .tag'), b.tag || tour || head || 'Live match scorecard');
+    root.classList.toggle('cs-has-logo', !!b.logo);
+    src(q('#brand-id .cs-logo'), b.logo); src(q('footer.cs-foot .cs-me img'), b.logo);
+    set(q('#brand-id .cs-mono'), mono); set(q('footer.cs-foot .cs-mini'), mono);
     root.style.setProperty('--cs-logo', b.logo ? 'url("' + String(b.logo).replace(/"/g, '%22') + '")' : 'none');
-    var ban = q('.cs-strip .cs-banner'); if(ban){ if(b.banner) ban.src = b.banner; else ban.removeAttribute('src'); }
-    set(q('.cs-strip .cs-head'), b.headerText || '');
-    set(q('footer.cs-foot .cs-me span'), name);
-    var fl = q('footer.cs-foot .cs-me img'); if(fl){ if(b.logo) fl.src = b.logo; else fl.removeAttribute('src'); }
-    set(q('footer.cs-foot .cs-foot-text'), b.footerText || ('\\u00a9 ' + new Date().getFullYear() + ' ' + name));
-    set(q('footer.cs-foot .cs-contact'), b.contact || '');
-    var sp = q('footer.cs-foot .cs-sp'); if(sp){ sp.classList.toggle('cs-none', !b.sponsor); var si = sp.querySelector('img'); if(si && b.sponsor) si.src = b.sponsor; }
+    var band = q('.cs-band');
+    if(band){
+      band.classList.toggle('on', !!(b.banner || head));
+      band.classList.toggle('has-banner', !!b.banner);
+      band.classList.toggle('has-cap', !!(tour || head || b.sponsor));
+      band.classList.toggle('has-sponsor', !!b.sponsor);
+      src(q('.cs-band .cs-ban img'), b.banner);
+      var bg = q('.cs-band .cs-ban-bg'); if(bg) bg.style.backgroundImage = b.banner ? 'url("' + String(b.banner).replace(/"/g, '%22') + '")' : '';
+      set(q('.cs-band .cs-tour'), tour); set(q('.cs-band .cs-htext'), head);
+    }
+    qa('.cs-spon .cs-spon-logo img').forEach(function(im){ src(im, b.sponsor); });
+    var f = q('footer.cs-foot');
+    if(f){
+      f.classList.toggle('has-sponsor', !!b.sponsor);
+      set(q('footer.cs-foot .cs-me b'), name); set(q('footer.cs-foot .cs-me em'), tour || 'Live cricket scorecard');
+      var links = q('footer.cs-foot .cs-links'); if(links) links.innerHTML = chips(b.website, b.contact);
+      var cp = q('footer.cs-foot .cs-foot-text'); if(cp){ if(foot) cp.textContent = foot; else cp.innerHTML = '\\u00a9 ' + new Date().getFullYear() + ' <b>' + esc(name) + '</b>. All rights reserved.'; }
+    }
     if(window.__CLIENT_SCORECARD__ && window.__CLIENT_SCORECARD__.brand) window.__CLIENT_SCORECARD__.brand.name = name;
     document.title = document.title.replace(/ — [^—]*$/, '') + ' — ' + name;
   });
@@ -1238,26 +1357,37 @@ function setup(o) {
             preview ? `<script>${LIVE_SCRIPT}</script>` : ''
         ].filter(Boolean).join('\n');
 
-        const brandTag = esc(tour || s.headerText || 'Live match scorecard');
+        const headerText = meaningful(s.headerText, [name, s.name, s.shortName, tour]) ? s.headerText : '';
+        const footerText = meaningful(s.footerText, [name, s.name, s.shortName]) ? s.footerText : '';
+        const brandTag = esc(tour || headerText || 'Live match scorecard');
+        const mono = esc(initials(name, s.shortName));
         const brandOpen = s.website ? `<a id="brand-id" href="${esc(s.website)}" target="_blank" rel="noopener">` : `<a id="brand-id">`;
         const brandBlock = `${brandOpen}
-    <img class="cs-logo"${logo ? ` src="${esc(logo)}"` : ''} width="34" height="34" alt="${esc(name)}">
-    <span class="cs-mono" aria-hidden="true">${esc(name.slice(0, 1).toUpperCase())}</span>
+    <img class="cs-logo"${logo ? ` src="${esc(logo)}"` : ''} width="36" height="36" alt="${esc(name)}">
+    <span class="cs-mono" aria-hidden="true">${mono}</span>
     <div id="brand-text">
       <span class="name"><span class="name-prefix">Scorecard by </span>${esc(name)}</span>
       <span class="tag">${brandTag}</span>
     </div>
   </a>`;
         const visit = s.website ? `<a class="visit-btn" href="${esc(s.website)}" target="_blank" rel="noopener">Visit Website ↗</a>` : '';
-        const showHead = s.headerText && tour; // with no tournament name, the header text is the brand bar's own tag line
-        const strip = `<div class="cs-strip">${s.bannerUrl || preview ? `<img class="cs-banner"${s.bannerUrl ? ` src="${esc(s.bannerUrl)}"` : ''} alt="${esc(name)}">` : ''}${showHead || preview ? `<div class="cs-head">${showHead ? esc(s.headerText) : ''}</div>` : ''}</div>\n`;
+        // the tournament card: only when there is a banner or a header line to show
+        const bandOn = !!(s.bannerUrl || headerText);
+        const capOn = !!(tour || headerText || s.sponsorUrl);
+        const bandCls = ['cs-band', bandOn ? 'on' : '', s.bannerUrl ? 'has-banner' : '', capOn ? 'has-cap' : '', s.sponsorUrl ? 'has-sponsor' : ''].filter(Boolean).join(' ');
+        const sponsor = `<span class="cs-spon"><span>Sponsored by</span><span class="cs-spon-logo"><img${s.sponsorUrl ? ` src="${esc(s.sponsorUrl)}"` : ''} alt="Sponsor"></span></span>`;
+        const band = `<section class="${bandCls}" aria-label="${esc(tour || name)}"><div class="cs-card">
+  <div class="cs-ban"><span class="cs-ban-bg"${s.bannerUrl ? ` style="background-image:url('${esc(s.bannerUrl)}')"` : ''}></span><img${s.bannerUrl ? ` src="${esc(s.bannerUrl)}"` : ''} alt="${esc(tour || name)}"></div>
+  <div class="cs-cap"><div class="cs-id"><span class="cs-bar" aria-hidden="true"></span><div class="cs-tt"><b class="cs-tour">${esc(tour)}</b><span class="cs-htext">${esc(headerText)}</span></div></div>${sponsor}</div>
+</div></section>\n`;
         const year = new Date().getFullYear();
-        const footer = `<footer class="cs-foot"><div class="cs-row">
-  <a class="cs-me"${s.website ? ` href="${esc(s.website)}" target="_blank" rel="noopener"` : ''}><img${logo ? ` src="${esc(logo)}"` : ''} alt=""><span>${esc(name)}</span></a>
-  <span class="cs-txt cs-foot-text">${esc(s.footerText || `© ${year} ${name}`)}</span>
-  <span class="cs-txt cs-contact">${esc(s.contact)}</span>
-  <span class="cs-sp${s.sponsorUrl ? '' : ' cs-none'}"><span>Sponsored by</span><img${s.sponsorUrl ? ` src="${esc(s.sponsorUrl)}"` : ''} alt="Sponsor"></span>
-</div></footer>`;
+        const footer = `<footer class="cs-foot${s.sponsorUrl ? ' has-sponsor' : ''}" role="contentinfo"><div class="cs-row">
+  <a class="cs-me"${s.website ? ` href="${esc(s.website)}" target="_blank" rel="noopener"` : ''}><img${logo ? ` src="${esc(logo)}"` : ''} alt="" width="26" height="26"><span class="cs-mini" aria-hidden="true">${mono}</span><b>${esc(name)}</b><em>${esc(tour || 'Live cricket scorecard')}</em></a>
+  <nav class="cs-links" aria-label="Contact">${contactChips(s.website, s.contact)}</nav>
+  ${sponsor}
+  <small class="cs-copy cs-foot-text">${footerText ? esc(footerText) : `© ${year} <b>${esc(name)}</b>. All rights reserved.`}</small>
+</div></footer>
+<script>${STICK_SCRIPT}</script>`;
 
         let html = basePage();
         html = replaceOnce(html, /<title>[\s\S]*?<\/title>/, `<title>${esc(title)}</title>`);
@@ -1265,7 +1395,7 @@ function setup(o) {
         html = replaceOnce(html, '<meta charset="UTF-8">', `<meta charset="UTF-8">\n${head}`);
         html = replaceOnce(html, /<a id="brand-id"[\s\S]*?<\/a>/, brandBlock);
         html = replaceOnce(html, /<a class="visit-btn"[^>]*>[\s\S]*?<\/a>/, visit);
-        html = replaceOnce(html, '<div id="wrap"', `${strip}<div id="wrap"`);
+        html = replaceOnce(html, '<div id="wrap"', `${band}<div id="wrap"`);
         html = replaceOnce(html, /<footer class="asl-foot" data-asl-footer><\/footer>/, footer);
         html = replaceOnce(html, /<script src="\/asl-footer\.js[^"]*"[^>]*><\/script>/, '');
         html = html.replace(/aria-label="AllSportsLive"/g, `aria-label="${esc(name)}"`);
