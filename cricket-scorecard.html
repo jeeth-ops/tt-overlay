@@ -8468,6 +8468,7 @@ function vmPreconnect(url){
 }
 function vmPrime(clipId, playbackUrl){
   if(!clipId || vmEl('video-modal-backdrop').classList.contains('open')) return;
+  if(clientSC()) playbackUrl = ''; // a client page plays through its own address (see openVideoModal)
   const src = playbackUrl || `${clipApiBase()}/api/clips/${encodeURIComponent(clipId)}/watch`;
   const v = vmVideo();
   if(v.getAttribute('src') === src) return;
@@ -8491,7 +8492,7 @@ document.addEventListener('mouseover', (e) => {
 // Preconnect once clips render (rows and replay buttons carry data-playback-url).
 const vmPreconnectObserver = new MutationObserver(() => {
   const el = document.querySelector('[data-playback-url]:not([data-playback-url=""])');
-  if(el){ vmPreconnect(el.dataset.playbackUrl); vmPreconnectObserver.disconnect(); }
+  if(el){ if(!clientSC()) vmPreconnect(el.dataset.playbackUrl); vmPreconnectObserver.disconnect(); }
 });
 vmPreconnectObserver.observe(document.body, { childList: true, subtree: true });
 
@@ -8504,6 +8505,10 @@ async function openVideoModal(clipId, title, playbackUrl, posterUrl){
   // Direct CDN URL first (no redirect hop = faster first frame); /watch (redirect or the
   // Range-aware Drive proxy) covers older clips and is the automatic fallback on error.
   const watch = `${clipApiBase()}/api/clips/${encodeURIComponent(clipId)}/watch`;
+  // 🏷️ A client page plays every clip through its own address (/api/clips/<id>/watch on the
+  // client's domain — the same file, the same storage) rather than putting the storage
+  // address itself in the page.
+  if(clientSC()) playbackUrl = '';
   const sources = playbackUrl && playbackUrl !== watch ? [playbackUrl, watch] : [watch];
   const dl = `${clipApiBase()}/api/clips/${encodeURIComponent(clipId)}/download`;
   vmEl('vm-dl-link').href = dl;
