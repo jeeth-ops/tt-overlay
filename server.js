@@ -121,6 +121,34 @@ app.use((req, res, next) => {
     next();
 });
 
+// 🏷️ CLIENT SCORECARDS — a match's public scorecard in a client's own
+// branding, from the same match data (see client-scorecards.js). Set up this
+// early so that, on a client's own domain, its guard answers before anything
+// else: only the client scorecard and what it needs open there — never the
+// homepage, the panels or the admin portal. Everything it reads is looked up
+// at request time (the database connects a moment after start-up).
+const clientScorecards = require('./client-scorecards').setup({
+    app,
+    rootDir: __dirname,
+    deps: {
+        db: () => mongoDb,
+        whenReady: () => whenMongoReady(),
+        matchRecords: () => matchRecordsCollection,
+        leagues: () => leaguesCollection,
+        balls: () => ballsCollection,
+        importedCommentary: () => importedCommentaryCollection,
+        publicMatchRecord: (m) => publicMatchRecord(m),
+        mapBallForPublic: (b) => mapBallForPublic(b),
+        healShotsFromLiveState: (balls, ids) => healShotsFromLiveState(balls, ids),
+        leagueKeyFor: (n) => leagueKeyFor(n),
+        SINGLE_MATCHES_LEAGUE_KEY: () => SINGLE_MATCHES_LEAGUE_KEY,
+        safeMatchId: (id) => safeMatchId(id),
+        verifyIdTokenFull: (t) => verifyIdTokenFull(t),
+        extractIdToken: (req) => extractIdToken(req),
+        isAuthorizedCreatorEmail: (e) => isAuthorizedCreatorEmail(e)
+    }
+});
+
 const server = http.createServer(app);
 
 // ================================================================
@@ -776,6 +804,39 @@ const io = new Server(server, {
     // so the overlay reconnects and re-syncs quickly.
     pingInterval: 10000,
     pingTimeout: 10000
+});
+
+// 🔒 The static file server below serves this whole project folder, which
+// also holds the server's own source code (this file, the sport servers,
+// the import/merge engines), the test suite, the local-PC helper folders and
+// the notes. None of those is ever loaded by a page — they are only
+// require()d here or run on the operator's PC — so they are answered with a
+// plain 404 instead of being downloadable by anyone who guesses the name.
+// Every file a page really loads (the panels, scorecards, overlays, their
+// .js/.css, images, launcher zips) is untouched.
+const SERVER_ONLY_FILES = new Set([
+    'server.js', 'tennis-server.js', 'volleyball-server.js',
+    'clip-media.js', 'cricket-remote.js', 'highlight-edit.js', 'highlight-wheel.js',
+    'player-helper.js', 'player-identity.js', 'scorecard-extract.js', 'scorecard-import.js',
+    'tennis-draw.js', 'tennis-report.js', 'tournament-merge.js',
+    'volleyball-pdf.js', 'volleyball-report.js', 'volleyball-stats.js',
+    'client-scorecards.js', 'package.json', 'package-lock.json'
+]);
+const SERVER_ONLY_DIRS = ['test', 'stream-engine', 'clipper-helper', 'tennis-clipper-helper', 'volleyball-clipper-helper', 'node_modules', 'media', 'recordings', 'clips'];
+function isServerOnlyPath(reqPath) {
+    let p;
+    try { p = decodeURIComponent(String(reqPath || '')); } catch (e) { return true; }
+    p = p.replace(/\\/g, '/').replace(/\/{2,}/g, '/').replace(/^\/+/, '').toLowerCase();
+    if (!p) return false;
+    const first = p.split('/')[0];
+    if (SERVER_ONLY_DIRS.includes(first)) return true;
+    if (!p.includes('/') && SERVER_ONLY_FILES.has(p)) return true;
+    if (p.endsWith('.md')) return true;
+    return false;
+}
+app.use((req, res, next) => {
+    if ((req.method === 'GET' || req.method === 'HEAD') && isServerOnlyPath(req.path)) return res.status(404).send('Not found');
+    next();
 });
 
 app.use(express.static(__dirname, {
@@ -3667,6 +3728,24 @@ app.post('/api/league/:name/live-status', requireAuthorizedCreator, async (req, 
 // ---- PUBLIC, READ-ONLY endpoints — no uid/auth, the token itself is the
 // access control, and ownerUid is never included in any response. -------
 
+// 🔒 A saved match record as the public may see it. The stored document also
+// carries the account that owns it (ownerUid — which the panel routes accept
+// as who is asking) and, for a match imported from photos, the importer's
+// email; neither belongs on a public scorecard. Everything the scorecard
+// pages read (teams, cards, innings, result, roomId, …) is left exactly as
+// stored. Returns a copy; the stored record is never touched.
+function publicMatchRecord(m) {
+    if (!m || typeof m !== 'object') return m;
+    const out = { ...m };
+    delete out.ownerUid;
+    delete out._id;
+    if (out.importSource && typeof out.importSource === 'object') {
+        out.importSource = { ...out.importSource };
+        delete out.importSource.importedBy;
+    }
+    return out;
+}
+
 // 🚀 Tiny in-memory TTL cache for the public tournament portal — this is
 // the one endpoint every one of a tournament's viewers polls repeatedly
 // (potentially thousands at once, see the 5,000-concurrent-viewer target),
@@ -3765,7 +3844,7 @@ app.get('/api/public/tournament/:token', async (req, res) => {
             success: true,
             displayName: doc.displayName || '',
             info: doc.info ? { ...doc.info, teams: (doc.info.teams || []).map(t => ({ name: t.name, short: t.short, color: t.color, logoUrl: t.logoUrl })) } : null,
-            matches,
+            matches: matches.map(publicMatchRecord),
             // roomId/matchId: most-recently-active match, for older
             // frontends. matches: every match currently live under this
             // tournament at once (see the live-status route comment above).
@@ -3805,7 +3884,7 @@ app.get('/api/public/tournament/:token/match/:matchId', async (req, res) => {
         }
 
         const match = await matchRecordsCollection.findOne({ ownerUid: doc.ownerUid, leagueKey: doc.leagueKey, matchId: req.params.matchId });
-        if (match) return res.json({ success: true, displayName: doc.displayName || '', match });
+        if (match) return res.json({ success: true, displayName: doc.displayName || '', match: publicMatchRecord(match) });
 
         // 🩹 LIVE FALLBACK FIX: this used to 404 ("Match not found") for any
         // match that hasn't been saved yet — i.e. every in-progress
@@ -3938,7 +4017,7 @@ app.get('/api/public/match/:id', async (req, res) => {
             leagueKey: SINGLE_MATCHES_LEAGUE_KEY,
             $or: [{ matchId: id }, { roomId: id }]
         });
-        if (match) return res.json({ success: true, match });
+        if (match) return res.json({ success: true, match: publicMatchRecord(match) });
 
         // 🩹 ROOM-ID MISMATCH FIX: `id` here is the match's PERMANENT
         // tournamentMatchId (what "Copy Match Link" shares), which is NEVER

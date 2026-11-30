@@ -3951,7 +3951,7 @@ function studioHref(){
   return '/highlight-studio' + (id ? '?matchId=' + encodeURIComponent(id) : '');
 }
 async function startCompile(body, filename){
-  const choice = window.HighlightOptions ? await window.HighlightOptions.ask({ title: 'One video of these clips, with titles and transitions.', studio: studioHref() }) : { format: '16:9', wheel: false };
+  const choice = window.HighlightOptions ? await window.HighlightOptions.ask({ title: 'One video of these clips, with titles and transitions.', studio: clientSC() ? null : studioHref() }) : { format: '16:9', wheel: false };
   if(!choice) return;
   body = { ...body, format: choice.format, wheel: choice.wheel };
   if(choice.format === '9:16') filename += '_Reels';
@@ -4036,7 +4036,7 @@ document.getElementById('highlights-download-card').addEventListener('click', (e
   const type = btn.dataset.hlType;
   const team = btn.dataset.hlTeam;
   if(type === 'full'){
-    startCompile({ matchId, type: 'full' }, 'AllSportsLive_Full_Match_Highlights');
+    startCompile({ matchId, type: 'full' }, `${clientSC() ? (brandName().replace(/[^A-Za-z0-9]+/g, '') || 'Match') : 'AllSportsLive'}_Full_Match_Highlights`);
     return;
   }
   const teamName = hlTeamFileName(team);
@@ -4416,7 +4416,19 @@ let latestPoints = null;
 let liveSelectedInnings = null;
 let lastSeenInningsNumber = null;
 
+/* 🏷️ CLIENT SCORECARD — the same page, dressed in a client's branding.
+   A client link (/c/<client>/m/<code>, or /m/<code> on the client's own
+   domain — see client-scorecards.js) serves THIS file with
+   window.__CLIENT_SCORECARD__ set: which match it shows (its id, never the
+   account behind it) and where its data comes from (/api/public/client/<code>,
+   the same match, the same deliveries, the same clips). Absent — every
+   normal AllSportsLive link — nothing below changes at all. */
+function clientSC(){ return (typeof window !== 'undefined' && window.__CLIENT_SCORECARD__) || null; }
+function brandName(){ const c = clientSC(); return (c && c.brand && c.brand.name) || 'All Sports Live'; }
+
 function getMatchId(){
+  const c = clientSC();
+  if(c && c.matchId) return c.matchId;
   const p = new URLSearchParams(location.search);
   return p.get('room') || p.get('match') || p.get('id') || '';
 }
@@ -4439,11 +4451,13 @@ function getClipMatchId(){ return clipScopeOverride || getMatchId(); }
 // portal) or an owner-scoped leagueName+uid pair (?league=…&uid=…, used when
 // this scorecard is opened from inside the operator's own dashboard).
 function getTournamentToken(){
+  if(clientSC()) return '';
   return new URLSearchParams(location.search).get('token') || '';
 }
 // leagueName+uid is what /api/stats/player and /api/clips/player need for
 // scope=tournament/career — owner-scoped, not the public token.
 function getLeagueCtx(){
+  if(clientSC()) return { leagueName: '', ownerUid: '' };
   const p = new URLSearchParams(location.search);
   return { leagueName: p.get('league') || p.get('leagueName') || '', ownerUid: p.get('uid') || '' };
 }
@@ -4554,10 +4568,13 @@ function showPrematch(info){
 // would really be scored in: keep asking, and open it properly once it starts.
 // (A ?room= link is the match's own room — it fills in by itself.)
 function watchMatchStart(){
-  const id = new URLSearchParams(location.search).get('match');
+  const cs = clientSC();
+  const id = cs ? cs.matchId : new URLSearchParams(location.search).get('match');
   if(!id || prematchWatch) return;
   const token = getTournamentToken();
-  const url = token
+  const url = cs
+    ? `${clipApiBase()}${cs.api}/match`
+    : token
     ? `${clipApiBase()}/api/public/tournament/${encodeURIComponent(token)}/match/${encodeURIComponent(id)}`
     : `${clipApiBase()}/api/public/match/${encodeURIComponent(id)}`;
   prematchWatch = setInterval(async () => {
@@ -4697,6 +4714,8 @@ function connectLive(matchId){
 // completed match) rather than a live broadcast — see hub-history-row
 // wiring in loadTournamentHub().
 function isHistoryMode(){
+  // a client link works like /score/match/<id>: the saved match, or the live room while it is on
+  if(clientSC()) return true;
   return new URLSearchParams(location.search).get('history') === '1';
 }
 
@@ -4789,7 +4808,10 @@ function renderFinalCommentary(){
 // blocks the rest of the scorecard from showing.
 async function loadFinalBallLog(token, matchId){
   try{
-    const url = token
+    const cs = clientSC();
+    const url = cs
+      ? `${clipApiBase()}${cs.api}/balls`
+      : token
       ? `${clipApiBase()}/api/public/tournament/${encodeURIComponent(token)}/match/${encodeURIComponent(matchId)}/balls`
       : `${clipApiBase()}/api/public/match/${encodeURIComponent(matchId)}/balls`;
     const res = await apiFetch(url);
@@ -4811,7 +4833,10 @@ async function loadMatchSnapshot(matchId){
   const token = getTournamentToken();
   const wrap = document.getElementById('wrap');
   try{
-    const url = token
+    const cs = clientSC();
+    const url = cs
+      ? `${clipApiBase()}${cs.api}/match`
+      : token
       ? `${clipApiBase()}/api/public/tournament/${encodeURIComponent(token)}/match/${encodeURIComponent(matchId)}`
       : `${clipApiBase()}/api/public/match/${encodeURIComponent(matchId)}`;
     const res = await apiFetch(url);
@@ -5385,7 +5410,7 @@ function renderFinalSnapshot(match, displayName){
   if(isFirstLoadOfThisMatch || !inningsList.some(i => i.no === finalActiveInnings)){
     finalActiveInnings = inningsList.length ? inningsList[0].no : 1;
   }
-  document.title = `${(match.teamA&&(match.teamA.short||match.teamA.name))||'Team A'} vs ${(match.teamB&&(match.teamB.short||match.teamB.name))||'Team B'} — All Sports Live`;
+  document.title = `${(match.teamA&&(match.teamA.short||match.teamA.name))||'Team A'} vs ${(match.teamB&&(match.teamB.short||match.teamB.name))||'Team B'} — ${brandName()}`;
 
   // Sections that only make sense mid-match — nothing "current" to show
   // once a match is over.
@@ -12545,7 +12570,7 @@ startWatching();
     g.fillStyle = 'rgba(255,255,255,.04)'; for(let i = -S; i < S * 2; i += 46){ g.fillRect(i, 0, 2, S); }
     // brand and tournament
     g.fillStyle = '#ffffff'; g.font = `800 34px ${disp}`; g.textBaseline = 'alphabetic';
-    g.fillText('ALL SPORTS LIVE', 72, 104);
+    g.fillText(brandName().toUpperCase(), 72, 104);
     g.fillStyle = 'rgba(255,255,255,.62)'; g.font = `600 26px ${disp}`;
     g.fillText(wrapText(g, m.tournament || 'Match insights', S - 144, 1)[0] || '', 72, 146);
     // the two sides and their scores
