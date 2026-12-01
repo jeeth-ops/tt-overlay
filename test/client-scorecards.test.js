@@ -89,7 +89,7 @@ function raw(port, method, path, headers){
   eq('a uid in the URL is not a sign-in', (await request(port, 'GET', `/api/clients?uid=${WORK.uid}`)).status, 401);
   eq('a signed-in account that is not a creator: refused', (await request(port, 'GET', '/api/client-scorecards/overview', null, as('tok-other'))).status, 403);
   r = await request(port, 'GET', '/api/client-scorecards/overview', null, as('tok-work'));
-  eq('a creator: the dashboard starts at zero (no made-up numbers)', r.json.totals, { clients: 0, activeClients: 0, activeScorecards: 0, clientMatches: 0, connectedDomains: 0, pendingDomains: 0, problemDomains: 0 });
+  eq('a creator: the dashboard starts at zero (no made-up numbers)', r.json.totals, { clients: 0, activeClients: 0, activeScorecards: 0, clientMatches: 0, connectedDomains: 0, pendingDomains: 0, problemDomains: 0, tournaments: 0, publishedTournaments: 0 });
 
   console.log('\n=== clients ===');
   eq('a client needs a name', (await request(port, 'POST', '/api/clients', { displayName: 'x' }, as('tok-work'))).json.error, 'The client / organisation name is required');
@@ -235,7 +235,7 @@ function raw(port, method, path, headers){
   await request(port, 'PUT', `/api/clients/${A.clientId}`, { seo: { indexable: true } }, as('tok-work'));
   page = await raw(port, 'GET', `/match/${link.code}`, HH);
   eq('the client allows search: indexed on its own domain only', [page.body.includes('content="index,follow"'), page.headers['x-robots-tag'], (await raw(port, 'GET', link.urls.path)).headers['x-robots-tag']], [true, undefined, 'noindex']);
-  eq('…robots.txt: the scorecards open, the API not', (await raw(port, 'GET', '/robots.txt', HH)).body, 'User-agent: *\nAllow: /match/\nDisallow: /api/\nDisallow: /m/\n');
+  eq('…robots.txt: the scorecards open, the API not', (await raw(port, 'GET', '/robots.txt', HH)).body, 'User-agent: *\nAllow: /match/\nAllow: /tournament/\nAllow: /tournaments\nDisallow: /api/\nDisallow: /m/\n');
   for (const p of ['/admin', '/cricket-panel', '/cricket-panel3', '/index.html', '/cricket-scorecard?match=m-final', `/client/fgsn/match/${link.code}`, '/api/public/tournament/tokSummer', '/api/public/match/m-single', '/api/leagues', '/api/clients', '/api/client-scorecards/overview', '/recover', '/client-preview/abc']) {
     eq(`${HOST}${p}: closed`, (await raw(port, 'GET', p, HH)).status, 404);
   }
