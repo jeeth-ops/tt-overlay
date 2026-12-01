@@ -145,7 +145,11 @@ const clientScorecards = require('./client-scorecards').setup({
         safeMatchId: (id) => safeMatchId(id),
         verifyIdTokenFull: (t) => verifyIdTokenFull(t),
         extractIdToken: (req) => extractIdToken(req),
-        isAuthorizedCreatorEmail: (e) => isAuthorizedCreatorEmail(e)
+        isAuthorizedCreatorEmail: (e) => isAuthorizedCreatorEmail(e),
+        // a client's tournament page reads the same tournament data and serves
+        // the same player / clip / highlights handlers as the AllSportsLive one
+        buildPublicTournamentPayload: (doc) => { backfillThumbPalette(doc); return buildPublicTournamentPayload(doc); },
+        publicTournamentHandlers: () => publicTournamentHandlers
     }
 });
 
@@ -3794,67 +3798,7 @@ app.get('/api/public/tournament/:token', async (req, res) => {
         backfillThumbPalette(doc);
         const cached = getCached(publicTournamentCache, req.params.token);
         if (cached) return res.json(cached);
-        const matches = await getLeagueMatches(doc.ownerUid, doc.leagueKey);
-
-        // 🩹 FIX: a "Live Now" pointer can go stale not just when a match
-        // finishes under ITS OWN tournament (already handled client-side
-        // via liveRoomAlreadyFinished) but also when the operator started
-        // scoring it under the WRONG tournament by mistake — the live
-        // ping landed on THIS tournament's doc, but the match was
-        // ultimately SAVED (and is genuinely finished) under a completely
-        // different leagueKey. The old check only ever looked at this
-        // tournament's own `matches` array, so it could never see a
-        // completion that happened elsewhere, and a finished match from
-        // another tournament kept showing as live here forever. matchId
-        // is globally unique (same source of truth used everywhere else —
-        // see findCanonicalBall etc.), so check completion across ALL
-        // leagues, not just this one, and self-heal the stored pointer
-        // once we find a stale entry.
-        const rawLiveMatches = doc.liveMatches || [];
-        let liveMatches = rawLiveMatches;
-        if (rawLiveMatches.length) {
-            const matchIds = rawLiveMatches.map(m => m.matchId).filter(Boolean);
-            const roomIds = rawLiveMatches.map(m => m.roomId).filter(Boolean);
-            const orClauses = [];
-            if (matchIds.length) orClauses.push({ matchId: { $in: matchIds } });
-            if (roomIds.length) orClauses.push({ roomId: { $in: roomIds } });
-            const finishedElsewhere = orClauses.length
-                ? await matchRecordsCollection.find(
-                    { $or: orClauses, winningTeam: { $exists: true, $ne: null } },
-                    { projection: { matchId: 1, roomId: 1 } }
-                ).toArray()
-                : [];
-            const finishedMatchIds = new Set(finishedElsewhere.map(m => m.matchId).filter(Boolean));
-            const finishedRoomIds = new Set(finishedElsewhere.map(m => m.roomId).filter(Boolean));
-            liveMatches = rawLiveMatches.filter(m =>
-                !(m.matchId && finishedMatchIds.has(m.matchId)) && !(m.roomId && finishedRoomIds.has(m.roomId))
-            );
-            if (liveMatches.length !== rawLiveMatches.length) {
-                const mostRecent = liveMatches[liveMatches.length - 1] || null;
-                await leaguesCollection.updateOne(
-                    { _id: doc._id },
-                    { $set: { liveMatches, liveRoomId: mostRecent ? mostRecent.roomId : null, liveMatchId: mostRecent ? mostRecent.matchId : null } }
-                );
-                doc.liveRoomId = mostRecent ? mostRecent.roomId : null;
-                doc.liveMatchId = mostRecent ? mostRecent.matchId : null;
-            }
-        }
-
-        const payload = {
-            success: true,
-            displayName: doc.displayName || '',
-            info: doc.info ? { ...doc.info, teams: (doc.info.teams || []).map(t => ({ name: t.name, short: t.short, color: t.color, logoUrl: t.logoUrl })) } : null,
-            matches: matches.map(publicMatchRecord),
-            // roomId/matchId: most-recently-active match, for older
-            // frontends. matches: every match currently live under this
-            // tournament at once (see the live-status route comment above).
-            live: { roomId: doc.liveRoomId || null, matchId: doc.liveMatchId || null, matches: liveMatches },
-            pointsTable: computePointsTable(matches),
-            leaderboards: computeLeaderboards(matches),
-            // the page dresses itself in its picture (or its own colours)
-            sport: normalizeSport(doc.sport, doc.displayName || doc.leagueKey),
-            thumb: publicThumb(doc.thumb)
-        };
+        const payload = await buildPublicTournamentPayload(doc);
         setCached(publicTournamentCache, req.params.token, payload, PUBLIC_CACHE_TTL_MS);
         res.json(payload);
     } catch (err) {
@@ -3862,6 +3806,74 @@ app.get('/api/public/tournament/:token', async (req, res) => {
         res.status(500).json({ success: false, error: 'Could not load tournament' });
     }
 });
+
+// The tournament portal's data for one tournament doc (its matches, live
+// pointer, points table, leaderboards, picture) — the one place it is put
+// together: GET /api/public/tournament/:token above, and a client's branded
+// tournament page (client-scorecards.js), which reads the very same data.
+async function buildPublicTournamentPayload(doc) {
+    const matches = await getLeagueMatches(doc.ownerUid, doc.leagueKey);
+
+    // 🩹 FIX: a "Live Now" pointer can go stale not just when a match
+    // finishes under ITS OWN tournament (already handled client-side
+    // via liveRoomAlreadyFinished) but also when the operator started
+    // scoring it under the WRONG tournament by mistake — the live
+    // ping landed on THIS tournament's doc, but the match was
+    // ultimately SAVED (and is genuinely finished) under a completely
+    // different leagueKey. The old check only ever looked at this
+    // tournament's own `matches` array, so it could never see a
+    // completion that happened elsewhere, and a finished match from
+    // another tournament kept showing as live here forever. matchId
+    // is globally unique (same source of truth used everywhere else —
+    // see findCanonicalBall etc.), so check completion across ALL
+    // leagues, not just this one, and self-heal the stored pointer
+    // once we find a stale entry.
+    const rawLiveMatches = doc.liveMatches || [];
+    let liveMatches = rawLiveMatches;
+    if (rawLiveMatches.length) {
+        const matchIds = rawLiveMatches.map(m => m.matchId).filter(Boolean);
+        const roomIds = rawLiveMatches.map(m => m.roomId).filter(Boolean);
+        const orClauses = [];
+        if (matchIds.length) orClauses.push({ matchId: { $in: matchIds } });
+        if (roomIds.length) orClauses.push({ roomId: { $in: roomIds } });
+        const finishedElsewhere = orClauses.length
+            ? await matchRecordsCollection.find(
+                { $or: orClauses, winningTeam: { $exists: true, $ne: null } },
+                { projection: { matchId: 1, roomId: 1 } }
+            ).toArray()
+            : [];
+        const finishedMatchIds = new Set(finishedElsewhere.map(m => m.matchId).filter(Boolean));
+        const finishedRoomIds = new Set(finishedElsewhere.map(m => m.roomId).filter(Boolean));
+        liveMatches = rawLiveMatches.filter(m =>
+            !(m.matchId && finishedMatchIds.has(m.matchId)) && !(m.roomId && finishedRoomIds.has(m.roomId))
+        );
+        if (liveMatches.length !== rawLiveMatches.length) {
+            const mostRecent = liveMatches[liveMatches.length - 1] || null;
+            await leaguesCollection.updateOne(
+                { _id: doc._id },
+                { $set: { liveMatches, liveRoomId: mostRecent ? mostRecent.roomId : null, liveMatchId: mostRecent ? mostRecent.matchId : null } }
+            );
+            doc.liveRoomId = mostRecent ? mostRecent.roomId : null;
+            doc.liveMatchId = mostRecent ? mostRecent.matchId : null;
+        }
+    }
+
+    return {
+        success: true,
+        displayName: doc.displayName || '',
+        info: doc.info ? { ...doc.info, teams: (doc.info.teams || []).map(t => ({ name: t.name, short: t.short, color: t.color, logoUrl: t.logoUrl })) } : null,
+        matches: matches.map(publicMatchRecord),
+        // roomId/matchId: most-recently-active match, for older
+        // frontends. matches: every match currently live under this
+        // tournament at once (see the live-status route comment above).
+        live: { roomId: doc.liveRoomId || null, matchId: doc.liveMatchId || null, matches: liveMatches },
+        pointsTable: computePointsTable(matches),
+        leaderboards: computeLeaderboards(matches),
+        // the page dresses itself in its picture (or its own colours)
+        sport: normalizeSport(doc.sport, doc.displayName || doc.leagueKey),
+        thumb: publicThumb(doc.thumb)
+    };
+}
 
 // One specific match's full scorecard within a tournament.
 app.get('/api/public/tournament/:token/match/:matchId', async (req, res) => {
@@ -5924,6 +5936,13 @@ app.post('/api/highlights/compile/:jobId/cancel', async (req, res) => {
 // repeating (and risking drifting) that check per route.
 async function resolvePublicTournamentForHighlights(req, token) {
     if (!leaguesCollection || !matchRecordsCollection || !clipsCollection) return { httpError: 503, message: 'Database not configured' };
+    // 🏷️ a client's branded tournament page: the tournament its link was
+    // made for (client-scorecards.js has already checked the link) — the
+    // owner chose to share it, so the private-tournament gate does not apply
+    if (req.csTournamentDoc) {
+        const d = req.csTournamentDoc;
+        return { doc: d, ownerUid: d.ownerUid, leagueKey: d.leagueKey, displayName: d.displayName || '', matches: await getLeagueMatches(d.ownerUid, d.leagueKey) };
+    }
     const doc = await leaguesCollection.findOne({ publicToken: token });
     if (!doc) return { httpError: 404, message: 'Tournament not found' };
     if (await isPrivateLeagueDoc(doc)) {
@@ -5933,6 +5952,10 @@ async function resolvePublicTournamentForHighlights(req, token) {
     const matches = await getLeagueMatches(doc.ownerUid, doc.leagueKey);
     return { doc, ownerUid: doc.ownerUid, leagueKey: doc.leagueKey, displayName: doc.displayName || '', matches };
 }
+
+// The routes below, by name — a client's branded tournament page
+// (client-scorecards.js) serves the same handlers for its tournament.
+const publicTournamentHandlers = {};
 
 // Which opponent this player faced in one saved match — same lookup
 // score-tournament.html's own buildMatchEntry() already does client-side
@@ -5955,7 +5978,7 @@ function opponentLabelForPlayer(match, pk) {
 // names + a clip-count per category, never clip content/video URLs, so
 // opening this list never pulls video metadata for players nobody has
 // asked about yet (section 17: metadata first, video only on demand).
-app.get('/api/public/tournament/:token/players', async (req, res) => {
+app.get('/api/public/tournament/:token/players', publicTournamentHandlers.players = async (req, res) => {
     try {
         const ctx = await resolvePublicTournamentForHighlights(req, req.params.token);
         if (ctx.httpError) return res.status(ctx.httpError).json({ success: false, error: ctx.message });
@@ -6018,7 +6041,7 @@ app.get('/api/public/tournament/:token/players', async (req, res) => {
 // bowlingWickets (wickets they took as a bowler) — plus their tournament
 // batting/bowling line (section 20), so the panel never has to make a
 // second call for the summary numbers.
-app.get('/api/public/tournament/:token/player-clips', async (req, res) => {
+app.get('/api/public/tournament/:token/player-clips', publicTournamentHandlers.playerClips = async (req, res) => {
     try {
         const ctx = await resolvePublicTournamentForHighlights(req, req.params.token);
         if (ctx.httpError) return res.status(ctx.httpError).json({ success: false, error: ctx.message });
@@ -6113,7 +6136,7 @@ function selectPlayerHighlightClips(clips, pk, category, matchKey) {
 // resolving its clip list tournament-wide. Clips are ordered
 // Tournament -> Match -> Innings -> Over -> Ball (section 6) via
 // _tourneySeq (see chronologicalClipOrder above), never by upload order.
-app.post('/api/public/tournament/:token/highlights/compile', async (req, res) => {
+app.post('/api/public/tournament/:token/highlights/compile', publicTournamentHandlers.compile = async (req, res) => {
     try {
         const ctx = await resolvePublicTournamentForHighlights(req, req.params.token);
         if (ctx.httpError) return res.status(ctx.httpError).json({ success: false, error: ctx.message });
@@ -6323,7 +6346,7 @@ function writeZipFile(entries, outFile) {
 // exact same status/download routes as every other compile job; job.kind
 // === 'zip' is what tells the download route (above) to serve it as a
 // .zip with the right Content-Type instead of a .mp4.
-app.post('/api/public/tournament/:token/highlights/compile-all-players', async (req, res) => {
+app.post('/api/public/tournament/:token/highlights/compile-all-players', publicTournamentHandlers.compileAllPlayers = async (req, res) => {
     try {
         const ctx = await resolvePublicTournamentForHighlights(req, req.params.token);
         if (ctx.httpError) return res.status(ctx.httpError).json({ success: false, error: ctx.message });

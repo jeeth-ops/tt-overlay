@@ -416,7 +416,7 @@ async function runPanelTests(o){
     await pg.waitForFunction(() => /Create a client scorecard/.test(document.getElementById('csm-main').innerText) && document.querySelector('#csm .csm-stat'), null, { timeout: 15000 });
     const totals = (await request(port, 'GET', '/api/client-scorecards/overview', null, as('tok-work'))).json.totals;
     const shown = await pg.$$eval('#csm .csm-stat', els => els.map(e => [e.querySelector('span').textContent, e.querySelector('b').textContent]));
-    eq(`${panel}: the dashboard cards show the real totals`, shown.slice(0, 5), [['Total clients', String(totals.clients)], ['Active client scorecards', String(totals.activeScorecards)], ['Total client matches', String(totals.clientMatches)], ['Connected custom domains', String(totals.connectedDomains)], ['Domains pending verification', String(totals.pendingDomains)]]);
+    eq(`${panel}: the dashboard cards show the real totals`, shown.slice(0, 6), [['Total clients', String(totals.clients)], ['Tournament pages', String(totals.publishedTournaments)], ['Active client scorecards', String(totals.activeScorecards)], ['Total client matches', String(totals.clientMatches)], ['Connected custom domains', String(totals.connectedDomains)], ['Domains pending verification', String(totals.pendingDomains)]]);
     await pg.keyboard.press('4'); await pg.keyboard.press('w'); await pg.keyboard.press('1');
     eq(`${panel}: keys pressed while it is open never score on the panel behind it`, await pg.evaluate(() => JSON.stringify(state.score)), scoreBefore);
 

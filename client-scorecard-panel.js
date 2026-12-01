@@ -414,6 +414,17 @@
   #csm .csm-sketch{border-radius:16px;overflow:hidden;border:1px solid var(--line2)}
   #csm .csm-sketch .bar{display:flex;align-items:center;gap:10px;padding:12px 14px}
   #csm .csm-sketch .body{padding:16px;background:#0f1420;color:#eef1f6}
+  #csm .csm-tgrid{display:grid;grid-template-columns:repeat(auto-fill,minmax(320px,1fr));gap:14px}
+  #csm .csm-tcard{display:flex;flex-direction:column;overflow:hidden;border-radius:18px;background:var(--card);border:1px solid var(--line)}
+  #csm .csm-tcover{position:relative;aspect-ratio:16/6;background:linear-gradient(135deg,var(--tc,var(--acc)),color-mix(in srgb,var(--tc,var(--acc)) 40%,#000));overflow:hidden}
+  #csm .csm-tcover img{width:100%;height:100%;object-fit:cover;display:block}
+  #csm .csm-tcover .csm-pill{position:absolute;top:10px;left:10px;background:rgba(255,255,255,.92);color:#12161f}
+  #csm .csm-tcover .csm-pill.t-live{background:#ff453a;color:#fff}
+  #csm .csm-tcover .csm-pub{position:absolute;top:10px;left:auto;right:10px}
+  #csm .csm-tbody{padding:14px 16px 16px;display:flex;flex-direction:column;gap:10px}
+  #csm .csm-tlogo{width:44px;height:44px;border-radius:12px;background:#fff;object-fit:contain;flex:none;margin-top:-34px;border:2px solid var(--bg2);box-shadow:0 4px 12px rgba(0,0,0,.25)}
+  #csm .csm-ostats{display:grid;grid-template-columns:repeat(auto-fill,minmax(140px,1fr));gap:10px;margin-top:18px}
+  #csm .csm-ostats .csm-stat{padding:12px 14px} #csm .csm-ostats .csm-stat b{font-size:22px}
   @media (max-width:980px){ #csm .csm-split{grid-template-columns:1fr} #csm .csm-sticky{position:static} }
   @media (max-width:640px){
     #csm .csm-top{padding:10px 12px;gap:8px;flex-wrap:wrap} #csm .csm-nav{order:3;margin-left:0;width:100%;justify-content:center}
@@ -476,6 +487,8 @@
     preview: null,        // { url, client } for the editor iframe
     linkSel: null,        // the link shown in a client's public-link card
     domainDraft: { domain: '', sub: 'scorecard', provider: '' },
+    clientTournaments: [], tournaments: null, tq: '', tpicked: new Set(),
+    tcode: null, tform: null, tpics: {}, tpreview: null,
     providerTab: {},
     busy: false, err: ''
   };
@@ -512,21 +525,22 @@
   }
   async function loadClient(id, quiet){
     try {
-      const d = await api('GET', `/api/clients/${encodeURIComponent(id)}`);
-      S.client = d.client; S.clientLinks = d.links || []; S.clientDomains = d.domains || [];
+      const [d, t] = await Promise.all([api('GET', `/api/clients/${encodeURIComponent(id)}`), api('GET', `/api/clients/${encodeURIComponent(id)}/tournaments`).catch(() => ({ tournaments: [] }))]);
+      S.client = d.client; S.clientLinks = d.links || []; S.clientDomains = d.domains || []; S.clientTournaments = t.tournaments || [];
       if(!S.linkSel || !S.clientLinks.some(l => l.code === S.linkSel)) S.linkSel = S.clientLinks[0] ? S.clientLinks[0].code : null;
     } catch(e){ if(!quiet) toastMsg(e.message, 'bad'); if(e.status === 404){ S.view = 'clients'; S.clientId = null; } }
   }
 
   /* ============================== rendering ============================== */
   function render(){
-    root.querySelectorAll('.csm-nav button').forEach(b => b.classList.toggle('on', (b.dataset.v === 'home' && S.view === 'home') || (b.dataset.v === 'clients' && (S.view === 'clients' || S.view === 'client'))));
+    root.querySelectorAll('.csm-nav button').forEach(b => b.classList.toggle('on', (b.dataset.v === 'home' && S.view === 'home') || (b.dataset.v === 'clients' && (S.view === 'clients' || S.view === 'client' || S.view === 'tournament'))));
     const main = $('csm-main');
     let html;
     if(S.err && !S.clients) html = vError();
     else if(!S.clients) html = `<div class="csm-wrap"><div class="csm-empty"><div class="ic">⏳</div>Loading your clients…</div></div>`;
     else if(S.view === 'wizard') html = vWizard();
     else if(S.view === 'client') html = S.client ? vClient() : `<div class="csm-wrap"><div class="csm-empty">Loading…</div></div>`;
+    else if(S.view === 'tournament') html = S.client && S.tform ? vTournamentEditor() : `<div class="csm-wrap"><div class="csm-empty">Loading…</div></div>`;
     else if(S.view === 'clients') html = `<div class="csm-wrap">${vDirectory(true)}</div>`;
     else html = vHome();
     main.innerHTML = html;
@@ -556,7 +570,7 @@
       </div>
       ${vThisMatch()}
       <div class="csm-stats">
-        ${stat(t.clients, 'Total clients')}${stat(t.activeScorecards, 'Active client scorecards')}${stat(t.clientMatches, 'Total client matches')}
+        ${stat(t.clients, 'Total clients')}${stat(t.publishedTournaments, 'Tournament pages')}${stat(t.activeScorecards, 'Active client scorecards')}${stat(t.clientMatches, 'Total client matches')}
         ${stat(t.connectedDomains, 'Connected custom domains')}${stat(t.pendingDomains, 'Domains pending verification')}${stat(recent.length, 'Recently generated links')}
       </div>
       ${recent.length ? `<div class="csm-card"><h3>Recently generated links</h3>${vLinkTable(recent, { showClient: true, compact: true })}</div>` : ''}
@@ -626,11 +640,12 @@
       <div class="csm-row" style="flex-wrap:nowrap">${avatar(c)}<div style="min-width:0;flex:1"><div class="csm-name">${E(c.displayName)}</div>
         <div class="csm-small csm-muted" style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${E(c.tournamentName || c.name)}</div></div>
         <span class="csm-pill ${c.active ? 't-ok' : 't-bad'}"><i></i>${c.active ? 'Active' : 'Disabled'}</span></div>
-      <div class="csm-kv"><div><b>${c.stats.matches}</b><span>Matches</span></div><div><b>${c.stats.active}</b><span>Active links</span></div><div><b><span class="csm-av sm" style="display:inline-block;width:16px;height:16px;border-radius:5px;background:${E(c.colors.primary)};vertical-align:-2px"></span></b><span class="csm-mono">${E(c.colors.primary)}</span></div></div>
+      <div class="csm-kv"><div><b>${c.stats.tournaments || 0}</b><span>Tournaments</span></div><div><b>${c.stats.matches}</b><span>Matches</span></div><div><b>${c.stats.active}</b><span>Active links</span></div></div>
       <div class="csm-row csm-between"><span>${d ? domainPill(d.status) : domainPill('none')}</span><span class="csm-small csm-faint">Updated ${E(ago(c.stats.lastActivityAt || c.updatedAt))}</span></div>
       <div class="csm-row">
         <button type="button" class="csm-btn sm pri" data-a="open-client" data-id="${E(c.clientId)}">Open</button>
         <button type="button" class="csm-btn sm" data-a="open-client" data-id="${E(c.clientId)}" data-tab="branding">Edit branding</button>
+        <button type="button" class="csm-btn sm" data-a="open-client" data-id="${E(c.clientId)}" data-tab="tournaments">Tournaments</button>
         <button type="button" class="csm-btn sm" data-a="open-client" data-id="${E(c.clientId)}" data-tab="matches">Matches</button>
         <button type="button" class="csm-btn sm" data-a="open-client" data-id="${E(c.clientId)}" data-tab="domain">Domain</button>
         <button type="button" class="csm-btn sm" data-a="client-preview" data-id="${E(c.clientId)}">Preview</button>
@@ -695,15 +710,16 @@
     const c = S.client;
     const d = bestDomain(S.clientDomains);
     const sel = S.clientLinks.find(l => l.code === S.linkSel) || S.clientLinks[0];
-    const tabs = [['matches', `Matches <span class="csm-faint">${S.clientLinks.length}</span>`], ['branding', 'Branding'], ['domain', 'Custom Domain'], ['settings', 'Settings']];
+    const tabs = [['tournaments', `Tournament Pages <span class="csm-faint">${S.clientTournaments.length}</span>`], ['matches', `Match Scorecards <span class="csm-faint">${S.clientLinks.length}</span>`], ['branding', 'Branding'], ['domain', 'Custom Domain'], ['settings', 'Settings']];
     return `<div class="csm-wrap">
       <button type="button" class="csm-btn ghost sm" data-a="go" data-v="clients">‹ All clients</button>
       <div class="csm-row csm-between" style="margin-top:14px">
         <div class="csm-row" style="flex-wrap:nowrap;min-width:0">${avatar(c, 'lg')}<div style="min-width:0"><h1 style="font-size:26px">${E(c.displayName)}</h1>
           <div class="csm-muted">${E(c.name)}${c.tournamentName ? ' · ' + E(c.tournamentName) : ''}</div>
           <div class="csm-row" style="margin-top:6px"><span class="csm-pill t-ok"><i></i>Client branding configured</span><span class="csm-pill ${c.active ? 't-ok' : 't-bad'}"><i></i>${c.active ? 'Active' : 'Disabled'}</span></div></div></div>
-        <div class="csm-row"><button type="button" class="csm-btn" data-a="client-preview" data-id="${E(c.clientId)}">👁 Preview</button><button type="button" class="csm-btn pri" data-a="assign-open">＋ Assign matches</button></div>
+        <div class="csm-row"><button type="button" class="csm-btn" data-a="client-preview" data-id="${E(c.clientId)}">👁 Preview</button><button type="button" class="csm-btn pri" data-a="t-add-open">＋ Add tournament</button><button type="button" class="csm-btn" data-a="assign-open">＋ Assign matches</button></div>
       </div>
+      ${vClientOverview()}
       <div class="csm-split" style="margin-top:20px;grid-template-columns:minmax(0,1.4fr) minmax(0,1fr)">
         <div class="csm-card">
           <h3>Public scorecard link</h3>
@@ -721,7 +737,7 @@
         </div>
       </div>
       <div class="csm-tabs2" role="tablist">${tabs.map(([k, v]) => `<button type="button" role="tab" class="${S.tab === k ? 'on' : ''}" data-a="tab" data-v="${k}">${v}</button>`).join('')}</div>
-      <div id="csm-tab">${S.tab === 'branding' ? vBranding(false) : S.tab === 'domain' ? vDomain() : S.tab === 'settings' ? vSettings() : vMatches()}</div>
+      <div id="csm-tab">${S.tab === 'branding' ? vBranding(false) : S.tab === 'domain' ? vDomain() : S.tab === 'settings' ? vSettings() : S.tab === 'tournaments' ? vTournaments() : vMatches()}</div>
     </div>`;
   }
   function vMatches(){
@@ -868,6 +884,8 @@
     if(e.origin !== location.origin || !e.data || e.data.type !== 'asl-cs-ready') return;
     const fr = $('csm-pv');
     if(fr && e.source === fr.contentWindow && S.form) pushPreview();
+    const tf = $('csm-tpv');
+    if(tf && e.source === tf.contentWindow && S.tform) pushTPreview();
   });
   async function ensurePreview(clientId){
     if(S.preview && S.preview.clientId === clientId) return;
@@ -1006,14 +1024,14 @@
   }
 
   /* ------------------------------ the wizard ------------------------------ */
-  const WIZ = ['Client information', 'Brand identity', 'Assign matches', 'Public link', 'Ready to share'];
+  const WIZ = ['Client information', 'Brand identity', 'Tournaments & matches', 'Public links', 'Ready to share'];
   function vWizard(){
     const w = S.wiz;
     const steps = `<div class="csm-steps">${WIZ.map((t, i) => `<div class="csm-step${i + 1 === w.step ? ' on' : i + 1 < w.step ? ' done' : ''}"><i>${i + 1 < w.step ? '✓' : i + 1}</i>${t}</div>`).join('')}</div>`;
     let body = '';
     if(w.step === 1) body = vWiz1();
     else if(w.step === 2) body = vBranding(true);
-    else if(w.step === 3) body = vAssign(true);
+    else if(w.step === 3) body = `<div class="csm-card csm-col" style="margin-bottom:14px"><div class="csm-row csm-between"><h3 style="margin:0">Tournament pages</h3><span class="csm-small csm-muted">${S.tpicked.size} selected</span></div><div class="csm-small csm-muted">A whole tournament — fixtures, results, points table, leaderboards — with every match opening as this client's scorecard.</div>${vTourPicker(w.clientId, true)}</div>${vAssign(true)}`;
     else if(w.step === 4) body = vWiz4();
     else body = vReady();
     const nav = w.step < 5 ? `<div class="csm-row csm-between" style="margin-top:18px;position:sticky;bottom:0;padding:14px 0;background:linear-gradient(transparent,var(--bg) 35%)">
@@ -1068,27 +1086,312 @@
     </div>`;
   }
   function vWiz4(){
-    const links = S.wiz.links || [];
-    if(!links.length) return `<div class="csm-card csm-empty"><div class="ic">🔗</div><h2>No match picked</h2><p class="csm-muted">The client is saved. Add a match any time from its Matches tab — its link is made at once.</p></div>`;
-    return `<div class="csm-card csm-col"><div class="csm-note okk">✓ ${links.length} public link${links.length === 1 ? '' : 's'} generated — they work right now, on any phone, without a domain.</div>
+    const links = S.wiz.links || [], tours = S.wiz.tours || [];
+    if(!links.length && !tours.length) return `<div class="csm-card csm-empty"><div class="ic">🔗</div><h2>Nothing picked</h2><p class="csm-muted">The client is saved. Add a tournament or a match any time from its profile — the link is made at once.</p></div>`;
+    return `<div class="csm-card csm-col"><div class="csm-note okk">✓ ${tours.length ? `${tours.length} tournament page${tours.length === 1 ? '' : 's'}` : ''}${tours.length && links.length ? ' and ' : ''}${links.length ? `${links.length} match link${links.length === 1 ? '' : 's'}` : ''} generated — they work right now, on any phone, without a domain.</div>
+      ${tours.map(t => `<div><div class="csm-small csm-muted" style="margin-bottom:6px">🏆 ${E(t.name)} — tournament page</div><div class="csm-row" style="flex-wrap:nowrap"><div class="csm-url" style="flex:1"><span>${E(tUrl(t))}</span></div><button type="button" class="csm-btn sm pri" data-a="t-copy" data-t="${E(t.code)}">Copy</button></div></div>`).join('')}
       ${links.map(l => `<div><div class="csm-small csm-muted" style="margin-bottom:6px">${E(l.match && l.match.found ? `${l.match.teamA} vs ${l.match.teamB}` : l.label)}</div><div class="csm-row" style="flex-wrap:nowrap"><div class="csm-url" style="flex:1"><span>${E(shareUrl(l))}</span></div><button type="button" class="csm-btn sm pri" data-a="link-copy" data-code="${E(l.code)}">Copy</button></div></div>`).join('')}
-      <div class="csm-hint">The address is made for you: <span class="csm-mono">${E(location.host)}/client/${E((links[0].client || {}).slug || '')}/match/…</span>. After a custom domain is connected, the client's own address is used instead — the same links keep working.</div></div>`;
+      <div class="csm-hint">The addresses are made for you. After a custom domain is connected, the client's own address is used instead — the same links keep working.</div></div>`;
   }
   function vReady(){
     const w = S.wiz || {};
     const l = S.ready || (w.links || [])[0];
+    const tt = S.treadyT || (w.tours || [])[0];
     const c = (l && l.client) || S.client || clientById(w.clientId) || {};
     return `<div class="csm-split" style="grid-template-columns:minmax(0,1fr) minmax(0,1.1fr)">
       <div class="csm-card csm-ready">
         <div class="tick">✓</div><h2>YOUR CLIENT SCORECARD IS READY</h2>
         <div class="csm-row" style="justify-content:center;margin:16px 0">${avatar(c, 'lg')}<div style="text-align:left"><b style="font-size:17px">${E(c.displayName || c.name || '')}</b><div class="csm-muted">${E(l && l.match && l.match.found ? `${l.match.teamA} vs ${l.match.teamB}` : (l ? l.label : 'No match yet'))}</div></div></div>
-        ${l ? `<div class="csm-url"><span>${E(shareUrl(l))}</span></div>
+        ${tt ? `<div class="csm-small csm-muted" style="margin:4px 0 6px">🏆 ${E(tt.name)} — tournament page</div><div class="csm-url"><span>${E(tUrl(tt))}</span></div>
+          <div class="csm-row" style="justify-content:center;margin:12px 0 18px"><button type="button" class="csm-btn pri" data-a="t-copy" data-t="${E(tt.code)}">📋 Copy tournament link</button><button type="button" class="csm-btn wa" data-a="t-wa" data-t="${E(tt.code)}">WhatsApp</button><button type="button" class="csm-btn" data-a="t-qr" data-t="${E(tt.code)}">QR code</button><button type="button" class="csm-btn" data-a="t-preview" data-t="${E(tt.code)}">👁 Preview</button></div>` : ''}
+        ${l ? `${tt ? '<div class="csm-small csm-muted" style="margin:4px 0 6px">Match scorecard</div>' : ''}<div class="csm-url"><span>${E(shareUrl(l))}</span></div>
           <div class="csm-row" style="justify-content:center;margin-top:14px"><button type="button" class="csm-btn pri" data-a="link-copy" data-code="${E(l.code)}">📋 Copy link</button><button type="button" class="csm-btn wa" data-a="link-wa" data-code="${E(l.code)}">WhatsApp</button><button type="button" class="csm-btn" data-a="link-qr" data-code="${E(l.code)}">Download QR code</button><button type="button" class="csm-btn" data-a="link-preview" data-code="${E(l.code)}">👁 Preview</button><button type="button" class="csm-btn" data-a="link-share" data-code="${E(l.code)}">Share</button></div>` : ''}
         <div class="csm-row" style="justify-content:center;margin-top:18px"><button type="button" class="csm-btn" data-a="open-client" data-id="${E(c.clientId || w.clientId || '')}" data-tab="domain">🌐 Manage custom domain</button><button type="button" class="csm-btn ghost" data-a="open-client" data-id="${E(c.clientId || w.clientId || '')}">Open client</button></div>
       </div>
-      <div class="csm-col"><h3 style="margin:0">Scorecard preview</h3>${l ? frameHtml(absolute(l.urls.path), 'ready') : '<div class="csm-card csm-empty">Add a match to see its scorecard.</div>'}</div>
+      <div class="csm-col"><h3 style="margin:0">${tt ? 'Tournament page preview' : 'Scorecard preview'}</h3>${tt ? frameHtml(absolute(tt.urls.path), 'ready') : l ? frameHtml(absolute(l.urls.path), 'ready') : '<div class="csm-card csm-empty">Add a tournament or a match to see it here.</div>'}</div>
     </div>`;
   }
+
+  /* ------------------------------ tournament pages ------------------------------ */
+  const T_STATUS = { live: ['Live', 'live'], ongoing: ['Ongoing', 'ok'], completed: ['Completed', 'mute'], upcoming: ['Upcoming', 'info'] };
+  const tUrl = (t) => t && t.urls ? (t.urls.primary || absolute(t.urls.path)) : '';
+  const findT = (code) => (S.clientTournaments || []).find(t => t.code === code) || ((S.wiz && S.wiz.tours) || []).find(t => t.code === code) || (S.treadyT && S.treadyT.code === code ? S.treadyT : null);
+  // a tournament page shaped like a link, for the QR / share helpers
+  const tAsLink = (t) => ({ code: t.code, urls: { primary: t.urls.primary, path: t.urls.path }, client: S.client || clientById(t.clientId) || {} });
+  function shareTextT(t){
+    const c = S.client || clientById(t.clientId) || {};
+    const lines = [`🏏 *${t.name}*`];
+    if(t.stats && t.stats.live) lines.push(`🔴 ${t.stats.live} match${t.stats.live === 1 ? '' : 'es'} live now`);
+    lines.push('Follow fixtures, live scores, match results, points table, teams, player statistics and available highlights.', '', 'View tournament:', tUrl(t));
+    if(c.displayName && c.displayName !== t.name) lines.push('', `— ${c.displayName}`);
+    return lines.join('\n');
+  }
+  function vClientOverview(){
+    const T = S.clientTournaments || [], L = S.clientLinks || [];
+    const sum = (k) => T.reduce((n, t) => n + ((t.stats && t.stats[k]) || 0), 0);
+    const inT = new Set(T.map(t => t.leagueKey));
+    const loose = L.filter(l => !(l.match && l.match.leagueKey && inT.has(l.match.leagueKey)));
+    const liveL = loose.filter(l => l.match && (l.match.status === 'live' || l.match.status === 'in_progress')).length;
+    const doneL = loose.filter(l => l.match && l.match.status === 'completed').length;
+    const d = bestDomain(S.clientDomains);
+    const stat = (n, label) => `<div class="csm-stat"><span>${E(label)}</span><b>${n}</b></div>`;
+    return `<div class="csm-ostats">
+      ${stat(T.length, 'Tournaments')}${stat(T.filter(t => t.published).length, 'Published pages')}${stat(sum('matches') + sum('upcoming') + loose.length, 'Total matches')}
+      ${stat(sum('live') + liveL, 'Live matches')}${stat(sum('completed') + doneL, 'Completed')}
+      <div class="csm-stat"><span>Custom domain</span><div style="margin-top:8px">${d ? domainPill(d.status) : domainPill('none')}</div></div>
+    </div>`;
+  }
+  function tCard(t){
+    const c = S.client || {};
+    const st = T_STATUS[t.status] || T_STATUS.upcoming;
+    const logo = t.images.logo || c.logoUrl;
+    return `<div class="csm-tcard" style="--tc:${E((t.overrides.colors && t.overrides.colors.primary) || (c.colors && c.colors.primary) || '#0a84ff')}">
+      <div class="csm-tcover">${t.images.cover ? `<img src="${E(t.images.cover)}" alt="" loading="lazy">` : ''}<span class="csm-pill t-${st[1]}"><i></i>${st[0]}</span>
+        <span class="csm-pill csm-pub ${t.published ? 't-ok' : 't-bad'}" style="background:rgba(255,255,255,.92)"><i></i>${t.published ? 'Published' : 'Hidden'}</span></div>
+      <div class="csm-tbody">
+        <div class="csm-row" style="flex-wrap:nowrap;align-items:flex-start">${logo ? `<img class="csm-tlogo" src="${E(logo)}" alt="">` : ''}<div style="min-width:0;flex:1"><div class="csm-name" style="white-space:normal">${E(t.name)}</div>
+          <div class="csm-small csm-muted">${E([t.name !== t.originalName ? `AllSportsLive name: ${t.originalName}` : '', t.season].filter(Boolean).join(' · ') || 'Existing AllSportsLive tournament')}</div></div></div>
+        <div class="csm-kv"><div><b>${(t.stats && t.stats.matches) || 0}</b><span>Played</span></div><div><b>${(t.stats && t.stats.live) || 0}</b><span>Live</span></div><div><b>${(t.stats && t.stats.upcoming) || 0}</b><span>Upcoming</span></div></div>
+        <div class="csm-url"><span>${E(tUrl(t))}</span></div>
+        <div class="csm-row">
+          <button type="button" class="csm-btn sm pri" data-a="t-copy" data-t="${E(t.code)}"${t.published ? '' : ' disabled'}>Copy link</button>
+          <button type="button" class="csm-btn sm wa" data-a="t-wa" data-t="${E(t.code)}"${t.published ? '' : ' disabled'}>WhatsApp</button>
+          <button type="button" class="csm-btn sm" data-a="t-preview" data-t="${E(t.code)}"${t.published ? '' : ' disabled'}>👁 Preview</button>
+          <button type="button" class="csm-btn sm" data-a="t-open" data-t="${E(t.code)}"${t.published ? '' : ' disabled'}>Open ↗</button>
+          <button type="button" class="csm-btn sm" data-a="t-share" data-t="${E(t.code)}"${t.published ? '' : ' disabled'}>Share</button>
+          <button type="button" class="csm-btn sm" data-a="t-qr" data-t="${E(t.code)}"${t.published ? '' : ' disabled'}>QR code</button>
+        </div>
+        <div class="csm-row">
+          <button type="button" class="csm-btn sm" data-a="t-edit" data-t="${E(t.code)}">🎨 Edit branding</button>
+          <button type="button" class="csm-btn sm" data-a="t-matches" data-t="${E(t.code)}">Matches shown</button>
+          <button type="button" class="csm-btn sm" data-a="t-publish" data-t="${E(t.code)}">${t.published ? '⏸ Hide page' : '▶ Publish page'}</button>
+          <button type="button" class="csm-btn sm bad" data-a="t-remove" data-t="${E(t.code)}">Remove</button>
+        </div>
+      </div>
+    </div>`;
+  }
+  function vTournaments(){
+    const T = S.clientTournaments || [];
+    const hub = T[0] && T[0].urls ? (T[0].urls.hubPrimary || absolute(T[0].urls.hubPath)) : '';
+    if(!T.length) return `<div class="csm-card csm-empty"><div class="ic">🏆</div><h2>No tournament page yet</h2><p class="csm-muted" style="max-width:520px;margin:8px auto 16px">Pick one of your existing tournaments. The client gets a full tournament page — fixtures, live scores, results, points table, leaderboards — in their branding, and every match opens as their scorecard. Nothing is copied: it is the same tournament.</p><button type="button" class="csm-btn pri big" data-a="t-add-open">＋ ADD TOURNAMENT</button></div>`;
+    return `<div class="csm-row csm-between" style="margin-bottom:12px"><div class="csm-small csm-muted">All of ${E(S.client.displayName)}'s published tournaments: <a href="${E(hub)}" target="_blank" rel="noopener" style="color:var(--acc)">${E(hub)}</a></div>
+      <button type="button" class="csm-btn pri" data-a="t-add-open">＋ ADD TOURNAMENT</button></div>
+      <div class="csm-tgrid">${T.map(tCard).join('')}</div>
+      <p class="csm-hint" style="margin-top:12px">Hide / Remove only change this client's page — the tournament, its matches, scores and clips are never changed here. Fix scores as always (panel / Edit Scorecard): the tournament page shows the fix by itself.</p>`;
+  }
+  async function loadTournaments(force){
+    if(S.tournaments && !force) return;
+    try { S.tournaments = (await api('GET', '/api/client-scorecards/tournaments')).tournaments || []; }
+    catch(e){ S.tournaments = []; toastMsg(e.message, 'bad'); }
+  }
+  function tourRow(x, cid, multi){
+    const mine = x.page && x.page.clientId === cid;
+    const other = x.page && !mine;
+    const st = T_STATUS[x.status] || T_STATUS.upcoming;
+    const checked = multi ? S.tpicked.has(x.leagueKey) : S.tpick === x.leagueKey;
+    return `<label class="csm-mi${mine ? ' dis' : ''}"><input type="${multi ? 'checkbox' : 'radio'}" name="csm-tpick" data-tpick="${E(x.leagueKey)}"${mine || checked ? ' checked' : ''}${mine ? ' disabled' : ''}>
+      <div style="flex:1;min-width:0"><b>${E(x.name)}</b><div class="csm-small csm-muted">${E([x.season, `${x.stats.matches} played`, x.stats.upcoming ? `${x.stats.upcoming} upcoming` : ''].filter(Boolean).join(' · '))}</div></div>
+      <span class="csm-pill t-${st[1]}"><i></i>${st[0]}</span>${mine ? '<span class="csm-pill t-ok">Added</span>' : other ? `<span class="csm-pill t-warn">With ${E(x.page.clientName)}</span>` : ''}</label>`;
+  }
+  function vTourPicker(cid, multi){
+    const list = S.tournaments;
+    if(!list) return `<div class="csm-empty">Loading your tournaments…</div>`;
+    const q = (S.tq || '').toLowerCase();
+    const shown = list.filter(x => !q || [x.name, x.season].join(' ').toLowerCase().includes(q));
+    return `<div class="csm-row"><input class="csm-input" type="search" style="flex:1;min-width:200px" placeholder="Search tournaments" data-f="tq" value="${E(S.tq || '')}"><button type="button" class="csm-btn sm" data-a="t-reload">↻</button></div>
+      <div class="csm-mlist" id="csm-tlist" style="margin-top:10px">${shown.length ? shown.map(x => tourRow(x, cid, multi)).join('') : '<div class="csm-empty">No tournament found. Tournaments are made on the panel (Create Tournament) — they show here at once.</div>'}</div>`;
+  }
+  async function tAddModal(){
+    S.modal = 't-add'; S.tpick = null; S.tq = '';
+    modal(`<div class="csm-row csm-between" style="margin-bottom:12px"><div><h2>Add a tournament to ${E(S.client.displayName)}</h2><div class="csm-small csm-muted">Pick an existing tournament — its page is made at once, no copy of anything.</div></div><button type="button" class="csm-btn icon ghost" data-a="modal-close" aria-label="Close">✕</button></div>
+      <div id="csm-tadd-box">${vTourPicker(S.client.clientId, false)}</div>
+      <div class="csm-row" style="margin-top:14px"><button type="button" class="csm-btn pri big" data-a="t-generate">🏆 GENERATE TOURNAMENT PAGE</button><button type="button" class="csm-btn" data-a="modal-close">Cancel</button><span class="csm-err" id="csm-tadd-err"></span></div>`, true);
+    await loadTournaments(true);
+    const box = $('csm-tadd-box'); if(box) box.innerHTML = vTourPicker(S.client.clientId, false);
+  }
+  function redrawTourList(){
+    const box = $('csm-tadd-box');
+    if(box){ box.innerHTML = vTourPicker(S.client.clientId, false); return; }
+    if(S.view === 'wizard' && S.wiz && S.wiz.step === 3){ const y = $('csm-main').scrollTop; render(); $('csm-main').scrollTop = y; }
+  }
+  // make a client's page for one tournament — asking first before moving anything
+  async function generateTournament(clientId, leagueKey){
+    const body = { leagueKey };
+    for(let i = 0; i < 3; i++){
+      try { return await api('POST', `/api/clients/${encodeURIComponent(clientId)}/tournaments`, body); }
+      catch(e){
+        if(e.code === 'OTHER_CLIENT'){
+          if(!(await confirmBox('Move this tournament?', `Its page belongs to ${e.data.clientName}. Moving it here makes a new link; the old tournament link stops working.`, 'Move it here'))) throw Object.assign(new Error('Not moved'), { quiet: true });
+          closeModal(); body.move = true; continue;
+        }
+        if(e.code === 'MATCH_CONFLICTS'){
+          const list = (e.data.conflicts || []).slice(0, 6).map(c => `${c.label || c.matchId} (${c.clientName})`).join(', ');
+          if(!(await confirmBox(`${e.data.conflicts.length} of its matches belong to another client`, `${list}. A match shows one client's branding only, so they move here with the tournament — their old links stop working.`, 'Move them here'))) throw Object.assign(new Error('Not moved'), { quiet: true });
+          closeModal(); body.move = true; continue;
+        }
+        throw e;
+      }
+    }
+    throw new Error('Could not make the tournament page');
+  }
+  function tReadyModal(t){
+    S.modal = 't-ready'; S.treadyT = t;
+    const c = S.client || clientById(t.clientId) || {};
+    modal(`<div class="csm-ready"><div class="tick">✓</div><h2>YOUR TOURNAMENT PAGE IS READY</h2>
+      <div class="csm-row" style="justify-content:center;margin:14px 0">${avatar(c, 'lg')}<div style="text-align:left"><b style="font-size:17px">${E(t.name)}</b><div class="csm-muted">${E(c.displayName || '')} · fixtures, live scores, results, points table, leaderboards</div></div></div>
+      <div class="csm-url"><span>${E(tUrl(t))}</span></div>
+      <div class="csm-row" style="justify-content:center;margin-top:14px"><button type="button" class="csm-btn pri" data-a="t-copy" data-t="${E(t.code)}">📋 Copy link</button><button type="button" class="csm-btn wa" data-a="t-wa" data-t="${E(t.code)}">WhatsApp</button><button type="button" class="csm-btn" data-a="t-qr" data-t="${E(t.code)}">QR code</button><button type="button" class="csm-btn" data-a="t-preview" data-t="${E(t.code)}">👁 Preview</button><button type="button" class="csm-btn" data-a="t-edit" data-t="${E(t.code)}">🎨 Edit branding</button></div>
+      <p class="csm-hint" style="margin-top:14px">Every match of the tournament opens from this page as ${E(c.displayName || 'the client')}'s scorecard — new fixtures appear by themselves.${t.urls.primary ? '' : ' Once a custom domain is connected, this page moves to it by itself.'}</p>
+      <button type="button" class="csm-btn ghost" style="margin-top:6px" data-a="modal-close">Done</button></div>`);
+  }
+  async function tMatchesModal(t){
+    S.modal = 't-matches'; S.tmCode = t.code;
+    modal(`<div class="csm-row csm-between" style="margin-bottom:12px"><div><h2>Matches shown — ${E(t.name)}</h2><div class="csm-small csm-muted">Untick a match to hide it from ${E((S.client || {}).displayName || 'the client')}'s page. Its score, the points table and the AllSportsLive page do not change.</div></div><button type="button" class="csm-btn icon ghost" data-a="modal-close" aria-label="Close">✕</button></div>
+      <div class="csm-mlist" id="csm-tm-list"><div class="csm-empty">Loading…</div></div>
+      <div class="csm-row" style="margin-top:14px"><button type="button" class="csm-btn pri" data-a="t-matches-save">Save</button><button type="button" class="csm-btn" data-a="modal-close">Cancel</button></div>`, true);
+    try {
+      const d = await api('GET', `/api/client-tournaments/${t.code}/matches`);
+      const box = $('csm-tm-list');
+      if(box) box.innerHTML = (d.matches || []).map(x => {
+        const st = MATCH_STATUS[x.status] || MATCH_STATUS.upcoming;
+        return `<label class="csm-mi"><input type="checkbox" data-tshow="${E(x.matchId)}"${x.hidden ? '' : ' checked'}><div style="flex:1;min-width:0"><b>${E(x.teamA || 'Team A')} <span class="csm-faint">vs</span> ${E(x.teamB || 'Team B')}</b><div class="csm-small csm-muted">${E([x.matchNo ? 'Match ' + x.matchNo : '', dateText(x.date), x.venue].filter(Boolean).join(' · '))}</div></div><span class="csm-pill t-${st[1]}"><i></i>${st[0]}</span></label>`;
+      }).join('') || '<div class="csm-empty">This tournament has no matches yet.</div>';
+    } catch(e){ const box = $('csm-tm-list'); if(box) box.innerHTML = `<div class="csm-err">${E(e.message)}</div>`; }
+  }
+  function tPreviewModal(t){
+    S.modal = 'preview';
+    modal(`<div class="csm-row csm-between"><div><h2>Preview — ${E(t.name)}</h2><div class="csm-small csm-muted">The real tournament page, as the audience sees it</div></div>
+      <div class="csm-row">${seg2()}<button type="button" class="csm-btn icon ghost" data-a="modal-close" aria-label="Close">✕</button></div></div>
+      <div class="csm-split" style="margin-top:14px;grid-template-columns:minmax(0,2.4fr) minmax(240px,1fr)">
+        <div>${frameHtml(absolute(t.urls.path), 'pvm')}</div>
+        <div class="csm-col"><div class="csm-card"><h3>Checks</h3><div class="csm-checks" id="csm-checks"><div class="w">Checking…</div></div></div>
+          <div class="csm-card"><h3>Address</h3><div class="csm-url"><span>${E(tUrl(t))}</span></div>
+          <div class="csm-row" style="margin-top:10px"><button type="button" class="csm-btn sm pri" data-a="t-copy" data-t="${E(t.code)}">Copy</button><button type="button" class="csm-btn sm" data-a="t-open" data-t="${E(t.code)}">Open ↗</button><button type="button" class="csm-btn sm" data-a="t-qr" data-t="${E(t.code)}">QR</button></div></div></div>
+      </div>`, true);
+    tRunChecks(t);
+  }
+  async function tRunChecks(t){
+    const out = [];
+    const put = () => { const box = $('csm-checks'); if(box) box.innerHTML = out.map(([ok, txt]) => `<div class="${ok === null ? 'w' : ok ? 'y' : 'n'}"><span>${ok === null ? '•' : ok ? '✓' : '✕'}</span><span>${E(txt)}</span></div>`).join(''); };
+    const c = S.client || {};
+    try {
+      const r = await fetch(t.urls.path, { cache: 'no-store' });
+      const html = await r.text();
+      out.push([r.ok, r.ok ? 'The page opens (no login needed)' : `The page does not open (${r.status})`]);
+      out.push([html.includes(`"code":"${t.code}"`), 'The address leads to this client\'s tournament page']);
+      out.push([html.includes(`</span>${E(c.displayName || '')}</span>`), `“${c.displayName}” is the name on the page`]);
+      out.push([!/All Sports Live|AllSportsLive/.test(html.replace(/<script[\s\S]*?<\/script>/g, '').replace(/<style[\s\S]*?<\/style>/g, '').replace(/<!--[\s\S]*?-->/g, '')), 'No AllSportsLive name on the page']);
+      put();
+      const d = await (await fetch(`/api/public/client-tournament/${t.code}`, { cache: 'no-store' })).json().catch(() => null);
+      const okd = d && d.success;
+      out.push([okd, okd ? `Tournament data loads: ${d.displayName}` : 'The tournament data did not load']);
+      if(okd){
+        const played = (d.matches || []).filter(m => m.upcoming !== true).length, up = (d.matches || []).length - played;
+        out.push([true, `${played} match${played === 1 ? '' : 'es'} on the page${up ? ` · ${up} upcoming` : ''} — each opens as ${c.displayName}'s scorecard`]);
+        out.push([(d.pointsTable || []).length ? true : null, (d.pointsTable || []).length ? `Points table: ${(d.pointsTable || []).length} teams (the same table as the AllSportsLive page)` : 'No points table yet']);
+        const lb = d.leaderboards || {};
+        out.push([(lb.topRuns || []).length ? true : null, (lb.topRuns || []).length ? `Leaderboards: ${(lb.topRuns || []).length} batters, ${(lb.topWickets || []).length} bowlers` : 'No leaderboard yet']);
+      }
+    } catch(e){ out.push([false, 'Could not check — ' + e.message]); }
+    put();
+  }
+
+  /* -------- the tournament's own look (on top of the client's) -------- */
+  function tformFrom(t){
+    const o = t.overrides || {};
+    return { code: t.code, slug: t.slug, originalName: t.originalName, displayName: o.displayName || '', description: o.description || '', headerText: o.headerText || '', footerText: o.footerText || '',
+      ownColors: !!(o.colors && o.colors.primary), colors: Object.assign({ primary: (S.client.colors || {}).primary || '#0a84ff', secondary: (S.client.colors || {}).secondary || '#0b1220', accent: (S.client.colors || {}).accent || '' }, o.colors || {}),
+      images: Object.assign({}, t.images || {}) };
+  }
+  const tPicOf = (k) => S.tpics[k] !== undefined ? (S.tpics[k] || '') : (S.tform.images[k] || '');
+  const T_PIC_TEXT = {
+    logo: ['Tournament logo', 'Shown in the tournament\'s hero (the client logo stays in the brand bar).'],
+    cover: ['Cover / hero picture', 'The big picture behind the tournament name; also the card on the client\'s tournaments page and the WhatsApp preview.'],
+    sponsor: ['Sponsor logo', 'This tournament\'s sponsor — instead of the client\'s own sponsor.'],
+    sponsorBanner: ['Sponsor banner', 'A wide sponsor picture under the hero, shown whole.']
+  };
+  function tPic(kind){
+    const cur = tPicOf(kind), [label, hint] = T_PIC_TEXT[kind];
+    const wide = kind === 'cover' || kind === 'sponsorBanner';
+    return `<label class="csm-f">${label}<div class="csm-pic">${cur ? `<img class="${wide ? 'wide' : ''}" src="${E(cur)}" alt="">` : '<span class="none">none</span>'}
+      <div style="flex:1;min-width:0"><div class="csm-row"><button type="button" class="csm-btn sm" data-a="tpick-img" data-v="${kind}">${cur ? 'Replace' : 'Upload'}</button>${cur ? `<button type="button" class="csm-btn sm ghost" data-a="tunpick-img" data-v="${kind}">Remove</button>` : ''}</div>
+      <div class="csm-hint" style="margin-top:6px">${hint}</div></div><input type="file" accept="image/png,image/jpeg,image/webp" data-tpic="${kind}"></div></label>`;
+  }
+  function redrawTPic(kind){
+    const inp = root.querySelector(`input[data-tpic="${kind}"]`);
+    const lab = inp && inp.closest('label.csm-f');
+    if(lab) lab.outerHTML = tPic(kind); else keepScrollRender();
+  }
+  function tColor(k, label){
+    const v = S.tform.colors[k] || '';
+    return `<label class="csm-f">${label}<div class="csm-color"><input type="color" data-tf="colors.${k}" value="${E(HEX.test(v) ? v : '#f59e0b')}"${S.tform.ownColors ? '' : ' disabled'}><input type="text" data-tf="colors.${k}" value="${E(v)}" maxlength="7"${S.tform.ownColors ? '' : ' disabled'}></div></label>`;
+  }
+  function vTournamentEditor(){
+    const f = S.tform, c = S.client;
+    const t = findT(f.code) || {};
+    return `<div class="csm-wrap">
+      <button type="button" class="csm-btn ghost sm" data-a="t-back">‹ ${E(c.displayName)} · Tournament Pages</button>
+      <div class="csm-row csm-between" style="margin-top:14px"><div><h1 style="font-size:26px">${E(f.displayName || f.originalName)}</h1><div class="csm-muted">Tournament page branding · on top of ${E(c.displayName)}'s branding · the AllSportsLive tournament is not changed</div></div>
+        <div class="csm-row"><button type="button" class="csm-btn" data-a="t-preview" data-t="${E(f.code)}">👁 Preview</button><button type="button" class="csm-btn" data-a="t-copy" data-t="${E(f.code)}">Copy link</button></div></div>
+      <div class="csm-split" style="margin-top:18px">
+        <div class="csm-col">
+          <div class="csm-card csm-form"><h3 class="full" style="margin:0">Tournament</h3>
+            <label class="csm-f full">Tournament display name<input class="csm-input" data-tf="displayName" maxlength="120" value="${E(f.displayName)}" placeholder="${E(f.originalName)}"></label>
+            <label class="csm-f full">Description <span class="csm-hint">optional — shown in the tournament's information card</span><textarea class="csm-input" data-tf="description" maxlength="1200" placeholder="About the tournament…">${E(f.description)}</textarea></label>
+            <label class="csm-f">Header line <span class="csm-hint">optional</span><input class="csm-input" data-tf="headerText" maxlength="200" value="${E(f.headerText)}" placeholder="Presented by …"></label>
+            <label class="csm-f">Footer text <span class="csm-hint">optional</span><input class="csm-input" data-tf="footerText" maxlength="200" value="${E(f.footerText)}" placeholder="© 2027 …"></label>
+            <label class="csm-f full">Page name <span class="csm-hint">in the address: …/tournament/<b>${E(f.slug)}</b> — old links keep working</span><input class="csm-input" data-tf="slug" maxlength="42" value="${E(f.slug)}"></label>
+          </div>
+          <div class="csm-card csm-col"><h3 style="margin:0">Colours</h3>
+            <label class="csm-row" style="cursor:pointer;flex-wrap:nowrap"><input type="checkbox" data-tf-own${f.ownColors ? ' checked' : ''} style="width:18px;height:18px;accent-color:var(--acc)"> <span><b>Own colours for this tournament</b><br><span class="csm-small csm-muted">Off: ${E(c.displayName)}'s colours.</span></span></label>
+            <div class="csm-colors">${tColor('primary', 'Primary')}${tColor('secondary', 'Secondary')}${tColor('accent', 'Accent')}</div>
+          </div>
+          <div class="csm-card csm-col"><h3 style="margin:0">Pictures</h3>${tPic('logo')}${tPic('cover')}${tPic('sponsor')}${tPic('sponsorBanner')}</div>
+          <div class="csm-row" style="position:sticky;bottom:0;padding:12px 0;background:linear-gradient(transparent,var(--bg) 30%)"><button type="button" class="csm-btn pri big" data-a="t-save">💾 Save tournament branding</button><button type="button" class="csm-btn" data-a="t-undo">Undo changes</button><span class="csm-err" id="csm-t-err"></span></div>
+        </div>
+        <div class="csm-sticky csm-col">
+          <div class="csm-row csm-between"><h3 style="margin:0">Live preview</h3>${seg2()}</div>
+          <div id="csm-tpv-box">${S.tpreview ? frameHtml(S.tpreview, 'tpv') : `<div class="csm-frame" style="height:420px"><div class="csm-loading">Loading the real tournament page…</div></div>`}</div>
+          <div class="csm-hint">The real tournament page — ${E(t.published === false ? 'hidden from the public right now' : 'as the audience sees it')}. Changes show here as you type; nothing is public until you save.</div>
+        </div>
+      </div>
+    </div>`;
+  }
+  function brandForTPreview(){
+    const f = S.tform, c = S.client;
+    const P = f.ownColors && HEX.test(f.colors.primary) ? f.colors.primary : ((c.colors && c.colors.primary) || '#0a84ff');
+    const sec = f.ownColors && HEX.test(f.colors.secondary) ? f.colors.secondary : ((c.colors && c.colors.secondary) || '#0b1220');
+    const acc = f.ownColors && HEX.test(f.colors.accent || '') ? f.colors.accent : ((c.colors && c.colors.accent) || '');
+    return { name: c.displayName || c.name, fullName: c.name, shortName: c.shortName, tournament: f.displayName || f.originalName,
+      primary: P, ink: ink(P), secondary: sec, accent: acc, background: c.style.background, header: c.style.header, logoPosition: c.style.logoPosition,
+      logo: c.logoUrl, sponsor: tPicOf('sponsor') || c.sponsorUrl, banner: tPicOf('sponsorBanner'), headerText: f.headerText || c.headerText, footerText: f.footerText || c.footerText,
+      contact: c.contact, website: c.website, tLogo: tPicOf('logo'), cover: tPicOf('cover'), description: f.description };
+  }
+  const pushTPreview = debounce(() => {
+    const fr = $('csm-tpv');
+    if(fr && fr.contentWindow && S.tform) try { fr.contentWindow.postMessage({ type: 'asl-cs-brand', brand: brandForTPreview() }, location.origin); } catch(e){}
+  }, 90);
+  async function ensureTPreview(code){
+    if(S.tpreviewFor === code && S.tpreview) return;
+    S.tpreviewFor = code;
+    try { S.tpreview = (await api('POST', '/api/client-scorecards/tournament-preview', { code })).url; } catch(e){ S.tpreview = null; }
+    const box = $('csm-tpv-box');
+    if(box && S.tpreview){ box.innerHTML = frameHtml(S.tpreview, 'tpv'); afterRender(); }
+  }
+  async function openTournamentEditor(code){
+    const t = findT(code); if(!t) return;
+    closeModal();
+    S.view = 'tournament'; S.tcode = code; S.tform = tformFrom(t); S.tpics = {}; S.tpreview = null; S.tpreviewFor = null;
+    render(); $('csm-main').scrollTop = 0;
+  }
+  function tBody(){
+    const f = S.tform, body = { overrides: { displayName: f.displayName, description: f.description, headerText: f.headerText, footerText: f.footerText, colors: f.ownColors ? { primary: f.colors.primary, secondary: f.colors.secondary, accent: f.colors.accent } : {} } };
+    if(f.slug && f.slug !== (findT(f.code) || {}).slug) body.slug = f.slug;
+    const imgs = {}; Object.keys(S.tpics).forEach(k => { imgs[k] = S.tpics[k]; });
+    if(Object.keys(imgs).length) body.images = imgs;
+    return body;
+  }
+  function replaceT(t){ S.clientTournaments = (S.clientTournaments || []).map(x => x.code === t.code ? t : x); }
 
   /* ------------------------------ modals ------------------------------ */
   function modal(html, wide){
@@ -1189,7 +1492,8 @@
   }
   function afterRender(){
     fitFrames();
-    root.querySelectorAll('[data-frame] iframe').forEach(f => { if(!f.__csm){ f.__csm = true; f.addEventListener('load', () => { const l = f.parentElement.querySelector('.csm-loading'); if(l) l.remove(); if(f.id === 'csm-pv') pushPreview(); }); } });
+    root.querySelectorAll('[data-frame] iframe').forEach(f => { if(!f.__csm){ f.__csm = true; f.addEventListener('load', () => { const l = f.parentElement.querySelector('.csm-loading'); if(l) l.remove(); if(f.id === 'csm-pv') pushPreview(); if(f.id === 'csm-tpv') pushTPreview(); }); } });
+    if(S.view === 'tournament' && S.tcode) ensureTPreview(S.tcode);
     if((S.view === 'client' && S.tab === 'branding') || (S.view === 'wizard' && S.wiz && S.wiz.step === 2)){
       const id = S.view === 'client' ? S.client.clientId : S.wiz.clientId;
       if(id) ensurePreview(id);
@@ -1200,7 +1504,7 @@
   /* ============================== actions ============================== */
   const go = (view) => { S.view = view; S.err = ''; render(); $('csm-main').scrollTop = 0; };
   async function openClient(id, tab){
-    S.view = 'client'; S.clientId = id; S.tab = tab || 'matches'; S.form = null; S.pics = {}; S.preview = null; S.mfilter = 'all';
+    S.view = 'client'; S.clientId = id; S.tab = tab || 'tournaments'; S.form = null; S.pics = {}; S.preview = null; S.mfilter = 'all';
     if(!S.client || S.client.clientId !== id){ S.client = null; render(); }
     await loadClient(id);
     S.form = formFrom(S.client);
@@ -1226,7 +1530,7 @@
     if(S.view === 'client') { const y = $('csm-main').scrollTop; render(); $('csm-main').scrollTop = y; }
   }
   function startWizard(){
-    S.wiz = { step: 1, clientId: null, links: [], err: '' };
+    S.wiz = { step: 1, clientId: null, links: [], tours: [], err: '' }; S.tpicked = new Set(); S.treadyT = null;
     S.form = formFrom(null); S.pics = {}; S.preview = null; S.picked = new Set(); S.mq = ''; S.mtour = ''; S.moveOther = false; S.ready = null; S.logoFit = 'fit';
     go('wizard');
   }
@@ -1245,18 +1549,26 @@
     }
     if(w.step === 2){
       S.busy = true; render();
-      try { const d = await api('PUT', `/api/clients/${w.clientId}`, brandBody()); S.pics = {}; S.form = formFrom(d.client); w.step = 3; await loadMatches(true); }
+      try { const d = await api('PUT', `/api/clients/${w.clientId}`, brandBody()); S.pics = {}; S.form = formFrom(d.client); w.step = 3; S.tpicked = new Set(); S.tq = ''; await Promise.all([loadMatches(true), loadTournaments(true)]); }
       catch(e){ w.err = e.message; }
       S.busy = false; render(); $('csm-main').scrollTop = 0; return;
     }
     if(w.step === 3){
       S.busy = true; render();
-      try { w.links = await assignPicked(w.clientId); w.step = 4; }
-      catch(e){ w.err = e.message; }
+      try {
+        w.tours = w.tours || [];
+        for(const lk of [...S.tpicked]){
+          if(w.tours.some(t => t.leagueKey === lk)) continue;
+          const d = await generateTournament(w.clientId, lk);
+          w.tours.push(d.tournament);
+        }
+        w.links = await assignPicked(w.clientId); w.step = 4;
+      }
+      catch(e){ if(!e.quiet) w.err = e.message; }
       S.busy = false; render(); $('csm-main').scrollTop = 0; return;
     }
     if(w.step === 4){
-      S.ready = w.links[0] || null; w.step = 5;
+      S.ready = w.links[0] || null; S.treadyT = (w.tours || [])[0] || null; w.step = 5;
       refreshSilently(); render(); $('csm-main').scrollTop = 0;
     }
   }
@@ -1297,7 +1609,7 @@
     const btn = root.querySelector('[data-a="quick-generate"]'); if(btn){ btn.disabled = true; btn.textContent = 'Generating…'; }
     try {
       const d = await api('POST', '/api/client-links', { clientId: c.clientId, matchId: id, leagueName: m.leagueName, roomId: m.roomId, label: m.label, move: true });
-      S.panelLink = d.link; S.ready = d.link; S.wiz = { step: 5, clientId: c.clientId, links: [d.link] };
+      S.panelLink = d.link; S.ready = d.link; S.treadyT = null; S.wiz = { step: 5, clientId: c.clientId, links: [d.link], tours: [] };
       await refreshSilently();
       go('wizard');
       toastMsg('⚡ Client scorecard ready', 'ok');
@@ -1472,6 +1784,65 @@
       catch(e){ toastMsg(e.message, 'bad'); }
     },
     'brand-save': saveBranding,
+    't-add-open': tAddModal,
+    async 't-reload'(){ await loadTournaments(true); redrawTourList(); },
+    async 't-generate'(){
+      const err = $('csm-tadd-err');
+      if(!S.tpick){ if(err) err.textContent = 'Pick a tournament first'; return; }
+      const btn = root.querySelector('[data-a="t-generate"]'); if(btn){ btn.disabled = true; btn.textContent = 'Generating…'; }
+      try {
+        const d = await generateTournament(S.client.clientId, S.tpick);
+        await loadClient(S.client.clientId, true); refreshSilently(); S.tournaments = null;
+        S.tab = 'tournaments'; render();
+        tReadyModal(findT(d.tournament.code) || d.tournament);
+        toastMsg('🏆 Tournament page ready', 'ok');
+      } catch(e){ if(!e.quiet){ const er = $('csm-tadd-err'); if(er) er.textContent = e.message; else toastMsg(e.message, 'bad'); } if(btn){ btn.disabled = false; btn.textContent = '🏆 GENERATE TOURNAMENT PAGE'; } }
+    },
+    't-copy'(el){ const t = findT(el.dataset.t); if(t) copyText(tUrl(t), '📋 Tournament link copied'); },
+    't-open'(el){ const t = findT(el.dataset.t); if(t) window.open(tUrl(t), '_blank', 'noopener'); },
+    't-wa'(el){ const t = findT(el.dataset.t); if(t) window.open('https://wa.me/?text=' + encodeURIComponent(shareTextT(t)), '_blank', 'noopener'); },
+    async 't-share'(el){
+      const t = findT(el.dataset.t); if(!t) return;
+      if(!navigator.share) return copyText(shareTextT(t), 'Share text copied');
+      try { await navigator.share({ title: t.name, text: shareTextT(t), url: tUrl(t) }); } catch(e){}
+    },
+    't-qr'(el){ const t = findT(el.dataset.t); if(t) qrModal(tAsLink(t)); },
+    't-preview'(el){ const t = findT(el.dataset.t); if(t) tPreviewModal(t); },
+    't-edit'(el){ openTournamentEditor(el.dataset.t); },
+    't-matches'(el){ const t = findT(el.dataset.t); if(t) tMatchesModal(t); },
+    async 't-matches-save'(){
+      const hidden = [...root.querySelectorAll('[data-tshow]')].filter(x => !x.checked).map(x => x.dataset.tshow);
+      try { const d = await api('PUT', `/api/client-tournaments/${S.tmCode}`, { hiddenMatches: hidden }); replaceT(d.tournament); closeModal(); toastMsg(hidden.length ? `${hidden.length} match${hidden.length === 1 ? '' : 'es'} hidden from the page` : 'Every match shows', 'ok'); keepScrollRender(); }
+      catch(e){ toastMsg(e.message, 'bad'); }
+    },
+    async 't-publish'(el){
+      const t = findT(el.dataset.t); if(!t) return;
+      if(t.published && !(await confirmBox(`Hide ${t.name}?`, 'Its tournament page shows "not available" until you publish it again. The tournament and its matches are not changed.', 'Hide page', true))) return;
+      closeModal();
+      try { const d = await api('PUT', `/api/client-tournaments/${t.code}`, { published: !t.published }); replaceT(d.tournament); toastMsg(d.tournament.published ? '▶ Tournament page published' : '⏸ Tournament page hidden', 'ok'); refreshSilently(); keepScrollRender(); }
+      catch(e){ toastMsg(e.message, 'bad'); }
+    },
+    async 't-remove'(el){
+      const t = findT(el.dataset.t); if(!t) return;
+      if(!(await confirmBox(`Remove ${t.name} from ${S.client.displayName}?`, 'Its tournament page link stops working. The tournament, its matches, scores and clips are not changed — you can add it again any time.', 'Remove', true))) return;
+      closeModal();
+      try { await api('DELETE', `/api/client-tournaments/${t.code}`); S.clientTournaments = S.clientTournaments.filter(x => x.code !== t.code); toastMsg('Removed from the client', 'ok'); refreshSilently(); keepScrollRender(); }
+      catch(e){ toastMsg(e.message, 'bad'); }
+    },
+    't-back'(){ S.view = 'client'; S.tab = 'tournaments'; S.tform = null; render(); $('csm-main').scrollTop = 0; },
+    async 't-save'(){
+      const btn = root.querySelector('[data-a="t-save"]'); if(btn){ btn.disabled = true; btn.textContent = 'Saving…'; }
+      try {
+        const d = await api('PUT', `/api/client-tournaments/${S.tform.code}`, tBody());
+        replaceT(d.tournament); S.tform = tformFrom(d.tournament); S.tpics = {};
+        const er = $('csm-t-err'); if(er) er.textContent = '';
+        toastMsg('💾 Tournament branding saved — the page shows it now', 'ok');
+      } catch(e){ const er = $('csm-t-err'); if(er) er.textContent = e.message; toastMsg(e.message, 'bad'); }
+      if(btn){ btn.disabled = false; btn.textContent = '💾 Save tournament branding'; }
+    },
+    't-undo'(){ const t = findT(S.tform.code); if(t){ S.tform = tformFrom(t); S.tpics = {}; keepScrollRender(); pushTPreview(); } },
+    'tpick-img'(el){ const inp = root.querySelector(`input[data-tpic="${el.dataset.v}"]`); if(inp) inp.click(); },
+    'tunpick-img'(el){ S.tpics[el.dataset.v] = null; redrawTPic(el.dataset.v); pushTPreview(); },
     'brand-reset'(){ S.form = formFrom(S.client); S.pics = {}; S.logoFile = null; keepScrollRender(); pushPreview(); }
   };
   function keepScrollRender(){ const y = $('csm-main').scrollTop; render(); $('csm-main').scrollTop = y; }
@@ -1487,11 +1858,26 @@
   });
   const onDirQ = debounce(() => { const d = $('csm-dir'); if(!d) return; const y = $('csm-main').scrollTop; render(); $('csm-main').scrollTop = y; const inp = root.querySelector('[data-f="dir-q"]'); if(inp){ inp.focus(); inp.setSelectionRange(inp.value.length, inp.value.length); } }, 180);
   const onMq = debounce(() => { const list = $('csm-mlist'); if(!list) return; const keep = root.querySelector('[data-f="mq"]'); const pos = keep ? keep.selectionStart : 0; redrawAssign(); const inp = root.querySelector('[data-f="mq"]'); if(inp){ inp.focus(); inp.setSelectionRange(pos, pos); } }, 160);
+  const onTq = debounce(() => { const keep = root.querySelector('[data-f="tq"]'); const pos = keep ? keep.selectionStart : 0; redrawTourList(); const inp = root.querySelector('[data-f="tq"]'); if(inp){ inp.focus(); inp.setSelectionRange(pos, pos); } }, 160);
+  root.addEventListener('input', (e) => {
+    const tf = e.target.dataset && e.target.dataset.tf;
+    if(tf && S.tform){
+      const el = e.target;
+      if(tf.startsWith('colors.')){
+        const k = tf.split('.')[1], v = el.value.trim();
+        if(el.type === 'text' && v && !HEX.test(v)) return;
+        S.tform.colors[k] = v;
+        root.querySelectorAll(`[data-tf="${tf}"]`).forEach(o => { if(o !== el) o.value = v || (o.type === 'color' ? '#f59e0b' : ''); });
+      } else S.tform[tf] = el.value;
+      pushTPreview(); return;
+    }
+  });
   root.addEventListener('input', (e) => {
     const el = e.target, f = el.dataset && el.dataset.f;
     if(!f) return;
     if(f === 'dir-q'){ S.q = el.value; onDirQ(); return; }
     if(f === 'mq'){ S.mq = el.value; onMq(); return; }
+    if(f === 'tq'){ S.tq = el.value; onTq(); return; }
     if(f === 'dom-domain' || f === 'dom-sub'){
       S.domainDraft[f === 'dom-domain' ? 'domain' : 'sub'] = el.value;
       const dd = S.domainDraft, pv = $('csm-dom-preview');
@@ -1513,6 +1899,20 @@
   });
   root.addEventListener('change', async (e) => {
     const el = e.target;
+    if(el.dataset && el.dataset.tpic){
+      const kind = el.dataset.tpic, file = el.files && el.files[0];
+      if(!file) return;
+      try { S.tpics[kind] = await readPicture(file, kind === 'cover' || kind === 'sponsorBanner' ? 'banner' : kind === 'logo' ? 'logo' : 'sponsor', 'fit'); }
+      catch(err){ toastMsg(err.message, 'bad'); }
+      el.value = ''; redrawTPic(kind); pushTPreview(); return;
+    }
+    if(el.dataset && el.dataset.tpick !== undefined){
+      const lk = el.dataset.tpick;
+      if(el.type === 'radio') S.tpick = lk;
+      else { if(el.checked) S.tpicked.add(lk); else S.tpicked.delete(lk); keepScrollRender(); }
+      return;
+    }
+    if(el.hasAttribute && el.hasAttribute('data-tf-own') && S.tform){ S.tform.ownColors = el.checked; root.querySelectorAll('[data-tf^="colors."]').forEach(x => { x.disabled = !el.checked; }); pushTPreview(); return; }
     if(el.dataset && el.dataset.pic){
       const kind = el.dataset.pic, file = el.files && el.files[0];
       if(!file) return;
