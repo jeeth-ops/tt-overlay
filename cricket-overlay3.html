@@ -5,6 +5,7 @@
 <title>Cricket Overlay — Broadcast Bar</title>
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <script src="/socket.io/socket.io.js"></script>
+<script src="/live-sync.js"></script>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/gsap/3.12.5/gsap.min.js"></script>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Oswald:wght@400;500;600;700&family=Barlow+Condensed:wght@500;600;700;800&family=Inter:wght@500;600;700;800;900&display=swap" rel="stylesheet">
@@ -942,7 +943,9 @@
    ============================================================ */
 const params = new URLSearchParams(location.search);
 const room = params.get('room') || 'default';
-const socket = io({ query: { room } });
+// ⚡ the score as "what changed" (/live-sync.js); the handlers below get the whole state as before
+const socket = io({ query: window.LiveSync ? LiveSync.query({ room }) : { room } });
+if(window.LiveSync) LiveSync.attach(socket, { liveCricketScore: 'cricket' });
 socket.on('connect', () => socket.emit('joinRoom', room));
 
 /* ============================================================

@@ -5,6 +5,7 @@
 <title>Cricket Panel — Controller</title>
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <script src="/socket.io/socket.io.js"></script>
+<script src="/live-sync.js"></script>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/qrcodejs/1.0.0/qrcode.min.js"></script>
 <style>
   :root{
@@ -513,7 +514,13 @@ function connect(){
 
   updateShareLinks(matchId);
 
-  socket = io({ query: { uid: matchId } });
+  // ⚡ with /live-sync.js loaded, the score goes up and comes back as
+  // "what changed" (the liveCricketScore handler below still gets it whole)
+  socket = io({ query: window.LiveSync ? LiveSync.query({ uid: matchId }) : { uid: matchId } });
+  if(window.LiveSync){
+    socket.lsUp = LiveSync.uploader(socket, 'cricket', 'updateCricketScore');
+    LiveSync.attach(socket, { liveCricketScore: 'cricket' });
+  }
 
   socket.on('connect', () => {
     dot.classList.add('on'); toast('Connected');
@@ -569,7 +576,11 @@ document.getElementById('preview-overlay-btn').addEventListener('click', () => {
 let pushTimer = null;
 let lastBroadcastState = null; // deep snapshot of the last state actually emitted to the server/overlay
 function send(obj){
-  if(socket && socket.connected) socket.emit('updateCricketScore', obj);
+  // ⚡ once the server has said it takes them, only what changed goes up
+  // (see /live-sync.js) — the server rebuilds the whole state from it
+  if(socket && socket.connected){
+    if(socket.lsUp) socket.lsUp.send(obj); else socket.emit('updateCricketScore', obj);
+  }
   lastBroadcastState = JSON.parse(JSON.stringify(obj));
 }
 function pushState(immediate, force){

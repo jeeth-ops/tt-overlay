@@ -6,6 +6,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <script>try{ if(localStorage.getItem('panelTheme') === 'light') document.documentElement.setAttribute('data-theme', 'light'); }catch(e){}</script>
 <script src="/socket.io/socket.io.js"></script>
+<script src="/live-sync.js"></script>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/qrcodejs/1.0.0/qrcode.min.js"></script>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/exceljs/4.4.0/exceljs.min.js"></script>
 <!-- OCR (Tesseract.js) + PDF rendering (pdf.js) — power "Import Players from
@@ -8596,7 +8597,14 @@ function connect(){
 
   if(ml && ml.mode === 'gate' && ml.roomId !== matchId) mlClose(false);
   // 🔒 this laptop's key for a locked match goes with the connection
-  socket = io({ query: { uid: matchId, lockToken: mlToken(matchId) } });
+  const query = { uid: matchId, lockToken: mlToken(matchId) };
+  // ⚡ … and, with /live-sync.js loaded, that it sends and takes the score
+  // as "what changed" (every liveCricketScore handler still gets it whole)
+  socket = io({ query: window.LiveSync ? LiveSync.query(query) : query });
+  if(window.LiveSync){
+    socket.lsUp = LiveSync.uploader(socket, 'cricket', 'updateCricketScore');
+    LiveSync.attach(socket, { liveCricketScore: 'cricket' });
+  }
   mlWireSocket(socket);
   bcgWireSocket(socket);
 
@@ -9678,7 +9686,11 @@ document.getElementById('open-led-btn').addEventListener('click', () => {
 let pushTimer = null;
 let lastBroadcastState = null; // deep snapshot of the last state actually emitted to the server/overlay
 function send(obj){
-  if(socket && socket.connected) socket.emit('updateCricketScore', obj);
+  // ⚡ once the server has said it takes them, only what changed goes up
+  // (see /live-sync.js) — the server rebuilds the whole state from it
+  if(socket && socket.connected){
+    if(socket.lsUp) socket.lsUp.send(obj); else socket.emit('updateCricketScore', obj);
+  }
   lastBroadcastState = JSON.parse(JSON.stringify(obj));
 }
 function pushState(immediate, force){

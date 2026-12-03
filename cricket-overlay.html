@@ -8,6 +8,7 @@
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Anton&family=Manrope:wght@600;700;800;900&family=Inter:wght@500;600;700;800;900&family=Noto+Sans:wght@500;600;700;800;900&family=Noto+Sans+Devanagari:wght@500;600;700;800;900&display=swap" rel="stylesheet">
 <script src="/socket.io/socket.io.js"></script>
+<script src="/live-sync.js"></script>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/gsap/3.12.5/gsap.min.js"></script>
 <script>
   // 🎞 FRAME CLOCK — every animation is timed by the frame it is drawn in.
@@ -2100,6 +2101,7 @@
     -webkit-mask-image:radial-gradient(circle, #000 0%, rgba(0,0,0,.55) 34%, rgba(0,0,0,0) 66%);
     mask-image:radial-gradient(circle, #000 0%, rgba(0,0,0,.55) 34%, rgba(0,0,0,0) 66%);
   }
+  .burst-art .bcg-burst{ background:var(--burst-art) center / 100% 100% no-repeat; -webkit-mask-image:none; mask-image:none; }
   /* a fine diagonal weave in two opposite corners */
   .bcg-pattern{
     position:absolute; inset:0; pointer-events:none;
@@ -2273,7 +2275,7 @@
   .bcg-div{ flex:none; width:calc(2 * var(--u)); height:calc(34 * var(--u)); background:rgba(255,255,255,.22); }
   .toss-card{ position:absolute; left:calc(230 * var(--u)); top:calc(266 * var(--u)); width:calc(1460 * var(--u)); height:calc(560 * var(--u)); border-radius:calc(20 * var(--u)); overflow:hidden; }
   .toss-coin{
-    position:absolute; left:0; top:0; width:calc(520 * var(--u)); bottom:calc(112 * var(--u)); overflow:hidden;
+    position:absolute; left:0; top:0; width:calc(520 * var(--u)); bottom:calc(112 * var(--u)); overflow:hidden; will-change:transform;
     background:radial-gradient(78% 80% at 50% 48%, var(--t-accent2) 0%, var(--t-accent) 36%, var(--t-mid) 70%, var(--t-deep) 100%);
     box-shadow:inset calc(-4 * var(--u)) 0 0 var(--t-line);
   }
@@ -2364,18 +2366,29 @@
     background:radial-gradient(75% 95% at 0% 20%, var(--ar-a-tint) 0%, rgba(0,0,0,0) 72%), radial-gradient(75% 95% at 100% 84%, var(--ar-b-tint) 0%, rgba(0,0,0,0) 72%),
       radial-gradient(130% 115% at 50% 46%, rgba(3,6,12,.26) 0%, rgba(3,6,12,.4) 62%, rgba(3,6,12,.6) 100%);
   }
-  /* the strands: one S-curve, drawn in by dash offset (pathLength 1000) */
+  /* the strands: one S-curve, drawn in by dash offset (pathLength 1000).
+     The lines and the comets that race down them are on a layer of their
+     own while they draw (and withdraw), so that redraws thin lines and
+     nothing under or over them; the wide, faint halo each bundle glows in is
+     not drawn in but fades up as its lines arrive (a wide stroke redrawn on
+     every frame costs, without a GPU, most of a CPU) */
   .ar-env{ position:absolute; inset:0; pointer-events:none; }
+  .ar-env > div{ position:absolute; inset:0; }
+  .ar-env-lines{ will-change:transform; }
   .ar-env svg{ position:absolute; inset:0; width:100%; height:100%; display:block; overflow:visible; }
-  .ar-str, .ar-glowline{ fill:none; stroke-linecap:round; stroke-dasharray:1000 1000; }
+  .ar-str, .ar-glowline{ fill:none; stroke-linecap:round; }
+  .ar-str{ stroke-dasharray:1000 1000; }
   .ar-comet{ fill:none; stroke-linecap:round; stroke-dasharray:70 2000; stroke-dashoffset:70; }
   /* dust: tiny lights drifting up, each on its own loop (--d, --dl) — over
      the picture while the intro builds, then only as embers round the
      logos (.ar-embers, inside the glass), so what keeps moving stays small */
   .ar-dust{ position:absolute; inset:0; pointer-events:none; }
   .ar-embers{ left:0; top:0; width:calc(950 * var(--u)); bottom:0; pointer-events:none; }
+  /* (each mote in a wrapper of its own that fades it: a fading box round many
+     moving layers needs an offscreen pass of its own on every frame) */
+  .ar-dust b, .ar-embers b{ position:absolute; display:block; width:0; height:0; opacity:0; }
   .ar-dust i, .ar-embers i{
-    position:absolute; width:calc(var(--s) * var(--u)); height:calc(var(--s) * var(--u)); margin:calc(var(--s) * -.5 * var(--u)) 0 0 calc(var(--s) * -.5 * var(--u));
+    position:absolute; left:0; top:0; width:calc(var(--s) * var(--u)); height:calc(var(--s) * var(--u)); margin:calc(var(--s) * -.5 * var(--u)) 0 0 calc(var(--s) * -.5 * var(--u));
     border-radius:50%; opacity:0; background:radial-gradient(circle, #fff 0%, var(--c) 32%, rgba(0,0,0,0) 70%);
     animation:ar-dust var(--d) linear var(--dl) infinite;
   }
@@ -2404,14 +2417,12 @@
     box-shadow:0 calc(30 * var(--u)) calc(80 * var(--u)) rgba(0,0,0,.42);
   }
   .ar-panel > *{ position:absolute; }
-  .ar-p-bg{ inset:0; background:linear-gradient(112deg, var(--ar-a-deep) 0%, var(--ar-mid) 50%, var(--ar-b-deep) 100%); }
-  /* ?layers=1 (see perfMeter): the intro's big fading layers composited instead of repainted */
-  .gfx-layers .ar-scrim, .gfx-layers .ar-env, .gfx-layers .ar-p-glow, .gfx-layers .ar-p-lines{ will-change:opacity; }
-  .ar-p-glow{ inset:0; pointer-events:none; }
-  .ar-p-glow.a{ background:radial-gradient(75% 90% at 6% 0%, var(--ar-a-glow) 0%, rgba(0,0,0,0) 72%); }
-  .ar-p-glow.b{ background:radial-gradient(65% 80% at 100% 100%, var(--ar-b-glow) 0%, rgba(0,0,0,0) 70%); }
+  .ar-p-bg{ inset:0; border-radius:inherit;
+    background:radial-gradient(75% 90% at 6% 0%, var(--ar-a-glow) 0%, rgba(0,0,0,0) 72%), radial-gradient(65% 80% at 100% 100%, var(--ar-b-glow) 0%, rgba(0,0,0,0) 70%),
+      linear-gradient(112deg, var(--ar-a-deep) 0%, var(--ar-mid) 50%, var(--ar-b-deep) 100%);
+    box-shadow:inset 0 0 0 calc(1 * var(--u)) rgba(255,255,255,.12), inset 0 calc(1 * var(--u)) 0 rgba(255,255,255,.2); }
   .ar-p-lines{ inset:0; width:100%; height:100%; overflow:visible; }
-  .ar-p-lines path{ fill:none; stroke-dasharray:1000 1000; }
+  .ar-p-lines path{ fill:none; }
   .ar-p-speed{ inset:0; pointer-events:none; }
   .ar-p-speed i{
     position:absolute; left:0; top:calc(var(--y) * var(--u)); width:calc(var(--w) * var(--u)); height:calc(var(--h) * var(--u)); border-radius:99px; opacity:0;
@@ -2419,17 +2430,10 @@
   }
   .ar-p-div{ left:calc(950 * var(--u)); top:calc(110 * var(--u)); bottom:calc(110 * var(--u)); width:calc(2 * var(--u)); transform-origin:50% 50%;
     background:linear-gradient(180deg, rgba(255,255,255,0), rgba(255,255,255,.26) 30%, rgba(255,255,255,.26) 70%, rgba(255,255,255,0)); }
-  .ar-p-sweep, .ar-p-sheen{ top:-20%; bottom:-20%; left:0; width:30%; pointer-events:none; }
-  .ar-p-sweep{ opacity:0; background:linear-gradient(90deg, rgba(255,255,255,0), rgba(255,255,255,.16) 50%, rgba(255,255,255,0)); }
-  .ar-p-sheen{
-    background:linear-gradient(90deg, rgba(255,255,255,0), rgba(255,255,255,.065) 50%, rgba(255,255,255,0));
-    transform:translate3d(-130%, 0, 0) skewX(-16deg); animation:ar-sheen 12s ease-in-out 6s infinite;
-  }
-  @keyframes ar-sheen{ 0%{ transform:translate3d(-130%, 0, 0) skewX(-16deg); } 24%, 100%{ transform:translate3d(470%, 0, 0) skewX(-16deg); } }
+  .ar-p-sweep{ top:-20%; bottom:-20%; left:0; width:30%; pointer-events:none; opacity:0; background:linear-gradient(90deg, rgba(255,255,255,0), rgba(255,255,255,.16) 50%, rgba(255,255,255,0)); }
   .ar-p-line{ left:0; right:0; height:calc(2 * var(--u)); transform-origin:50% 50%; }
   .ar-p-line.t{ top:0; background:linear-gradient(90deg, var(--ar-a-0) 2%, var(--ar-a) 22%, rgba(255,255,255,.75) 50%, var(--ar-b) 78%, var(--ar-b-0) 98%); }
   .ar-p-line.b{ bottom:0; opacity:.7; background:linear-gradient(90deg, var(--ar-a-0) 6%, var(--ar-a) 30%, var(--ar-b) 70%, var(--ar-b-0) 94%); }
-  .ar-p-edge{ inset:0; border-radius:inherit; pointer-events:none; box-shadow:inset 0 0 0 calc(1 * var(--u)) rgba(255,255,255,.12), inset 0 calc(1 * var(--u)) 0 rgba(255,255,255,.2); }
   /* ---- the two logos, and VS between them ---- */
   .ar-team{ top:calc(418 * var(--u)); left:calc(var(--cx) * var(--u)); width:0; height:0; }
   .ar-team > *{ position:absolute; left:0; top:0; }
@@ -2451,6 +2455,11 @@
   /* two glints running round the ring (a plain stroke: no mask to redraw as it turns) */
   .ar-glint{ position:absolute; inset:0; width:100%; height:100%; overflow:visible; animation:ar-spin 9s linear infinite; }
   .ar-team.b .ar-glint{ animation-direction:reverse; }
+  /* settled (introEnter's last step): the glints stop where they are and the
+     embers are gone — nothing on the Match Intro moves while it holds (a loop
+     left running redraws the glass on every frame, without a GPU most of a CPU) */
+  .bcg-matchIntro.ar-still .ar-glint{ animation-play-state:paused; }
+  .bcg-matchIntro.ar-still .ar-embers{ display:none; }
   .bcg-matchIntro .ar-frame .bcg-plate{ position:absolute; left:calc(16 * var(--u)); top:calc(16 * var(--u)); --ps:290; }
   .ar-flare{ width:calc(620 * var(--u)); height:calc(5 * var(--u)); margin:calc(-2.5 * var(--u)) 0 0 calc(-310 * var(--u)); border-radius:99px; opacity:0;
     background:linear-gradient(90deg, rgba(255,255,255,0), var(--t-v) 28%, #fff 50%, var(--t-v) 72%, rgba(255,255,255,0)); }
@@ -3224,19 +3233,23 @@ const connStatus = document.getElementById('conn-status');
 connStatus.textContent = 'Connecting…';
 connStatus.classList.add('visible');
 
-const socket = io({ query: { room: matchId } });
+/* 🎯 Every move lands on whole pixels. Without a GPU (vMix's browser input
+   draws on the CPU) a layer that sits a fraction of a pixel off has every
+   one of its pixels re-sampled on every frame it moves; on a whole pixel it
+   is a plain copy — measured on a full-size panel sliding in, about a
+   quarter of the work. (A 1px step at 60 frames a second can't be seen.) */
+if(window.gsap) gsap.defaults({ snap: 'x,y' });
+// ⚡ the score comes as "what changed" where the server sends it that way
+// (/live-sync.js) — every liveCricketScore handler still gets the whole
+// state, exactly as before; without the file it all works as it always did
+const socket = io({ query: window.LiveSync ? LiveSync.query({ room: matchId }) : { room: matchId } });
+if(window.LiveSync) LiveSync.attach(socket, { liveCricketScore: 'cricket' });
 /* ⏱ Checking the overlay on the vMix machine itself:
      ?perf=1    a small meter (top left): frames per second, dropped and long
                 frames, and how long a score took from the panel to here
                 (the panel's own time on the state — exact when the panel and
                 this overlay run on the same PC, as they usually do).
-     ?layers=1  the match intro's big fading layers (scrim, strands, panel
-                glow and lines) each get their own compositor layer: about
-                half the paint work per frame. Opt-in: with GPU rendering that
-                is the cheaper path; with software rendering it measured a
-                little slower, so try both on the vMix PC with ?perf=1.
-   Neither changes what is shown on air (the meter only when asked for). */
-if(params.get('layers') === '1') document.documentElement.classList.add('gfx-layers');
+   It changes nothing that is shown on air. */
 (function perfMeter(){
   if(params.get('perf') !== '1') return;
   const box = document.createElement('div');
@@ -3255,7 +3268,7 @@ if(params.get('layers') === '1') document.documentElement.classList.add('gfx-lay
   socket.on('liveCricketScore', (d) => { if(replay){ replay = false; return; } const at = Number(d && d.localRevAt); if(at > 0){ lag = Date.now() - at; if(lag > lagMax) lagMax = lag; } });
   setInterval(() => {
     box.textContent = `FPS ${frames}  dropped ${drops}  long ${long}  worst ${Math.round(worst)} ms\n`
-      + `panel → overlay ${lag == null ? '—' : lag + ' ms'}${lag == null ? '' : '  (max ' + lagMax + ')'}${document.documentElement.classList.contains('gfx-layers') ? '\nlayers=1' : ''}`;
+      + `panel → overlay ${lag == null ? '—' : lag + ' ms'}${lag == null ? '' : '  (max ' + lagMax + ')'}`;
     frames = 0; drops = 0; long = 0; worst = 0;
   }, 1000);
 })();
@@ -8268,6 +8281,32 @@ const overFlow = (() => {
    ============================================================ */
 const bcg = (() => {
   const root = document.getElementById('bcg');
+  /* 🌟 The light rays behind a hero logo, drawn ONCE into a picture (the same
+     32 rays, the same fade toward the rim as the CSS below): a CSS mask on a
+     layer that moves or fades is applied again on every frame without a GPU.
+     Until the picture is ready (a moment after load), or where it can't be
+     drawn off screen, the CSS draws them. */
+  (function burstArt(){
+    if(typeof OffscreenCanvas !== 'function') return;
+    try {
+      const S = 1100, c = new OffscreenCanvas(S, S);
+      const x = c.getContext('2d'), m = S / 2, R = S * Math.SQRT1_2, deg = Math.PI / 180;
+      x.fillStyle = 'rgba(255,255,255,0.085)';
+      for(let i = 0; i < 32; i++){
+        const a0 = (i * 11.25 - 90) * deg;
+        x.beginPath(); x.moveTo(m, m); x.arc(m, m, R, a0, a0 + 3.5 * deg); x.closePath(); x.fill();
+      }
+      x.globalCompositeOperation = 'destination-in';
+      const g = x.createRadialGradient(m, m, 0, m, m, R);
+      g.addColorStop(0, 'rgba(0,0,0,1)'); g.addColorStop(0.34, 'rgba(0,0,0,0.55)'); g.addColorStop(0.66, 'rgba(0,0,0,0)');
+      x.fillStyle = g; x.fillRect(0, 0, S, S);
+      c.convertToBlob({ type: 'image/png' }).then((b) => {
+        if(!b) return;
+        document.documentElement.style.setProperty('--burst-art', `url("${URL.createObjectURL(b)}")`);
+        document.documentElement.classList.add('burst-art');
+      }, () => { /* the CSS rays stay */ });
+    } catch (e) { /* the CSS rays stay */ }
+  })();
   const DEFAULT_TIMING = { xiEnterMs: 1500, xiHoldMs: 10000, xiSwapMs: 900, tossEnterMs: 2200, introEnterMs: 7200, cardEnterMs: 1400 };   // (the server's, until it sends them)
   const FALLBACK = { A: '#24406e', B: '#6a2a3c' };   // a team with no (valid) colour saved
   let timing = DEFAULT_TIMING;
@@ -8421,6 +8460,13 @@ const bcg = (() => {
   }
   function clearTimers(sc){ sc.timers.forEach(clearTimeout); sc.timers = []; }
   function setTl(sc, tl){ if(sc.tl) sc.tl.kill(); sc.tl = tl; return tl; }
+  // a move of k times the element's own width, in whole pixels (what xPercent
+  // would do, but landing on a whole pixel — see gsap.defaults above)
+  const offW = (k) => (i, t) => Math.round(t.offsetWidth * k);
+  // (x: 0 with an opacity tween: the box is lifted onto a layer of its own
+  // while it fades, and back into the picture when it has — without a GPU a
+  // big box fading in place is redrawn on every frame, about four times the work)
+  const LIFT = { x: 0 };
 
   function holdBar(){ if(!barHeld){ barHeld = true; fullBar.take('bcg', 0); } }
   function releaseBar(){ if(barHeld){ barHeld = false; fullBar.release('bcg'); } }
@@ -8509,8 +8555,8 @@ const bcg = (() => {
     }
     const st = Math.min(0.05, 0.5 / Math.max(p.bars.length, 1));
     if(!nested){
-      tl.fromTo(sc.el.querySelector('.xi-base'), { opacity: 0 }, { opacity: 1, duration: 0.35, ease: 'power1.out' }, 0)
-        .fromTo(sc.el.querySelector('.xi-card'), { opacity: 0, x: -px(60), scale: 0.97 }, { opacity: 1, x: 0, scale: 1, duration: 0.7, ease: 'expo.out' }, 0)
+      tl.fromTo(sc.el.querySelector('.xi-base'), { opacity: 0, ...LIFT }, { opacity: 1, ...LIFT, duration: 0.35, ease: 'power1.out' }, 0)
+        .fromTo(sc.el.querySelector('.xi-card'), { opacity: 0, x: -px(60) }, { opacity: 1, x: 0, duration: 0.7, ease: 'expo.out' }, 0)
         .set(p.bg, { opacity: 1 }, 0);
     }
     if(i === 0) tl.fromTo(sc.el.querySelector('.xi-foot'), { opacity: 0, y: px(30) }, { opacity: 1, y: 0, duration: 0.6, ease: 'expo.out' }, 0.5);
@@ -8546,13 +8592,13 @@ const bcg = (() => {
       .fromTo(a.name, { opacity: 1, yPercent: 0 }, { opacity: 0, yPercent: -22, duration: 0.3, ease: 'power2.in' }, 0.1)
       .fromTo(a.plate, { opacity: 1, scale: 1 }, { opacity: 0, scale: 0.85, duration: 0.35, ease: 'power2.in' }, 0.12)
       .fromTo(a.burst, { opacity: 1 }, { opacity: 0, duration: 0.35, ease: 'power1.in' }, 0.1)
-      .fromTo(sc.el.querySelector('.xi-sweep .w'), { xPercent: 190, opacity: 1 }, { xPercent: -260, duration: 0.75, ease: 'power2.inOut' }, 0.15)
-      .fromTo(sc.el.querySelector('.xi-sweep .l'), { xPercent: 1900, opacity: 1 }, { xPercent: -2600, duration: 0.75, ease: 'power2.inOut' }, 0.12)
+      .fromTo(sc.el.querySelector('.xi-sweep .w'), { x: offW(1.9), opacity: 1 }, { x: offW(-2.6), duration: 0.75, ease: 'power2.inOut' }, 0.15)
+      .fromTo(sc.el.querySelector('.xi-sweep .l'), { x: offW(19), opacity: 1 }, { x: offW(-26), duration: 0.75, ease: 'power2.inOut' }, 0.12)
       // the card takes the new colour as the band crosses it: pushed in
       // from the right, edge to edge, so the two never mix into a grey
-      .fromTo(b.bg, { opacity: 1, xPercent: 100 }, { xPercent: 0, duration: 0.3, ease: 'power2.inOut' }, 0.4)
-      .fromTo(a.bg, { xPercent: 0 }, { xPercent: -100, duration: 0.3, ease: 'power2.inOut' }, 0.4)
-      .set(a.bg, { opacity: 0, xPercent: 0 }, 0.7)
+      .fromTo(b.bg, { opacity: 1, x: offW(1) }, { x: 0, duration: 0.3, ease: 'power2.inOut' }, 0.4)
+      .fromTo(a.bg, { x: 0 }, { x: offW(-1), duration: 0.3, ease: 'power2.inOut' }, 0.4)
+      .set(a.bg, { opacity: 0, x: 0 }, 0.7)
       .to(sc.el.querySelector('.xi-foot'), { '--f-line': sc.tk[1].line, duration: 0.3 }, 0.45)
       .set(a.page, { visibility: 'hidden' }, 0.6)
       // team two starts arriving behind the band's tail (it is readable
@@ -8570,7 +8616,7 @@ const bcg = (() => {
       .to(p.burst, { opacity: 0, duration: 0.3 }, 0.1)
       .to(sc.el.querySelector('.xi-foot'), { opacity: 0, y: px(20), duration: 0.3, ease: 'power2.in' }, 0.2)
       .to(sc.el.querySelector('.xi-card'), { opacity: 0, x: -px(40), duration: 0.4, ease: 'power2.in' }, 0.25)
-      .to(sc.el, { opacity: 0, duration: 0.35, ease: 'power1.in' }, 0.45);
+      .to(sc.el, { opacity: 0, ...LIFT, duration: 0.35, ease: 'power1.in' }, 0.45);
   }
   // AUTO: team two at swapAt, off air at endAt. HOLD: those are null until
   // NEXT TEAM (swapAt) — and the graphic stays until it is hidden (endAt).
@@ -8633,11 +8679,10 @@ const bcg = (() => {
     const tl = gsap.timeline({ paused: true });
     if(reduceMotion()) return tl.fromTo(el, { opacity: 0 }, { opacity: 1, duration: 0.3 });
     const coin = q('.toss-coin .bcg-plate');
-    tl.fromTo(q('.toss-dim'), { opacity: 0 }, { opacity: 1, duration: 0.4, ease: 'power1.out' }, 0)
-      .fromTo(q('.toss-card'), { opacity: 0, y: px(36), scale: 0.97 }, { opacity: 1, y: 0, scale: 1, duration: 0.65, ease: 'expo.out' }, 0.08)
+    tl.fromTo(q('.toss-dim'), { opacity: 0, ...LIFT }, { opacity: 1, ...LIFT, duration: 0.4, ease: 'power1.out' }, 0)
+      .fromTo(q('.toss-card'), { opacity: 0, y: px(36) }, { opacity: 1, y: 0, duration: 0.65, ease: 'expo.out' }, 0.08)
       .fromTo(q('.toss-head-in'), { opacity: 0, y: -px(16) }, { opacity: 1, y: 0, duration: 0.5, ease: 'power3.out' }, 0.15)
       .fromTo(q('.toss-coin'), { clipPath: 'inset(0% 100% 0% 0%)' }, { clipPath: 'inset(0% 0% 0% 0%)', duration: 0.6, ease: 'expo.out', clearProps: 'clipPath' }, 0.22)
-      .fromTo(q('.toss-coin .bcg-pattern'), { opacity: 0 }, { opacity: 1, duration: 0.8 }, 0.4)
       .fromTo(q('.toss-coin .bcg-burst'), { opacity: 0, scale: 0.7, rotation: -14 }, { opacity: 1, scale: 1, rotation: 0, duration: 1.3, ease: 'expo.out' }, 0.4)
       // the coin: tossed, spinning end over end, down onto its rings
       .fromTo(coin, { opacity: 0 }, { opacity: 1, duration: 0.15 }, 0.42)
@@ -8668,8 +8713,8 @@ const bcg = (() => {
       .to(el.querySelectorAll('.toss-main > *'), { opacity: 0, y: -px(12), duration: 0.3, ease: 'power2.in', stagger: 0.03 }, 0)
       .to(el.querySelector('.toss-coin .bcg-plate'), { opacity: 0, scale: 0.8, duration: 0.3, ease: 'power2.in' }, 0.05)
       .to([el.querySelector('.toss-head-in'), el.querySelector('.toss-foot')].filter(Boolean), { opacity: 0, duration: 0.3 }, 0.1)
-      .to(el.querySelector('.toss-card'), { opacity: 0, scale: 0.975, duration: 0.4, ease: 'power2.in' }, 0.2)
-      .to(el, { opacity: 0, duration: 0.3, ease: 'power1.in' }, 0.4);
+      .to(el.querySelector('.toss-card'), { opacity: 0, y: px(12), duration: 0.4, ease: 'power2.in' }, 0.2)
+      .to(el, { opacity: 0, ...LIFT, duration: 0.3, ease: 'power1.in' }, 0.4);
   }
   function tossRun(sc, first){
     clearTimers(sc);
@@ -8743,27 +8788,30 @@ const bcg = (() => {
   function introStrands(uid, P){
     const f = (n) => n.toFixed(1);
     const N = 10, W = [3.6, 2.2, 3, 2, 4.6, 2.6, 1.8, 3.6, 2.2, 3.2];
-    let glow = '', core = '', comet = '';
+    const glow = { a: '', b: '' };
+    let core = '', comet = '';
     for(let i = 0; i < N; i++){
       const t = (i - (N - 1) / 2) / ((N - 1) / 2), oe = t * 180, om = t * 36, s = i % 2 ? 'b' : 'a', S = s.toUpperCase();
       const d = `M-160 ${f(-80 + oe)} C220 ${f(290 + oe * 0.7)} 560 ${f(518 + om)} 960 ${f(518 + om * 0.35)} C1360 ${f(518 - om * 0.3)} 1700 ${f(746 - oe * 0.7)} 2080 ${f(1116 - oe)}`;
       // the halo the bundle glows in (wide, faint strokes: a blur without a filter)
-      if(i === 4 || i === 5) glow += [[120, 0.07], [64, 0.1], [30, 0.16]].map(([w, o]) => `<path class="ar-glowline ${s}" d="${d}" pathLength="1000" stroke="url(#ar${S}${uid})" stroke-width="${w}" stroke-opacity="${o}"/>`).join('');
-      else if(i % 3 === 0) glow += `<path class="ar-glowline ${s}" d="${d}" pathLength="1000" stroke="url(#ar${S}${uid})" stroke-width="${f(W[i] * 5)}" stroke-opacity=".2"/>`;
-      core += `<path class="ar-str ${s}" d="${d}" pathLength="1000" stroke="url(#ar${S}${uid})" stroke-width="${W[i]}"/>`;
+      if(i === 4 || i === 5) glow[s] += [[120, 0.07], [64, 0.1], [30, 0.16]].map(([w, o]) => `<path class="ar-glowline ${s}" d="${d}" stroke="url(#ar${S}${uid})" stroke-width="${w}" stroke-opacity="${o}"/>`).join('');
+      else if(i % 3 === 0) glow[s] += `<path class="ar-glowline ${s}" d="${d}" stroke="url(#ar${S}${uid})" stroke-width="${f(W[i] * 5)}" stroke-opacity=".2"/>`;
+      core += `<path class="ar-str ${s}" d="${d}" pathLength="1000" stroke="url(#ar${S}l${uid})" stroke-width="${W[i]}"/>`;
       comet += `<path class="ar-comet ${s}" d="${d}" pathLength="1000" stroke="url(#ar${S}c${uid})" stroke-width="${f(W[i] + 3)}"/>`;
     }
     const grad = (id, c, from) => `<linearGradient id="${id}" gradientUnits="userSpaceOnUse" x1="0" y1="0" x2="1920" y2="0">`
       + (from === 'a' ? `<stop offset="0" stop-color="${c}"/><stop offset=".52" stop-color="${c}"/><stop offset=".8" stop-color="${c}" stop-opacity="0"/>`
         : `<stop offset=".2" stop-color="${c}" stop-opacity="0"/><stop offset=".48" stop-color="${c}"/><stop offset="1" stop-color="${c}"/>`) + `</linearGradient>`;
-    return `<svg viewBox="0 0 1920 1080" preserveAspectRatio="xMidYMid slice" aria-hidden="true"><defs>`
-      + grad(`arA${uid}`, rgb(P.va), 'a') + grad(`arB${uid}`, rgb(P.vb), 'b') + grad(`arAc${uid}`, P.bright(P.va), 'a') + grad(`arBc${uid}`, P.bright(P.vb), 'b')
-      + `</defs><g class="ar-strands">${glow}${core}${comet}</g></svg>`;
+    const svg = (defs, body) => `<svg viewBox="0 0 1920 1080" preserveAspectRatio="xMidYMid slice" aria-hidden="true"><defs>${defs}</defs><g class="ar-strands">${body}</g></svg>`;
+    return `<div class="ar-env-side a">${svg(grad(`arA${uid}`, rgb(P.va), 'a'), glow.a)}</div>`
+      + `<div class="ar-env-side b">${svg(grad(`arB${uid}`, rgb(P.vb), 'b'), glow.b)}</div>`
+      + `<div class="ar-env-lines">${svg(grad(`arAl${uid}`, rgb(P.va), 'a') + grad(`arBl${uid}`, rgb(P.vb), 'b')
+        + grad(`arAc${uid}`, P.bright(P.va), 'a') + grad(`arBc${uid}`, P.bright(P.vb), 'b'), core + comet)}</div>`;
   }
   // faint curves inside the glass, echoing the strands (drawn once, still)
   function introPanelLines(uid, P){
     const lines = [[0, 0.3, 1.4], [46, 0.2, 1], [-40, 0.16, 1.2], [96, 0.12, 0.9]].map(([o, op, w]) =>
-      `<path d="M-60 ${120 + o} C360 ${300 + o} 640 ${520 + o * 0.4} 1000 ${470 + o * 0.4} S1560 ${640 + o} 1780 ${900 + o}" stroke="url(#arPl${uid})" stroke-opacity="${op}" stroke-width="${w}" pathLength="1000"/>`).join('');
+      `<path d="M-60 ${120 + o} C360 ${300 + o} 640 ${520 + o * 0.4} 1000 ${470 + o * 0.4} S1560 ${640 + o} 1780 ${900 + o}" stroke="url(#arPl${uid})" stroke-opacity="${op}" stroke-width="${w}"/>`).join('');
     return `<svg class="ar-p-lines" viewBox="0 0 1712 852" preserveAspectRatio="none" aria-hidden="true"><defs><linearGradient id="arPl${uid}" x1="0" y1="0" x2="1" y2="0">`
       + `<stop offset="0" stop-color="${rgb(P.va)}"/><stop offset=".5" stop-color="#ffffff"/><stop offset="1" stop-color="${rgb(P.vb)}"/></linearGradient></defs>${lines}</svg>`;
   }
@@ -8790,14 +8838,20 @@ const bcg = (() => {
     const tour = clean(info.tournament), tourLogo = safeUrl(info.tournamentLogo);
     const rgba = (c, k) => `rgba(${c.join(',')},${k})`;
     // dust over the picture (each team's on its own side, some white), and embers round the logos
-    const mote = (y0, y1) => {
+    const mote = (y0, y1, glass) => {
       const side = rnd() < 0.5 ? 'a' : 'b';
       const x = side === 'a' ? 2 + rnd() * 50 : 48 + rnd() * 50, y = y0 + rnd() * (y1 - y0), dur = 7 + rnd() * 7;
       const c = rnd() < 0.22 ? '#ffffff' : `var(--ar-${side})`;
-      return `<i style="left:${x.toFixed(2)}%;top:${y.toFixed(2)}%;--s:${(3 + rnd() * 6).toFixed(1)};--dx:${Math.round((side === 'a' ? 1 : -1) * (20 + rnd() * 60))};`
-        + `--dy:${Math.round(-(60 + rnd() * 150))};--d:${dur.toFixed(2)}s;--dl:${(-rnd() * dur).toFixed(2)}s;--o:${(0.45 + rnd() * 0.5).toFixed(2)};--c:${c}"></i>`;
+      // g: under where the glass will be (104,92 to 1816,944 of 1920 x 1080),
+      // and at: how long after it starts (introEnter, 3) the glass, unrolling
+      // from its middle, reaches the mote — scaleX 0.32→1 expo.out over 1s,
+      // scaleY 0.012→1 power3.out over 0.6s from 0.02s on
+      const rx = Math.abs(x - 50) / 44.58, ry = Math.abs(y - 47.96) / 39.44, g = glass && rx < 1 && ry < 1;
+      const at = g ? Math.max(0.06, rx > 0.32 ? -Math.log2(1 - (rx - 0.32) / 0.68) / 10 : 0, 0.02 + 0.6 * (1 - Math.cbrt(1 - ry))) : 0;
+      return `<b${g ? ` class="g" data-c="${at.toFixed(2)}"` : ''} style="left:${x.toFixed(2)}%;top:${y.toFixed(2)}%"><i style="--s:${(3 + rnd() * 6).toFixed(1)};--dx:${Math.round((side === 'a' ? 1 : -1) * (20 + rnd() * 60))};`
+        + `--dy:${Math.round(-(60 + rnd() * 150))};--d:${dur.toFixed(2)}s;--dl:${(-rnd() * dur).toFixed(2)}s;--o:${(0.45 + rnd() * 0.5).toFixed(2)};--c:${c}"></i></b>`;
     };
-    const dust = Array.from({ length: 12 }, () => mote(8, 96)).join(''), embers = Array.from({ length: 12 }, () => mote(30, 92)).join('');
+    const dust = Array.from({ length: 12 }, () => mote(8, 96, true)).join(''), embers = Array.from({ length: 12 }, () => mote(30, 92)).join('');
     const shards = [['a', 30, 150, 18, 520], ['a', 70, 330, 6, 600, 'thin'], ['a', 8, 600, 10, 360, 'thin'], ['b', 1868, 400, 18, 540], ['b', 1840, 160, 6, 560, 'thin'], ['b', 1898, 700, 10, 330, 'thin']]
       .map(([s, x, y, w, h, c]) => `<i class="ar-shard ${s}${c ? ' ' + c : ''}" style="--x:${x};--y:${y};--w:${w};--h:${h}"><b></b></i>`).join('');
     const speed = [[150, 840, 3], [262, 1200, 2], [330, 620, 5], [418, 1400, 2], [470, 900, 3], [560, 1100, 2], [640, 760, 4], [712, 1300, 2]]
@@ -8812,9 +8866,9 @@ const bcg = (() => {
     const cup = (s) => ko && ko.tier === 'final' ? trophySvg(`arCup${uid}${s}`) : '';
     sc.el.setAttribute('style', P.vars);
     sc.el.innerHTML = `<div class="bcg-fill bcg-scrim ar-scrim"></div>`
-      + `<div class="bcg-fill ar-dust">${dust}</div><div class="bcg-fill ar-env">${introStrands(uid, P)}</div>`
+      + `<div class="bcg-fill ar-env">${introStrands(uid, P)}</div>`
       + `<div class="bcg-canvas">${shards}<i class="ar-flash"></i><div class="ar-panel-wrap"><div class="ar-panel">`
-      + `<i class="ar-p-bg"></i><i class="ar-p-glow a"></i><i class="ar-p-glow b"></i>${introPanelLines(uid, P)}<div class="ar-p-speed">${speed}</div><div class="ar-embers">${embers}</div>`
+      + `<i class="ar-p-bg"></i>${introPanelLines(uid, P)}<div class="ar-p-speed">${speed}</div><div class="ar-embers">${embers}</div>`
       + `<i class="ar-p-div"></i>`
       + team(A, P.ka, P.va, 'a', 236) + team(B, P.kb, P.vb, 'b', 714)
       + `<div class="ar-vs"><i class="ar-vs-wave"></i><i class="ar-vs-beam"></i><i class="ar-vs-ring"></i><i class="ar-vs-ring"></i>`
@@ -8831,8 +8885,8 @@ const bcg = (() => {
       + (venue ? `<div class="ar-ii ar-venue">${escapeHtml(venue)}</div>` : '')
       + (date ? `<div class="ar-ii ar-date">${escapeHtml(date)}</div>` : '')
       + `</div><div class="ar-sign">${brandHtml()}<span>ALL SPORTS LIVE</span></div>`
-      + `<i class="ar-p-sweep"></i><i class="ar-p-sheen"></i><i class="ar-p-line t"></i><i class="ar-p-line b"></i><i class="ar-p-edge"></i>`
-      + `</div></div></div>`;
+      + `<i class="ar-p-sweep"></i><i class="ar-p-line t"></i><i class="ar-p-line b"></i>`
+      + `</div></div></div><div class="bcg-fill ar-dust">${dust}</div>`;
   }
   function introFit(sc){
     const el = sc.el, names = [...el.querySelectorAll('.ar-name')];
@@ -8855,33 +8909,44 @@ const bcg = (() => {
     if(reduceMotion()) return tl.fromTo(el, { opacity: 0 }, { opacity: 1, duration: 0.3 });
     // 1 — the atmosphere: the picture dims a touch, each team's colour
     //     glows in from its own edge, dust rises, the shards slide in
-    tl.fromTo(q('.ar-scrim'), { opacity: 0 }, { opacity: 1, duration: 1.2, ease: 'power1.out' }, 0)
-      .fromTo(q('.ar-dust'), { opacity: 0 }, { opacity: 1, duration: 1.4, ease: 'power1.out' }, 0.2)
-      .to(q('.ar-dust'), { opacity: 0, duration: 0.9, ease: 'power1.inOut' }, 1.9)
-      .set(q('.ar-dust'), { display: 'none' }, 2.8)
+    tl.fromTo(q('.ar-scrim'), { opacity: 0, ...LIFT }, { opacity: 1, ...LIFT, duration: 1.2, ease: 'power1.out' }, 0)
       .fromTo(qa('.ar-shard.a'), { opacity: 0, x: -px(280) }, { opacity: 1, x: 0, duration: 1.1, ease: 'expo.out', stagger: 0.09 }, 0.25)
       .fromTo(qa('.ar-shard.b'), { opacity: 0, x: px(280) }, { opacity: 1, x: 0, duration: 1.1, ease: 'expo.out', stagger: 0.09 }, 0.35);
+    // (the dust is drawn over the glass, so that no moving layer sits under
+    //  it: each mote where the glass will be goes as the glass reaches it)
+    const dust = qa('.ar-dust > b:not(.g)'), dustUnder = qa('.ar-dust > b.g');
+    if(dust.length) tl.fromTo(dust, { opacity: 0 }, { opacity: 1, duration: 1.4, ease: 'power1.out' }, 0.2)
+      .to(dust, { opacity: 0, duration: 0.9, ease: 'power1.inOut' }, 1.9);
+    if(dustUnder.length) tl.fromTo(dustUnder, { opacity: 0 }, { opacity: 0.87, duration: 0.88, ease: 'power1.out' }, 0.2)
+      .to(dustUnder, { opacity: 0, duration: 0.1, ease: 'none', stagger: (i, el) => +el.dataset.c || 0 }, 1.08);
+    tl.set(q('.ar-dust'), { display: 'none' }, 2.8);
     // 2 — the energy: each team's strands draw in from its own corner, a
-    //     light races down every one, and the two meet in the middle
-    const side = (s, from, to, dur, at, stag) => tl.fromTo(qa(s), { strokeDashoffset: from }, { strokeDashoffset: to, duration: dur, ease: 'power3.inOut', stagger: stag }, at);
-    side('.ar-str.a', 1000, 0, 1.05, 0.2, 0.05);
-    side('.ar-str.b', -1000, 0, 1.05, 0.3, 0.05);
-    side('.ar-glowline.a', 1000, 0, 1.1, 0.3, 0.06);
-    side('.ar-glowline.b', -1000, 0, 1.1, 0.4, 0.06);
-    tl.fromTo(qa('.ar-comet.a'), { strokeDashoffset: 70 }, { strokeDashoffset: -1000, duration: 1.1, ease: 'power2.in', stagger: 0.035 }, 0.3)
-      .fromTo(qa('.ar-comet.b'), { strokeDashoffset: -1000 }, { strokeDashoffset: 70, duration: 1.1, ease: 'power2.in', stagger: 0.035 }, 0.36);
+    //     light races down every one, and the two meet in the middle; the
+    //     halo each bundle glows in comes up as its lines arrive
+    const side = (s, from, at) => tl.fromTo(qa(s), { strokeDashoffset: from }, { strokeDashoffset: 0, duration: 1.05, ease: 'power3.inOut', stagger: 0.05 }, at);
+    side('.ar-str.a', 1000, 0.2);
+    side('.ar-str.b', -1000, 0.3);
+    // (faint enough to come up in a few steps, each one redraw: a whole
+    //  screen faded smoothly is a whole screen more to put together on every
+    //  frame of the busiest second)
+    tl.fromTo(q('.ar-env-side.a'), { opacity: 0 }, { opacity: 1, duration: 1.0, ease: 'steps(5)' }, 0.5)
+      .fromTo(q('.ar-env-side.b'), { opacity: 0 }, { opacity: 1, duration: 1.0, ease: 'steps(5)' }, 0.6)
+      .fromTo(qa('.ar-comet.a'), { strokeDashoffset: 70 }, { strokeDashoffset: -1000, duration: 1.1, ease: 'power2.in', stagger: 0.035 }, 0.3)
+      .fromTo(qa('.ar-comet.b'), { strokeDashoffset: -1000 }, { strokeDashoffset: 70, duration: 1.1, ease: 'power2.in', stagger: 0.035 }, 0.36)
+      // drawn: the lines go back into the picture (a layer left up costs a
+      // whole screen more to put together on every frame until the end)
+      .set(q('.ar-env-lines'), { willChange: 'auto' }, 1.9);
     // 3 — out of the flash where they meet, the glass unrolls and turns to face us
     const panel = q('.ar-panel');
     tl.fromTo(q('.ar-flash'), { opacity: 0, scaleX: 0.12, scaleY: 0.5 }, { opacity: 1, scaleX: 1, scaleY: 1, duration: 0.28, ease: 'power2.out' }, 1.0)
-      .to(q('.ar-flash'), { opacity: 0, duration: 0.75, ease: 'power2.in' }, 1.28)
+      .to(q('.ar-flash'), { opacity: 0, ...LIFT, duration: 0.75, ease: 'power2.in' }, 1.28)
       .fromTo(panel, { opacity: 0 }, { opacity: 1, duration: 0.12, ease: 'none' }, 1.08)
-      .fromTo(panel, { scaleX: 0.4, rotationY: -36, rotationZ: -1.6, transformPerspective: 1800 }, { scaleX: 1, rotationY: 0, rotationZ: 0, duration: 1.0, ease: 'expo.out' }, 1.08)
+      .fromTo(panel, { scaleX: 0.32, rotation: -1.6 }, { scaleX: 1, rotation: 0, duration: 1.0, ease: 'expo.out' }, 1.08)
       .fromTo(panel, { scaleY: 0.012 }, { scaleY: 1, duration: 0.6, ease: 'power3.out' }, 1.1)
       .fromTo(qa('.ar-p-speed i'), { opacity: 1, x: -px(1100) }, { x: px(1900), duration: 0.75, ease: 'power2.out', stagger: 0.035 }, 1.12)
-      .to(q('.ar-p-speed'), { opacity: 0, duration: 0.4, ease: 'power1.in' }, 1.55)
-      .fromTo(qa('.ar-p-glow'), { opacity: 0 }, { opacity: 1, duration: 0.9, ease: 'power1.out' }, 1.35)
-      .fromTo(q('.ar-embers'), { opacity: 0 }, { opacity: 1, duration: 1.4, ease: 'power1.out' }, 1.9)
-      .fromTo(qa('.ar-p-lines path'), { strokeDashoffset: 1000 }, { strokeDashoffset: 0, duration: 1.2, ease: 'power2.out', stagger: 0.08 }, 1.4)
+      .to(qa('.ar-p-speed i'), { opacity: 0, duration: 0.4, ease: 'power1.in' }, 1.55)
+      .fromTo(qa('.ar-embers > b'), { opacity: 0 }, { opacity: 1, duration: 1.4, ease: 'power1.out' }, 1.9)
+      .fromTo(q('.ar-p-lines'), { opacity: 0 }, { opacity: 1, duration: 1.2, ease: 'steps(6)' }, 1.4)
       .fromTo(qa('.ar-p-line'), { scaleX: 0.3 }, { scaleX: 1, duration: 1.0, ease: 'expo.out', stagger: 0.06 }, 1.08)
       .fromTo(q('.ar-p-div'), { scaleY: 0, opacity: 0 }, { scaleY: 1, opacity: 1, duration: 0.8, ease: 'expo.out' }, 1.85);
     // 4 — the logos: each turns in out of the depth on its own side, its
@@ -8889,7 +8954,7 @@ const bcg = (() => {
     //     it, a flare across it as it lands and light running over the crest
     const logo = (s, t0, dir) => {
       const T = (x) => q(`.ar-team.${s} ${x}`);
-      tl.fromTo(T('.ar-frame'), { opacity: 0, rotationY: 80 * dir, scale: 0.5, x: px(90 * dir), transformPerspective: 1100 }, { opacity: 1, rotationY: 0, scale: 1, x: 0, duration: 1.0, ease: 'expo.out' }, t0)
+      tl.fromTo(T('.ar-frame'), { opacity: 0, scaleX: 0.09, scaleY: 0.5, x: px(90 * dir) }, { opacity: 1, scaleX: 1, scaleY: 1, x: 0, duration: 1.0, ease: 'expo.out' }, t0)
         .fromTo(T('.bcg-plate'), { scale: 1.3 }, { scale: 1, duration: 1.0, ease: 'expo.out' }, t0 + 0.05)
         .fromTo(T('.ar-ring, .ar-glint'), { opacity: 0 }, { opacity: 1, duration: 0.5, ease: 'power1.out' }, t0 + 0.15)
         .fromTo(T('.ar-glow'), { opacity: 0, scale: 0.6 }, { opacity: 1, scale: 1, duration: 1.1, ease: 'power2.out' }, t0)
@@ -8930,41 +8995,54 @@ const bcg = (() => {
     if(q('.ar-ko-glint')) tl.fromTo(q('.ar-ko-glint'), { xPercent: -140, opacity: 1 }, { xPercent: 420, duration: 0.85, ease: 'power2.inOut' }, 2.7);
     if(q('.ar-ko-ico')) tl.fromTo(qa('.ar-ko-ico'), { opacity: 0, scale: 0.3, rotation: -25 }, { opacity: 1, scale: 1, rotation: 0, duration: 0.55, ease: 'back.out(2.2)', stagger: 0.08 }, 2.45);
     // 7 — the finish: one light sweeps the whole glass, its edges flare once
-    tl.fromTo(q('.ar-p-sweep'), { opacity: 1, xPercent: -110, skewX: -16 }, { xPercent: 360, duration: 1.0, ease: 'power2.inOut' }, 3.45)
+    tl.fromTo(q('.ar-p-sweep'), { opacity: 1, x: offW(-1.1), skewX: -16 }, { x: offW(3.6), duration: 1.0, ease: 'power2.inOut' }, 3.45)
       .to(q('.ar-p-sweep'), { opacity: 0, duration: 0.2 }, 4.45)
       .fromTo(qa('.ar-p-line'), { opacity: 1 }, { opacity: 0.6, duration: 0.6, ease: 'power1.inOut', immediateRender: false }, 4.0);
-    tl.to({}, { duration: 0.01 }, Math.max(4.6, timing.introEnterMs / 1000) - 0.01);
+    // 8 — settled: the embers drift off and the glints stop — from here
+    //     nothing moves until the graphic goes (.ar-still)
+    tl.to(qa('.ar-embers > b'), { opacity: 0, duration: 1.0, ease: 'power1.inOut' }, 4.6)
+      .call(() => introSettle(sc), null, 5.6);
+    tl.to({}, { duration: 0.01 }, Math.max(5.6, timing.introEnterMs / 1000) - 0.01);
     return tl;
   }
+  function introSettle(sc){ sc.el.classList.add('ar-still'); }
   // off air: the words go, the logos turn away to their own sides, the
   // glass folds into a band of light that shoots off, the strands withdraw
   // to their corners, the dust scatters and the picture is clear
   function introExit(sc){
     const el = sc.el, q = (s) => el.querySelector(s), qa = (s) => [...el.querySelectorAll(s)];
     const tl = gsap.timeline();
-    tl.to(qa('.ar-text > *, .ar-sign').reverse(), { opacity: 0, x: px(30), duration: 0.28, ease: 'power2.in', stagger: 0.025 }, 0)
+    tl.set(q('.ar-env-lines'), { willChange: 'transform' }, 0)
+      .to(qa('.ar-text > *, .ar-sign').reverse(), { opacity: 0, x: px(30), duration: 0.28, ease: 'power2.in', stagger: 0.025 }, 0)
       .to(qa('.ar-comet, .ar-p-sweep, .ar-flash'), { opacity: 0, duration: 0.2 }, 0)
       .to(q('.ar-vs'), { opacity: 0, scale: 0.6, duration: 0.3, ease: 'power2.in' }, 0.05)
-      .to(q('.ar-team.a .ar-frame'), { opacity: 0, rotationY: -70, scale: 0.7, x: -px(60), transformPerspective: 1100, duration: 0.4, ease: 'power2.in' }, 0.08)
-      .to(q('.ar-team.b .ar-frame'), { opacity: 0, rotationY: 70, scale: 0.7, x: px(60), transformPerspective: 1100, duration: 0.4, ease: 'power2.in' }, 0.12)
+      .to(q('.ar-team.a .ar-frame'), { opacity: 0, scaleX: 0.24, scaleY: 0.7, x: -px(60), duration: 0.4, ease: 'power2.in' }, 0.08)
+      .to(q('.ar-team.b .ar-frame'), { opacity: 0, scaleX: 0.24, scaleY: 0.7, x: px(60), duration: 0.4, ease: 'power2.in' }, 0.12)
       .to(qa('.ar-glow, .ar-rays, .ar-orbit, .ar-plinth, .ar-flare, .ar-p-div'), { opacity: 0, duration: 0.35, ease: 'power1.in' }, 0.08)
       .to(q('.ar-panel'), { scaleY: 0.012, duration: 0.32, ease: 'power3.in' }, 0.34)
       .to(q('.ar-panel'), { scaleX: 0, x: px(380), duration: 0.28, ease: 'power3.in' }, 0.62)
       .to(q('.ar-panel'), { opacity: 0, duration: 0.12, ease: 'none' }, 0.8)
-      .to(qa('.ar-str.a, .ar-glowline.a'), { strokeDashoffset: 1000, duration: 0.55, ease: 'power2.in', stagger: 0.02 }, 0.3)
-      .to(qa('.ar-str.b, .ar-glowline.b'), { strokeDashoffset: -1000, duration: 0.55, ease: 'power2.in', stagger: 0.02 }, 0.3)
+      .to(qa('.ar-str.a'), { strokeDashoffset: 1000, duration: 0.55, ease: 'power2.in', stagger: 0.02 }, 0.3)
+      .to(qa('.ar-str.b'), { strokeDashoffset: -1000, duration: 0.55, ease: 'power2.in', stagger: 0.02 }, 0.3)
+      .to(qa('.ar-env-side'), { opacity: 0, duration: 0.45, ease: 'steps(3)' }, 0.3)
       .to(qa('.ar-shard.a'), { opacity: 0, x: -px(240), duration: 0.45, ease: 'power2.in', stagger: 0.04 }, 0.3)
       .to(qa('.ar-shard.b'), { opacity: 0, x: px(240), duration: 0.45, ease: 'power2.in', stagger: 0.04 }, 0.3)
-      .to(qa('.ar-dust, .ar-embers'), { opacity: 0, scale: 1.25, duration: 0.6, ease: 'power2.in' }, 0.3)
-      .to(q('.ar-scrim'), { opacity: 0, duration: 0.45, ease: 'power1.in' }, 0.55)
-      .to(el, { opacity: 0, duration: 0.15, ease: 'power1.in' }, 0.9);
+      .to(qa('.ar-dust > b, .ar-embers > b'), { opacity: 0, duration: 0.5, ease: 'power2.in' }, 0.3)
+      .to(q('.ar-scrim'), { opacity: 0, ...LIFT, duration: 0.45, ease: 'power1.in' }, 0.55)
+      .to(el, { opacity: 0, ...LIFT, duration: 0.15, ease: 'power1.in' }, 0.9);
     return tl;
   }
   function introRun(sc, first){
     clearTimers(sc);
     const g = sc.g, x = g.intro || {}, t = now();
     if(x.expiresAt != null && t >= x.expiresAt){ end(sc); return; }
-    if(first){ sc.el.dataset.phase = 'intro'; setTl(sc, introEnter(sc)).play(sec(t - g.startedAt)); }
+    if(first){
+      sc.el.dataset.phase = 'intro';
+      const off = sec(t - g.startedAt);
+      setTl(sc, introEnter(sc)).play(off);
+      // (a page opened after the intro came in: settled at once — the jump skips the timeline's own call)
+      if(off >= 5.6) introSettle(sc);
+    }
     sc.el.dataset.hold = x.expiresAt == null ? 'until-hidden' : String(x.durationSec);
     if(x.expiresAt != null) at(sc, x.expiresAt, () => end(sc));
   }
@@ -9129,9 +9207,9 @@ const bcg = (() => {
     const sheet = q('.mc-sheet');
     if(reduceMotion()){ sheet.classList.remove('moving'); return tl.fromTo(el, { opacity: 0 }, { opacity: 1, duration: 0.3 }); }
     const rows = qa('.mc-tr:not(.mc-th)'), st = Math.min(0.05, 0.55 / Math.max(rows.length, 1));
-    tl.fromTo(qa('.mc-fill'), { opacity: 0 }, { opacity: 1, duration: 0.5, ease: 'power1.out' }, 0)
-      .fromTo(qa('.mc-id-bg'), { xPercent: -101 }, { xPercent: 0, duration: 0.78, ease: 'expo.out' }, 0.04)
-      .fromTo(qa('.mc-data-bg'), { xPercent: -101 }, { xPercent: 0, duration: 0.85, ease: 'expo.out' }, 0.16)
+    tl.fromTo(qa('.mc-fill'), { opacity: 0, ...LIFT }, { opacity: 1, ...LIFT, duration: 0.5, ease: 'power1.out' }, 0)
+      .fromTo(qa('.mc-id-bg'), { x: offW(-1.01) }, { x: 0, duration: 0.78, ease: 'expo.out' }, 0.04)
+      .fromTo(qa('.mc-data-bg'), { x: offW(-1.01) }, { x: 0, duration: 0.85, ease: 'expo.out' }, 0.16)
       .fromTo(qa('.mc-data-line'), { scaleX: 0 }, { scaleX: 1, duration: 0.75, ease: 'power3.inOut' }, 0.3)
       .fromTo(qa('.mc-logo-glow'), { opacity: 0, scale: 0.6 }, { opacity: 1, scale: 1, duration: 1.0, ease: 'expo.out' }, 0.3)
       .fromTo(qa('.mc-logo .bcg-plate'), { opacity: 0, scale: 0.86, y: px(16) }, { opacity: 1, scale: 1, y: 0, duration: 0.85, ease: 'expo.out' }, 0.34)
@@ -9145,7 +9223,7 @@ const bcg = (() => {
       .fromTo(rows, { opacity: 0, x: -px(26) }, { opacity: 1, x: 0, duration: 0.5, ease: 'power3.out', stagger: st }, 0.56)
       .fromTo(qa('.mc-sum, .mc-group, .mc-fow'), { opacity: 0, y: px(12) }, { opacity: 1, y: 0, duration: 0.45, ease: 'power3.out', stagger: 0.07 }, 0.96)
       .fromTo(qa('.xi-foot'), { opacity: 0, y: px(24) }, { opacity: 1, y: 0, duration: 0.6, ease: 'expo.out' }, 0.5)
-      .fromTo(qa('.mc-id-sweep b'), { xPercent: -140, opacity: 1 }, { xPercent: 380, duration: 1.0, ease: 'power2.inOut' }, 0.92);
+      .fromTo(qa('.mc-id-sweep b'), { x: offW(-1.4), opacity: 1 }, { x: offW(3.8), duration: 1.0, ease: 'power2.inOut' }, 0.92);
     const key = q('.mc-tr.top .mc-n.k'), topRow = q('.mc-tr.top');
     if(key) tl.to(key, { scale: 1.18, duration: 0.18, ease: 'power2.out' }, 1.32).to(key, { scale: 1, duration: 0.36, ease: 'power2.inOut' }, 1.5);
     tl.call(() => { if(topRow) topRow.classList.add('glint'); }, null, 1.3);
@@ -9169,10 +9247,10 @@ const bcg = (() => {
       .to(qa('.mc-kicker, .mc-sub, .mc-overs, .mc-rule'), { opacity: 0, duration: 0.22, ease: 'power2.in' }, 0.06)
       .to(qa('.mc-logo'), { opacity: 0, scale: 0.9, duration: 0.3, ease: 'power2.in' }, 0.08)
       .to(qa('.xi-foot'), { opacity: 0, y: px(16), duration: 0.3, ease: 'power2.in' }, 0.12)
-      .to(qa('.mc-data-bg'), { xPercent: -101, duration: 0.42, ease: 'power3.in' }, 0.16)
-      .to(qa('.mc-id-bg'), { xPercent: -101, duration: 0.42, ease: 'power3.in' }, 0.26)
-      .to(qa('.mc-fill'), { opacity: 0, duration: 0.3, ease: 'power1.in' }, 0.42)
-      .to(el, { opacity: 0, duration: 0.12, ease: 'power1.in' }, 0.62);
+      .to(qa('.mc-data-bg'), { x: offW(-1.01), duration: 0.42, ease: 'power3.in' }, 0.16)
+      .to(qa('.mc-id-bg'), { x: offW(-1.01), duration: 0.42, ease: 'power3.in' }, 0.26)
+      .to(qa('.mc-fill'), { opacity: 0, ...LIFT, duration: 0.3, ease: 'power1.in' }, 0.42)
+      .to(el, { opacity: 0, ...LIFT, duration: 0.12, ease: 'power1.in' }, 0.62);
   }
   function cardRun(sc, first){
     clearTimers(sc);
@@ -9233,7 +9311,7 @@ const bcg = (() => {
     sc.el.dataset.leaving = '1';
     if(!scene) backdrop(false);   // (a graphic coming in on top keeps it)
     const tl = quick || sc.el.dataset.ready !== '1' || reduceMotion()
-      ? gsap.to(sc.el, { opacity: 0, duration: quick ? 0.35 : 0.3, ease: 'power1.inOut' })
+      ? gsap.to(sc.el, { opacity: 0, ...LIFT, duration: quick ? 0.35 : 0.3, ease: 'power1.inOut' })
       : sc.M.exit(sc);
     const gone = () => {
       if(!leaving.has(sc)) return;

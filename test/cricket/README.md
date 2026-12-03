@@ -99,6 +99,16 @@ NODE_PATH=$(npm root -g) node test/cricket/overlay-layout-test.js  # 🎯 the ov
                                                   # the picture showing through (no full-screen layer over 60% opaque) (ONLY=gfx runs just those)
                                                   # (gsap + webfonts from node_modules when installed: npm install --no-save gsap@3.12.5
                                                   #  @fontsource/inter @fontsource/manrope @fontsource/anton; else their CDNs. SHOTS=<dir> saves pictures)
+node test/cricket/live-sync-test.js              # ⚡ the score as "what changed" (/live-sync.js), panel → server → overlays: the codec on thousands
+                                                  # of random states (out comes the very text, key order and all, that sending it whole gives; a message
+                                                  # that does not fit is refused, never half applied), the page glue, then the REAL server: an overlay
+                                                  # on patches and one on the whole state get the same state on every ball (~1.3 KB a ball instead of
+                                                  # ~100 KB); joining mid-match, asking again, a patch the server cannot place, another room, an old
+                                                  # panel / overlay beside new ones, a locked match
+NODE_PATH=$(npm root -g) node test/cricket/overlay-idle-test.js  # 🧊 the overlay at rest as vMix draws it (Chromium without a GPU, npm install --no-save
+                                                  # gsap): the score bar between balls, after a ball and a WICKET, the TOSS / PLAYING XI / MATCH INTRO /
+                                                  # BAT + BOWL CARDS / a player card held on air — nothing animating, no style or layout work, no
+                                                  # animation frames asked for; no page error
 node test/cricket/wicket-bowler-test.js          # Wicket Details + optional / late / corrected bowler (tests 1-45): both panels, scorecard, overlay, database
 node test/cricket/out-types-test.js              # all 16 out types under the Laws, the strike question, bowling 0s/NB/WD: both panels, scorecard, server
 node test/cricket/clipper-launcher-test.js       # ▶ Start / ⏹ Stop Clipper from the Clipper panel (asl-clipper:// launcher, hidden), launcher files + zip

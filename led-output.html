@@ -468,6 +468,7 @@
   </div>
 
   <script src="/socket.io/socket.io.js"></script>
+  <script src="/live-sync.js"></script>
   <script>
   /* ============================================================
      LED OUTPUT — read-only display driven entirely by the existing
@@ -802,7 +803,9 @@
     // socket only ever receives that room's broadcasts. Socket.IO's
     // built-in reconnection (on by default) handles temporary network
     // loss automatically — no custom reconnect logic needed.
-    const socket = io({ query: { uid: MATCH_ID } });
+    // ⚡ the score as "what changed" (/live-sync.js); the handler below gets the whole state as before
+    const socket = io({ query: window.LiveSync ? LiveSync.query({ uid: MATCH_ID }) : { uid: MATCH_ID } });
+    if(window.LiveSync) LiveSync.attach(socket, { liveCricketScore: 'cricket' });
 
     socket.on('connect', () => setConnected(true));
     socket.on('disconnect', () => setConnected(false));
