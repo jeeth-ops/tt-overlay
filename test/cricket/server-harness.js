@@ -88,6 +88,9 @@ function build(world, fnNames, asyncNames, constNames){
     buildLiveCardsFromBalls: async (matchId) => deps.__api.buildLiveCardsFromBallsArray(world.balls.docs.filter(b => b.matchId === matchId).map(clone)),
     getRoomState: async (room) => (world.rooms[room] = world.rooms[room] || { cricketState: world.liveState || null }),
     io: { to: (room) => ({ emit: (ev, payload) => world.emits.push({ room, ev, payload }) }) },
+    // the room's whole state, to every page in it (server.js also sends it as
+    // only what changed to the pages that take that: see LIVE SYNC there)
+    emitCricketState: (room, cs) => deps.io.to(room).emit('liveCricketScore', cs),
     db: { collection: () => ({ doc: () => ({ set: async () => {} }) }) },
     invalidateClipsCache: () => {},
     scheduleMatchRecordSync: (uid, matchId, opts) => { world.scheduledSyncs = (world.scheduledSyncs || 0) + 1; return deps.syncMatchRecordFromBalls(uid, matchId, opts); },

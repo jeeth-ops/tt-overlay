@@ -1,6 +1,7 @@
 const express = require('express');
 const http = require('http');
 const { Server } = require('socket.io');
+const LiveSync = require('./live-sync.js');
 const admin = require('firebase-admin');
 const crypto = require('crypto');
 const fs = require('fs');
@@ -805,6 +806,74 @@ const io = new Server(server, {
     pingInterval: 10000,
     pingTimeout: 10000
 });
+
+// ⚡ LIVE SYNC (see live-sync.js) — the cricket state goes out as "what
+// changed" to the pages that take it that way, and whole to every other.
+// A page that connects with ?ls=1 is kept in a twin room "<room>#ls" of
+// every room it is in (wherever the handlers below move it), so one emit
+// reaches the patch-takers and `.except()` keeps them out of the whole one.
+const LS_TWIN = '#ls';
+const lsSocket = (s) => !!(s && s.handshake && s.handshake.query && String(s.handshake.query.ls) === String(LiveSync.VERSION));
+io.of('/').adapter.on('join-room', (room, id) => {
+    if (typeof room !== 'string' || room === id || room.endsWith(LS_TWIN)) return;
+    const s = io.of('/').sockets.get(id);
+    if (lsSocket(s)) s.join(room + LS_TWIN);
+});
+io.of('/').adapter.on('leave-room', (room, id) => {
+    if (typeof room !== 'string' || room === id || room.endsWith(LS_TWIN)) return;
+    const s = io.of('/').sockets.get(id);
+    if (s) s.leave(room + LS_TWIN);
+});
+// Per room, the patch stream its takers are on (an encoder of the last state
+// sent them); gone with the last of them.
+const cricketPatchStreams = new Map();
+io.of('/').adapter.on('delete-room', (room) => {
+    if (typeof room === 'string' && room.endsWith(LS_TWIN)) cricketPatchStreams.delete(room.slice(0, -LS_TWIN.length));
+});
+// The room's cricket state to everyone in it — the whole of it as always, or
+// as a patch on the room's stream.
+function emitCricketState(room, cs) {
+    io.to(room).except(room + LS_TWIN).emit('liveCricketScore', cs);
+    streamCricketState(room, cs);
+}
+// `cs` as the next patch on the room's stream, to its takers (`skip`: one
+// socket it is not for)
+function streamCricketState(room, cs, skip) {
+    const takers = io.of('/').adapter.rooms.get(room + LS_TWIN);
+    if (!takers || !takers.size) { cricketPatchStreams.delete(room); return; }
+    let enc = cricketPatchStreams.get(room), msg = null;
+    if (!enc) { enc = LiveSync.createEncoder(); cricketPatchStreams.set(room, enc); }
+    try { msg = enc.encode(cs); } catch (e) { msg = null; }
+    let to = io.to(room + LS_TWIN);
+    if (skip) to = to.except(skip);
+    if (!msg) { cricketPatchStreams.delete(room); to.emit('liveCricketScore', cs); return; }  // not a plain state: whole, and the stream starts again
+    msg.k = 'cricket';
+    to.emit('ls:patch', msg);
+}
+// A full message putting one patch-taker on the room's stream (as it joins,
+// or when it lost its place), or null if `cs` cannot go that way.
+function cricketStreamSnapshot(room, socket, cs) {
+    if (!cs || typeof cs !== 'object' || Array.isArray(cs)) return null;
+    let enc = cricketPatchStreams.get(room);
+    try {
+        if (enc && !enc.same(cs)) {
+            // the room's copy changed without being sent (loaded from storage
+            // after the last send): the stream's other takers get that now, so
+            // the stream stays the room's copy (a page that takes the whole
+            // state gets it with the next send, as it always did)
+            streamCricketState(room, cs, socket.id);
+            enc = cricketPatchStreams.get(room);
+        }
+        if (!enc) { enc = LiveSync.createEncoder(); cricketPatchStreams.set(room, enc); enc.encode(cs); }
+        const msg = enc.snapshot();
+        if (msg) msg.k = 'cricket';
+        return msg;
+    } catch (e) { return null; }
+}
+function sendCricketStateTo(socket, room, cs) {
+    const msg = lsSocket(socket) ? cricketStreamSnapshot(room, socket, cs) : null;
+    if (msg) socket.emit('ls:patch', msg); else socket.emit('liveCricketScore', cs);
+}
 
 // 🔒 The static file server below serves this whole project folder, which
 // also holds the server's own source code (this file, the sport servers,
@@ -8449,7 +8518,7 @@ async function announceMatchChange(matchId, ev) {
                 const next = panelStateFromMatchRecord(rec, balls, rs.cricketState);
                 next.appliedCorrections = [...((rs.cricketState && rs.cricketState.appliedCorrections) || []), ev.id].slice(-200);
                 rs.cricketState = next;
-                io.to(room).emit('liveCricketScore', next);
+                emitCricketState(room, next);
                 try { await db.collection('scorvix').doc(matchId).set({ cricketState: next }, { merge: true }); } catch (e) { /* the room copy is already right */ }
                 ev.statePushed = true;
             }
@@ -11120,7 +11189,7 @@ adminRouter.post('/cricket/recover/push-live', async (req, res) => {
         const roomState = await getRoomState(room);
         const next = panelStateFromMatchRecord(rec, balls, roomState.cricketState);
         roomState.cricketState = next;
-        io.to(room).emit('liveCricketScore', next);
+        emitCricketState(room, next);
         try {
             await db.collection('scorvix').doc(roomId).set({ cricketState: next }, { merge: true });
         } catch (e) {
@@ -11904,7 +11973,7 @@ const playerIdentityRooms = {
         const room = `room-${roomId}`;
         if (roomStates[room]) roomStates[room].cricketState = cricketState;
         try { await db.collection('scorvix').doc(roomId).set({ cricketState }, { merge: true }); } catch (e) { console.log('Player identity room write error:', e.message || e); }
-        try { io.to(room).emit('liveCricketScore', cricketState); } catch (e) { /* nobody watching */ }
+        try { emitCricketState(room, cricketState); } catch (e) { /* nobody watching */ }
     }
 };
 // A match the operation is rewriting refuses a save for those seconds.
@@ -13883,6 +13952,34 @@ io.on('connection', async (socket) => {
         socket.activeRoom = currentRoom;
     }
 
+    // ⚡ LIVE SYNC — a panel's patch ('ls:up') becomes the whole state it
+    // stands for, as the event it replaces, ahead of the match lock below: the
+    // lock and every handler see exactly what they saw when the panel sent
+    // the whole state. A patch that does not build on what this connection
+    // last had asks the panel for everything once ('ls:reset').
+    if (lsSocket(socket)) {
+        const upStreams = { cricket: { ev: 'updateCricketScore', dec: LiveSync.createDecoder() } };
+        socket.use((packet, next) => {
+            if (packet[0] !== 'ls:up') return next();
+            const msg = packet[1];
+            const up = msg && typeof msg.k === 'string' && Object.prototype.hasOwnProperty.call(upStreams, msg.k) ? upStreams[msg.k] : null;
+            if (!up) return;
+            let state = null;
+            try { state = up.dec.apply(msg); } catch (e) { state = null; }
+            if (!state) { socket.emit('ls:reset', msg.k); return; }
+            packet[0] = up.ev;
+            packet[1] = state;
+            next();
+        });
+        // a page that lost its place on the room's patch stream
+        socket.on('ls:resync', (kind, ack) => {
+            if (typeof ack !== 'function') return;
+            const rs = kind === 'cricket' ? roomStates[socket.activeRoom] : null;
+            ack(rs && rs.cricketState ? cricketStreamSnapshot(socket.activeRoom, socket, rs.cricketState) : null);
+        });
+        socket.emit('ls:hello', { v: LiveSync.VERSION, up: true });
+    }
+
     // 🔒 MATCH LOCK — a locked room takes scoring writes only from the laptop
     // holding its key (see MATCH LOCK CODES). Set up before anything awaits,
     // so not one event slips past. Checks run one after another per socket,
@@ -13932,7 +14029,7 @@ io.on('connection', async (socket) => {
     }
     if (roomState.ttState) socket.emit('liveScore', roomState.ttState);
     if (roomState.footballState) socket.emit('liveFootballScore', footballStateForJoin(roomState.footballState));
-    if (roomState.cricketState) socket.emit('liveCricketScore', roomState.cricketState);
+    if (roomState.cricketState) sendCricketStateTo(socket, currentRoom, roomState.cricketState);
     if (roomState.footballMatchIntroState) socket.emit('liveFootballMatchIntro', { config: roomState.footballMatchIntroState, triggerReplay: false });
     // 🎬 the broadcast graphic on air in this room (or none) — see BROADCAST GRAPHICS
     socket.emit('cricketGraphicState', bcgPublic(roomState.cricketGraphic || bcgIdle()));
@@ -14083,7 +14180,7 @@ io.on('connection', async (socket) => {
         const state = await getRoomState(room);
         state.cricketState = { ...state.cricketState, ...data };
 
-        io.to(room).emit('liveCricketScore', state.cricketState);
+        emitCricketState(room, state.cricketState);
         playerHelper.onCricketUpdate(room);
 
         if (targetId && targetId !== 'default') {

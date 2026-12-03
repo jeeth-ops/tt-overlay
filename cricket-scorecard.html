@@ -3823,6 +3823,7 @@
 <div id="em-toast"></div>
 
 <script src="/socket.io/socket.io.js"></script>
+<script src="/live-sync.js"></script>
 <script src="https://www.gstatic.com/firebasejs/10.8.0/firebase-app-compat.js"></script>
 <script src="https://www.gstatic.com/firebasejs/10.8.0/firebase-auth-compat.js"></script>
 <script>
@@ -4652,7 +4653,9 @@ function connectLive(matchId){
   if(historyPollTimer){ clearInterval(historyPollTimer); historyPollTimer = null; }
   if(socket){ socket.removeAllListeners(); socket.disconnect(); }
 
-  socket = io({ query: { uid: matchId } });
+  // ⚡ the score as "what changed" (/live-sync.js); the handlers below get the whole state as before
+  socket = io({ query: window.LiveSync ? LiveSync.query({ uid: matchId }) : { uid: matchId } });
+  if(window.LiveSync) LiveSync.attach(socket, { liveCricketScore: 'cricket' });
   liveRoomId = matchId;
 
   // DIAGNOSTIC: if the badge is stuck on "Connecting" forever (not even

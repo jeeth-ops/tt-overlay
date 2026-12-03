@@ -8,6 +8,7 @@
 <link href="https://fonts.googleapis.com/css2?family=Oswald:wght@500;600;700;800&family=Barlow+Condensed:wght@600;700;800&display=swap" rel="stylesheet">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <script src="/socket.io/socket.io.js" onerror="console.warn('socket.io client not found — this is fine if you are just previewing with ?demo=1')"></script>
+<script src="/live-sync.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/gsap@3.12.5/dist/gsap.min.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/gsap@3.12.5/dist/CustomEase.min.js"></script>
 <style>
@@ -1360,7 +1361,9 @@ function safeDefaults(state){
 
 if(!DEMO_MODE && typeof io !== 'undefined'){
   try{
-    const socket = io({ query: { uid: roomId } });
+    // ⚡ the score as "what changed" (/live-sync.js); the handlers below get the whole state as before
+    const socket = io({ query: window.LiveSync ? LiveSync.query({ uid: roomId }) : { uid: roomId } });
+    if(window.LiveSync) LiveSync.attach(socket, { liveCricketScore: 'cricket' });
 
     // --- payload unwrapping helpers ------------------------------------
     // The panel sends some messages wrapped in a container object

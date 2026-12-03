@@ -465,7 +465,8 @@
     SP.emit = function(ev, data){
       try{
         // the overlay just got the new state — the phones get theirs in the same breath
-        if(this !== rs && (ev === 'updateCricketScore' || GFX_EVENTS[ev])) schedulePublish();
+        // (sent whole, or as only what changed: 'ls:up', see /live-sync.js)
+        if(this !== rs && (ev === 'updateCricketScore' || (ev === 'ls:up' && data && data.k === 'cricket') || GFX_EVENTS[ev])) schedulePublish();
         if(this !== rs && GFX_EVENTS[ev]){
           let label = GFX_EVENTS[ev];
           if(ev === 'cricketEvent'){ const e = (data && data.event) || data || {}; label = '⚡ ' + (norm(e.text || e.kind) || 'Animation'); }
