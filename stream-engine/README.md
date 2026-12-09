@@ -268,6 +268,19 @@ worth fixing before match day, not just NVENC.
 | GET | `/capture-window/status` | whether it's running + last reported camera-ended reason |
 | POST | `/capture-window/camera-ended` | `live-output.html` reports here directly when its camera track ends/has no signal |
 
+## Ball-by-ball local archive
+
+Every delivery scored in `cricket-panel3.html` is also cut from the master
+recording into its own file, in the striker's folder, under
+`StreamEngineData/AllSportsLive/Matches/…/Ball_Recordings/` — local only,
+never uploaded (the website still gets only the highlight clips). Stream
+copy, one cut at a time, below-normal priority. `BALL_ARCHIVE=off` turns it
+off; `BALL_ARCHIVE_ROOT` / `BALL_ARCHIVE_MODE=encode` change the folder /
+re-encode. It loads `../clipper-helper/ballArchive.js` — keep that folder
+next to this one. Endpoints: `POST /ball-archive`, `/ball-archive/undo`,
+`/ball-archive/correct`, `GET /ball-archive?…`, `GET /ball-archive/status`.
+Details: `BALL-ARCHIVE.md` in the repo root.
+
 ## Clip engine (Part 3)
 
 - **Source:** `localBuffer.js` — a segmented, per-match rolling buffer

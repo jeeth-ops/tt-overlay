@@ -3686,6 +3686,89 @@ async function cutFromMasterFile({ clipId, masterFile, fromSec, durationSec, out
 }
 
 // ================================================================
+// 🗂️ BALL-BY-BALL LOCAL ARCHIVE — every delivery the scorer records is
+// cut from the local master recording into its own file, in the folder of
+// the batsman who FACED it (clipper-helper/ballArchive.js — the layout and
+// rules are shared with the Clipper Helper, loaded from there exactly like
+// clipOrganizer.js).
+//
+// Separate from the clip engine above in every way that matters: its own
+// queue (one cut at a time), its own files and index, and NO upload —
+// nothing here is ever forwarded to the website, so the website keeps
+// receiving only the highlight clips (FOUR / SIX / WICKET / HIGHLIGHTS).
+// The cut is a stream copy of master.mp4 (no NVENC/CPU encode competing
+// with the recorder and the live encoder), below-normal priority.
+// ================================================================
+let ballArchiveModule = null;
+try {
+    ballArchiveModule = require(path.join(__dirname, '..', 'clipper-helper', 'ballArchive.js'));
+} catch (e) {
+    console.log(`[stream-engine] ⚠ ball-by-ball archive NOT loaded (${e.message}) — the clipper-helper folder must sit next to stream-engine. Highlight clips are not affected.`);
+}
+const BALL_ARCHIVE_ROOT = process.env.BALL_ARCHIVE_ROOT || path.join(DATA_ROOT, 'AllSportsLive');
+const BALL_ARCHIVE_COPY = String(process.env.BALL_ARCHIVE_MODE || 'copy').toLowerCase() !== 'encode';
+
+async function cutBallArchiveFromMaster(rec, partFile) {
+    const win = rec.window;
+    const seg = findRecordingSegmentFor(rec.t0);
+    if (!seg) return { ok: false, final: true, noFootage: true, error: 'no local master recording for this match at that moment (was Start Recording pressed?)' };
+    if (!fs.existsSync(seg.path)) return { ok: false, final: true, noFootage: true, error: `the master recording is missing on disk: ${seg.path}` };
+    const startSec = segmentTimeFor(seg, win.startWall);
+    const endSec = segmentTimeFor(seg, win.endWall);
+    if (endSec <= 0) return { ok: false, final: true, noFootage: true, error: 'this delivery is before the start of the recording' };
+    await waitForSegmentCoverage(seg, endSec);
+    if (shuttingDown) return { ok: false, retryable: true, error: 'Stream Engine is shutting down' };
+    const fromSec = Math.max(0, startSec);
+    if (recorder.currentSegment !== seg && seg.outTimeSec && fromSec >= seg.outTimeSec - 0.5) {
+        return { ok: false, final: true, noFootage: true, error: 'the master recording had already stopped when this delivery was recorded' };
+    }
+    const availableEnd = recorder.currentSegment === seg ? endSec : Math.min(endSec, Math.max(seg.outTimeSec || endSec, fromSec + 1));
+    const durationSec = Math.max(1, availableEnd - fromSec);
+    const run = (args) => new Promise((resolve) => {
+        let proc;
+        try { proc = spawnFfmpeg(args, { stdio: ['ignore', 'ignore', 'pipe'] }, 'ball-archive'); } catch (e) { return resolve({ code: -1, stderr: e.message }); }
+        setProcessPriority(proc, os.constants.priority.PRIORITY_BELOW_NORMAL);
+        let stderr = '';
+        let timedOut = false;
+        const timer = setTimeout(() => { timedOut = true; try { proc.kill('SIGKILL'); } catch (e) { /* gone */ } }, CLIP_CUT_TIMEOUT_MS);
+        proc.stderr.on('data', (d) => { stderr = (stderr + d).slice(-2000); });
+        proc.on('error', (e) => { clearTimeout(timer); resolve({ code: -1, stderr: e.message }); });
+        proc.on('exit', (code) => { clearTimeout(timer); resolve({ code, stderr, timedOut }); });
+    });
+    let mode = BALL_ARCHIVE_COPY ? 'copy' : 'encode';
+    let r = { code: -1, stderr: '' };
+    if (mode === 'copy') {
+        r = await run(ballArchiveModule.copyCutArgs({ input: seg.path, seekSec: fromSec, durationSec, outFile: partFile }));
+        if (r.code !== 0 && !r.timedOut) console.log(`[stream-engine] ball archive: stream copy failed (${String(r.stderr).trim().split('\n').pop()}) — re-encoding this delivery instead`);
+    }
+    if (r.code !== 0 && !r.timedOut) {
+        mode = 'encode';
+        try {
+            await cutFromMasterFile({ clipId: `ball_${rec.archiveId}`, masterFile: seg.path, fromSec, durationSec, outFile: partFile, srcWidth: seg.width });
+            r = { code: 0 };
+        } catch (e) { r = { code: -1, stderr: e.message }; }
+    }
+    if (r.code !== 0) return { ok: false, retryable: true, error: r.timedOut ? `ffmpeg timed out after ${CLIP_CUT_TIMEOUT_MS / 1000}s` : `ffmpeg: ${String(r.stderr).trim().slice(-300)}` };
+    const verify = await verifyMediaFileAsync(partFile);
+    if (verify.ok === false) return { ok: false, retryable: true, error: `file failed the integrity check: ${verify.reason}` };
+    if (verify.ok && verify.durationSec < durationSec - 1.5 && recorder.currentSegment === seg) return { ok: false, retryable: true, error: `came out ${verify.durationSec.toFixed(1)}s instead of ${durationSec.toFixed(1)}s (recording tail not flushed yet)` };
+    return { ok: true, seconds: verify.ok ? verify.durationSec : durationSec, mode, sourceFile: path.basename(seg.path), partial: fromSec > startSec + 0.5 || availableEnd < endSec - 0.5 };
+}
+
+const ballArchive = ballArchiveModule ? new ballArchiveModule.BallArchive({
+    name: 'Stream Engine',
+    enabled: process.env.BALL_ARCHIVE !== 'off',
+    root: () => BALL_ARCHIVE_ROOT,
+    stateFile: path.join(DATA_ROOT, 'ball-archive-state.local.json'),
+    preRollSec: CLIP_PRE_ROLL_SEC,
+    postRollSec: CLIP_POST_ROLL_SEC,
+    cut: cutBallArchiveFromMaster,
+    ...(process.env.BALL_ARCHIVE_LOW_DISK_GB ? { lowDiskBytes: Number(process.env.BALL_ARCHIVE_LOW_DISK_GB) * 1024 ** 3 } : {}),
+    ...(process.env.BALL_ARCHIVE_CRITICAL_DISK_GB ? { criticalDiskBytes: Number(process.env.BALL_ARCHIVE_CRITICAL_DISK_GB) * 1024 ** 3 } : {}),
+    log: (...a) => console.log('[stream-engine]', ...a),
+}) : null;
+
+// ================================================================
 // 🎬 CLIP JOB QUEUE — every accepted event becomes its own job with an
 // immutable window (T0, start, end) frozen at acceptance. Jobs wait for
 // their own post-roll independently, then enter a FIFO cut queue served
@@ -4097,6 +4180,8 @@ app.get('/status', async (req, res) => {
         ffprobeSource: FFPROBE_SOURCE,
         nativeProgramFeed: NATIVE_PROGRAM_FEED,
         dataRoot: DATA_ROOT, // the folder actually in use THIS run — see /set-data-root
+        // 🗂️ Every-ball local archive (never uploaded) — counts + disk warning.
+        ballArchive: ballArchive ? ballArchive.status(recorder.matchId) : null,
         dataRootPending: (() => {
             const saved = loadConfig().dataRoot;
             const active = DATA_ROOT_OVERRIDE || null;
@@ -4790,6 +4875,45 @@ app.get('/clip-jobs/:clipId', (req, res) => {
     res.json({ success: true, job });
 });
 
+
+// ================================================================
+// 🗂️ BALL-BY-BALL ARCHIVE — LOCAL ONLY, never uploaded (see the
+// BALL-BY-BALL LOCAL ARCHIVE block above and clipper-helper/ballArchive.js).
+// The panel sends EVERY delivery here, from the delivery's own frozen
+// snapshot; it is indexed before it is acknowledged and cut after the
+// post-roll into the striker's folder.
+// ================================================================
+const archiveOff = (res) => res.json({ success: false, disabled: true, error: 'ball-by-ball archive is not available (clipper-helper/ballArchive.js not found next to stream-engine)' });
+app.post('/ball-archive', (req, res) => {
+    if (!ballArchive) return archiveOff(res);
+    const body = req.body || {};
+    const r = ballArchive.accept(body);
+    if (!r.success) return res.status(r.disabled ? 200 : 400).json(r);
+    if (!r.duplicate) {
+        const m = body.ballMeta || {};
+        console.log(`[stream-engine] 🗂️ ball archive: delivery ${m.over != null ? `${m.over}.${m.ballInOver}` : '?'} ${m.kind || ''} — ${m.striker || m.strikerName || 'striker ?'} facing ${m.bowler || m.bowlerName || 'bowler ?'} (local only)`);
+    }
+    const mid = safeMatchId(body.matchId);
+    res.json({ ...r, recordingActive: !!(recorder.matchId === mid && recorder.state === 'recording') });
+});
+app.post('/ball-archive/undo', async (req, res) => {
+    if (!ballArchive) return archiveOff(res);
+    res.json(await ballArchive.undo(req.body || {}));
+});
+app.post('/ball-archive/correct', async (req, res) => {
+    if (!ballArchive) return archiveOff(res);
+    res.json(await ballArchive.correct({ ...(req.body || {}), source: (req.body && req.body.source) || 'correction' }));
+});
+app.get('/ball-archive', (req, res) => {
+    if (!ballArchive) return archiveOff(res);
+    const records = ballArchive.search(req.query || {});
+    res.json({ success: true, count: records.length, records });
+});
+app.get('/ball-archive/status', (req, res) => {
+    if (!ballArchive) return archiveOff(res);
+    res.json({ success: true, ...ballArchive.status(req.query.matchId || recorder.matchId) });
+});
+
 // Accepts BOTH the Stream URL and Stream Key together — the operator
 // configures whichever platform's RTMP(S) endpoint they were given
 // (YouTube Studio → Go Live, or any other), never a fixed hardcoded
@@ -5225,6 +5349,7 @@ function logHealthLine(now) {
         parts.push(`relay ${st.relayMBps}MB/s → ${st.consumers.map((c) => `${c.who}:${c.state}${c.unitsSkipped ? ` (skipped ${c.unitsSkipped})` : ''}`).join(', ') || 'no consumers'}`);
     }
     parts.push(`clips ${clipStats.cut} ok / ${clipStats.failed} failed, queue ${clipCutQueue.length}`);
+    if (ballArchive) { const a = ballArchive.status(recorder.matchId); parts.push(`ball archive ${a.saved} saved / ${a.waiting} waiting / ${a.failed} failed${a.disk.level === 'low' || a.disk.level === 'critical' ? ` ⚠ disk ${a.disk.level}` : ''}`); }
     console.log(`[health] ${parts.join(' | ')}`);
 }
 
@@ -5284,6 +5409,10 @@ const server = app.listen(PORT, '127.0.0.1', () => {
     reapOrphanedChildren();
     disableConsoleQuickEdit();
     sweepPartialClipFiles();
+    if (ballArchive) {
+        ballArchive.resume();
+        console.log(`   Ball-by-ball archive (LOCAL ONLY, never uploaded): ${ballArchive.opts.enabled ? `${BALL_ARCHIVE_ROOT}${path.sep}Matches — every delivery in its batsman's folder (${BALL_ARCHIVE_COPY ? 'copy' : 'encode'} mode)` : 'OFF (BALL_ARCHIVE=off)'}`);
+    }
     // Run the one-time capability probes NOW, while nothing is streaming:
     // each is a short blocking test encode, and running them lazily at
     // the first Go Live/Recording froze the event loop while the relay
@@ -5356,6 +5485,7 @@ async function gracefulShutdown(signal) {
         }
     }
     for (const proc of activeClipCuts.values()) { try { proc.kill('SIGKILL'); } catch (e) { /* already gone */ } }
+    if (ballArchive) ballArchive.stop(); // unfinished deliveries resume at the next start (their index is on disk)
     await Promise.all(waits);
     if (recorder.segmentPath && waits.length) console.log(`[stream-engine] Recording finalized — ${recorder.segmentPath}`);
 

@@ -16,6 +16,8 @@ node test/cricket/outbox-test.js  # the ball outbox: no delivery is lost when th
 node test/cricket/clip-attribution-panel-test.js # both panels: every clip names the players of ITS delivery
 node test/cricket/clip-linkage-server-test.js    # the website links a clip to the same delivery and dismissed batter
 node test/clip-attribution.test.js               # the shared ownership rule + clip organiser folders/names
+node test/ball-archive.test.js                   # 🗂️ ball-by-ball local archive: names, striker folders, index, undo, corrections, restart, disk/storage failures
+node test/cricket/ball-archive-e2e-test.js       # 🗂️ every delivery its own local file: real panels + real Clipper Helper / Stream Engine + a live recording; only highlights reach the website
 node test/cricket/clip-editor-server-test.js     # Advanced Clip Editor, server: owner cases 1-9, 403, rollback
 NODE_PATH=$(npm root -g) node test/cricket/result-matches-panel-test.js  # 🧮 the website's result is the panel's: real server, the panels'
                                                   # own socket events + save — a panel Undo is not an owner correction; an

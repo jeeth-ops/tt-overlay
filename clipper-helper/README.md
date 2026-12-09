@@ -10,6 +10,18 @@
 > folder badla ya kisi aur folder se BAT chala diya, to cricket folder me
 > `install-clipper-launcher.bat` dobara chalao.
 
+## 🗂️ Har ball ki video — LOCAL archive (upload nahi hoti)
+
+Har delivery (dot, 1, 2, 4, 6, wicket, wide, no-ball, bye …) apne aap ek
+alag video file ban jaati hai, **striker ke folder me**:
+`<vMix recording folder>\AllSportsLive\Matches\<Tournament>\<Match>\Ball_Recordings\<Team>\<Batsman>\Over_01\Over_01_Ball_01_Striker_…_Bowler_….mp4`.
+Ye files sirf is PC pe rehti hain — website / R2 pe sirf highlights (FOUR /
+SIX / WICKET) jaate hain, pehle jaise. Operator ko kuch nahi karna. Panel ki
+Clipper line pe dikhta hai "🗂️ N balls saved locally"; disk kam ho to
+warning. Band karna ho to `config.json` me `"ballArchive": false`.
+Poori detail: `BALL-ARCHIVE.md` (repo root). Naya feature ke liye
+`ClipperHelper.exe` dobara build karna hai (`npm run build`).
+
 ## 🆕 Panel se Start / Stop (koi kaali window nahi)
 
 Ab `ClipperHelper.exe` ko double-click karke kaali window khuli rakhne ki

@@ -9058,6 +9058,187 @@ function resumeMatch(rec){
 // const — a real "Cannot access before initialization" ReferenceError on
 // every page load. Declared here instead, before its first use.
 const STREAM_ENGINE_URL = 'http://127.0.0.1:5006'; // local-only, never Render
+
+// 🗂️ Every delivery is also archived LOCALLY by the Stream Engine (127.0.0.1:5006) — see BALL-BY-BALL LOCAL ARCHIVE.
+const BALL_ARCHIVE_URL = STREAM_ENGINE_URL;
+/* ============================================================
+   🗂️ BALL-BY-BALL LOCAL ARCHIVE — EVERY delivery (dot, runs, 4, 6,
+   wicket, wide, no-ball, byes, leg-byes, run out …) saved on THIS
+   computer in the folder of the batsman who faced it:
+     …/Ball_Recordings/<Team>/<Striker>/Over_01/
+         Over_01_Ball_01_Striker_<Name>_Bowler_<Name>.mp4
+   LOCAL ONLY: the local program cuts it from the same recording the
+   highlight clips come from, and never uploads it. The website keeps
+   getting only the highlight clips (FOUR / SIX / WICKET / HIGHLIGHTS)
+   through the clip code above, which this does not touch.
+
+   Sent from logBallToDb() with the delivery's own frozen snapshot
+   (striker / non-striker / bowler by player ID, innings, over, ball) —
+   never from live state. Fire-and-forget and never throws into scoring.
+   Every request goes through an ordered outbox in this browser
+   (accept → undo → correction stay in order) and is re-sent every 5 s
+   until the local program takes it, so a restart of the local program
+   or a busy moment loses no ball.
+   ============================================================ */
+const BALL_ARCHIVE_OUTBOX_KEY = 'ball-archive-outbox-v1';
+const BALL_ARCHIVE_MAX_AGE_MS = 8 * 60 * 60 * 1000; // same 8 h the clip outbox keeps a request for
+const BALL_ARCHIVE_QUEUE_MAX = 1500;               // requests held while the local program is unreachable
+// What is kept in browser storage across a reload is capped (newest first):
+// this outbox must never crowd out the match's own storage (undo history,
+// ball outbox). Past the cap it simply waits in memory.
+const BALL_ARCHIVE_STORE_BUDGET = 256 * 1024;
+const BALL_ARCHIVE_REDO_MS = 60 * 1000;  // a ball re-scored this soon after an Undo reaches back to the undone ball's moment
+const ballArchiveT0 = new Map();          // deliveryId -> the delivery's moment (for Undo → re-score)
+const ballArchiveUndone = [];             // [{ deliveryId, t0, at }] — most recent last
+let ballArchiveOutboxBusy = false;
+let ballArchiveDiskLevel = 'ok';
+let ballArchiveSeq = 0;
+let ballArchiveSaveTimer = null;
+function archiveSafeMatchId(matchId){ return String(matchId || '').replace(/[^a-zA-Z0-9_-]/g, ''); }
+function loadBallArchiveOutbox(){ try { const l = JSON.parse(localStorage.getItem(BALL_ARCHIVE_OUTBOX_KEY)); return Array.isArray(l) ? l : []; } catch(e){ return []; } }
+const ballArchiveQueue = loadBallArchiveOutbox(); // in order: accept → undo → correction
+function saveBallArchiveOutbox(){
+  ballArchiveSaveTimer = null;
+  try {
+    if(!ballArchiveQueue.length){ localStorage.removeItem(BALL_ARCHIVE_OUTBOX_KEY); return; }
+    let list = ballArchiveQueue, raw = JSON.stringify(list);
+    while(raw.length > BALL_ARCHIVE_STORE_BUDGET && list.length > 1){ list = list.slice(Math.ceil(list.length / 4)); raw = JSON.stringify(list); }
+    localStorage.setItem(BALL_ARCHIVE_OUTBOX_KEY, raw);
+  } catch(e){ try { localStorage.removeItem(BALL_ARCHIVE_OUTBOX_KEY); } catch(_){} } // storage full: never at the match's expense
+}
+function scheduleBallArchiveSave(){ if(!ballArchiveSaveTimer) ballArchiveSaveTimer = setTimeout(saveBallArchiveOutbox, 1500); }
+async function postBallArchive(pathname, body){
+  const res = await fetch(`${BALL_ARCHIVE_URL}${pathname}`, {
+    method: 'POST', headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(body), signal: AbortSignal.timeout(5000)
+  });
+  return res.json();
+}
+function ballArchiveOp(pathname, body){
+  ballArchiveQueue.push({ path: pathname, body, at: Date.now(), n: ++ballArchiveSeq });
+  if(ballArchiveQueue.length > BALL_ARCHIVE_QUEUE_MAX) ballArchiveQueue.splice(0, ballArchiveQueue.length - BALL_ARCHIVE_QUEUE_MAX);
+  scheduleBallArchiveSave();
+  flushBallArchiveOutbox();
+}
+async function flushBallArchiveOutbox(){
+  if(ballArchiveOutboxBusy || !ballArchiveQueue.length) return;
+  ballArchiveOutboxBusy = true;
+  let sent = 0;
+  try {
+    while(ballArchiveQueue.length){
+      const item = ballArchiveQueue[0];
+      if(Date.now() - Number(item.at || 0) > BALL_ARCHIVE_MAX_AGE_MS){ ballArchiveQueue.shift(); continue; }
+      try { await postBallArchive(item.path, item.body); } catch(e){ break; } // not reachable — keep the order, try again in 5 s
+      if(ballArchiveQueue[0] === item) ballArchiveQueue.shift();
+      sent++;
+    }
+  } finally {
+    ballArchiveOutboxBusy = false;
+    if(sent) scheduleBallArchiveSave();
+  }
+  if(sent > 1) console.log(`🗂️ ${sent} ball-archive request(s) delivered to the local program`);
+}
+setInterval(flushBallArchiveOutbox, 5000);
+
+function archiveMatchMeta(){
+  let tour = null, label = null;
+  try { tour = currentMatchTournament() || null; } catch(e){}
+  try { label = matchLabelForToast(state) || null; } catch(e){}
+  return { tournamentId: tour, tournamentName: tour, tournamentMatchId: state.tournamentMatchId || null, matchLabel: label };
+}
+function archiveTeamMeta(side){
+  const bat = side || state.battingTeam;
+  const bowl = bat === 'A' ? 'B' : 'A';
+  const team = (s) => (s === 'A' ? state.teamA : state.teamB) || {};
+  const nameOf = (s) => team(s).name || team(s).short || `Team ${s}`;
+  return {
+    battingTeam: bat, bowlingTeam: bowl,
+    battingTeamName: nameOf(bat), bowlingTeamName: nameOf(bowl),
+    battingTeamId: team(bat).teamId || nameOf(bat), bowlingTeamId: team(bowl).teamId || nameOf(bowl)
+  };
+}
+
+// One delivery → the local archive. `id` is the immutable snapshot
+// recordBall() handed to logBallToDb().
+function archiveDelivery(kind, id, ballTimestamp, extra){
+  try {
+    const matchId = archiveSafeMatchId(currentMatchId());
+    if(!matchId || !id) return;
+    extra = extra || {};
+    // The moment of the delivery: a wicket's is the WICKET press (the
+    // dismissal screens come after the ball), otherwise the ball's press.
+    const t0 = Number(id.archiveT0 || ballTimestamp) || Date.now();
+    const body = {
+      matchId, deliveryId: id.deliveryId || null, timestamp: t0,
+      ...archiveMatchMeta(),
+      ballMeta: {
+        deliveryId: id.deliveryId || null,
+        innings: extra.innings, phase: id.phase || 'REGULATION', superOverNumber: id.superOverNumber || null,
+        over: id.over, ballInOver: id.ballInOver,
+        legal: !['Wd', 'Nb', 'WdW', 'NbW'].includes(kind), kind, dbKind: id.dbKind || null,
+        runs: extra.runs, extra: id.extra || null, outcomeLabel: extra.outcomeLabel || null,
+        striker: id.striker || null, strikerId: id.strikerId || null,
+        nonStriker: id.nonStriker || null, nonStrikerId: id.nonStrikerId || null,
+        bowler: id.bowler || null, bowlerId: id.bowlerId || null,
+        ...archiveTeamMeta(extra.battingTeam),
+        dismissal: extra.dismissal || null
+      }
+    };
+    // Re-scored right after an Undo: the window reaches back to the undone
+    // delivery's own moment, so the ball itself is in the file whether this
+    // is a correction of that ball or the next one.
+    const undone = ballArchiveUndone.pop();
+    if(undone && Date.now() - undone.at < BALL_ARCHIVE_REDO_MS && undone.t0 < t0){
+      body.preRollFrom = undone.t0;
+      body.replacesDeliveryId = undone.deliveryId;
+    }
+    if(id.deliveryId){
+      ballArchiveT0.set(id.deliveryId, t0);
+      if(ballArchiveT0.size > 60) ballArchiveT0.delete(ballArchiveT0.keys().next().value);
+    }
+    ballArchiveOp('/ball-archive', body);
+  } catch(e){ console.warn('ball archive: not sent', e); }
+}
+// Undo: the delivery's file is kept on the PC (moved to _Undone/), never deleted.
+function archiveUndo(deliveryId, matchId){
+  try {
+    if(!deliveryId) return;
+    ballArchiveOp('/ball-archive/undo', { matchId: archiveSafeMatchId(matchId || currentMatchId()), deliveryId });
+    const t0 = ballArchiveT0.get(deliveryId);
+    if(t0) ballArchiveUndone.push({ deliveryId, t0, at: Date.now() });
+  } catch(e){}
+}
+// A correction made on the website (striker / bowler / runs / dismissal of
+// a delivery): the local file is renamed and moved to match — never re-cut.
+function archiveCorrection(ev, matchId){
+  try {
+    if(!ev || !ev.deliveryId || !ev.ballMeta) return;
+    ballArchiveOp('/ball-archive/correct', {
+      matchId: archiveSafeMatchId(ev.matchId || matchId || currentMatchId()), deliveryId: ev.deliveryId,
+      ballMeta: ev.ballMeta, kind: (ev.after && ev.after.kind) || null, source: 'website correction'
+    });
+  } catch(e){}
+}
+// "· 🗂️ 124 balls saved locally" for the status line, plus a warning (and
+// one toast per step) when the disk the archive is on runs low.
+function ballArchiveStatusText(a){
+  if(!a || !a.enabled) return '';
+  const waiting = a.waiting || 0;
+  const notSaved = (a.failed || 0) + (a.noFootage || 0) + (a.missing || 0);
+  let t = ` · 🗂️ ${a.saved || 0} ball${a.saved === 1 ? '' : 's'} saved locally${waiting ? ` (${waiting} in progress)` : ''}`;
+  if(notSaved) t += ` · ⚠ ${notSaved} ball${notSaved === 1 ? '' : 's'} could not be saved`;
+  const level = (a.disk && a.disk.level) || 'ok';
+  const gb = a.disk && a.disk.freeBytes != null ? (a.disk.freeBytes / 1073741824).toFixed(1) : '?';
+  if(level === 'critical') t += ` · 🛑 DISK ALMOST FULL (${gb} GB free) — free up space`;
+  else if(level === 'low') t += ` · ⚠️ low disk space (${gb} GB free)`;
+  if(level !== ballArchiveDiskLevel){
+    if(level === 'critical') toast(`🛑 Disk almost full — only ${gb} GB free for the ball-by-ball recordings. Free up space now (nothing is being deleted).`);
+    else if(level === 'low' && ballArchiveDiskLevel !== 'critical') toast(`⚠️ Low disk space — ${gb} GB free for the ball-by-ball recordings`);
+    ballArchiveDiskLevel = level;
+  }
+  return t;
+}
+
 let recActive = false;
 let recordingDesired = false; // Match Recording card's own intent — see ensureLiveOutputWindow/releaseLiveOutputWindowIfUnused
 
@@ -9092,6 +9273,7 @@ async function checkClipperHelperStatus(){
     text.textContent = s.ffmpegAvailable
       ? '🟢 Stream Engine running — ready for match day'
       : '🟡 Stream Engine running — but ffmpeg isn\'t set up yet (see stream-engine/README.md)';
+    text.textContent += ballArchiveStatusText(s.ballArchive); // 🗂️ every-ball local archive
 
     if(engineWasReachable === false && (liveActive || recordingDesired)){
       toast('🔁 Stream Engine reconnected — resuming automatically…');
@@ -18671,6 +18853,9 @@ function recordBall(kind, meta){
   const linkedHighlightClips = linkPendingHighlightsToBall(kind, meta, ballClipMeta);
   logBallToDb(kind, runsBefore, ballTimestamp, {
     deliveryId,
+    // 🗂️ The moment of this delivery for the local ball archive: a wicket's
+    // is the WICKET press (the dismissal screens come after the ball).
+    archiveT0: (kindIsWicket && ((meta && meta.wicketDelivery && meta.wicketDelivery.timestamp) || (wicketClipForBall && wicketClipForBall.t0))) || null,
     innings: logInnings,
     over: logOverForBall,
     ballInOver: logBallInOverForBall,
@@ -18824,6 +19009,7 @@ function rememberBallUid(entry){
 function unlogLastBall(){
   const last = sentBallUids.pop();
   if(!last) return;
+  archiveUndo(last.uid, last.matchId); // 🗂️ the local file is kept, moved to _Undone/
   try{ localStorage.setItem(BALL_SENT_KEY, JSON.stringify(sentBallUids)); }catch(e){}
   const queued = ballOutbox.find(b => b.uid === last.uid);
   if(queued){
@@ -18971,6 +19157,11 @@ function logBallToDb(kind, runsBefore, ballTimestamp, ballIdentity, extraBoundar
     score: { ...state.score },
     timestamp: ballTimestamp
   }, id.deliveryId);
+
+  // 🗂️ EVERY delivery → its own local video file in the striker's folder
+  // (LOCAL ONLY — never uploaded; see BALL-BY-BALL LOCAL ARCHIVE). Same
+  // frozen snapshot as the DB row above.
+  archiveDelivery(kind, id, ballTimestamp, { innings, battingTeam, runs: ballRuns, dismissal, outcomeLabel: ballOutcome && ballOutcome.label });
 
   // FOUR/SIX still cut here (recordBall runs immediately on click, no
   // modal in the way, so this timestamp is already the click moment).
@@ -19354,6 +19545,7 @@ function applyServerCorrection(ev){
   if(r.duplicate) return;
   pushState(true, true);
   renderPanel();
+  archiveCorrection(ev, mid); // 🗂️ the local ball file is renamed / moved to match
   (ev.clips || []).forEach(c => {
     if(!c || !c.clipId) return;
     sendClipMetaToStreamEngine({

@@ -59,6 +59,8 @@ const https = require('https');
 const { spawn, exec } = require('child_process');
 const { Fmp4Index } = require('./fmp4');
 const organizer = require('./clipOrganizer');
+// 🗂️ Every delivery, saved locally in its batsman's folder — never uploaded.
+const { BallArchive, copyCutArgs } = require('./ballArchive');
 
 // When bundled by pkg into ClipperHelper.exe, __dirname points inside a
 // virtual snapshot, not the real folder the .exe sits in.
@@ -95,6 +97,15 @@ let config = {
   // The clip window, in seconds. 15 before + 3 after the press = 18 s.
   preRollSeconds: 15,
   postRollSeconds: 3,
+  // 🗂️ BALL-BY-BALL ARCHIVE — every delivery saved on this PC in the
+  // folder of the batsman who faced it (see ballArchive.js). LOCAL ONLY:
+  // nothing in it is ever uploaded; the website still gets only the
+  // highlights. Blank folder = "<recording folder>\AllSportsLive".
+  ballArchive: true,
+  ballArchiveFolder: '',
+  // "copy" (default): no re-encode, near-zero CPU, full recording quality.
+  // "encode": re-encoded like the highlight clips (smaller files, CPU/GPU work).
+  ballArchiveMode: 'copy',
 };
 try {
   if (fs.existsSync(CONFIG_PATH)) config = { ...config, ...JSON.parse(fs.readFileSync(CONFIG_PATH, 'utf8')) };
@@ -1034,6 +1045,108 @@ async function renameWithRetry(from, to, attempts = 6) {
 }
 
 // ----------------------------------------------------------------
+// 🗂️ BALL-BY-BALL LOCAL ARCHIVE — every delivery the scorer records is
+// cut from the same vMix recording into its own file, in the folder of
+// the batsman who FACED it (see ballArchive.js for the layout and rules).
+//
+// Completely separate from the highlight clips above: its own queue, its
+// own files, its own index — and NO upload. Nothing here is ever handed
+// to the sync queue, so the website keeps receiving exactly the
+// highlights it always did (FOUR / SIX / WICKET / HIGHLIGHTS button).
+//
+// The cut is a stream copy (no re-encode): one short read of the
+// recording per ball, no encoder load next to vMix. Same window as a
+// highlight clip (PRE_ROLL_SECONDS before → POST_ROLL_SECONDS after the
+// delivery was recorded), at below-normal priority, one at a time.
+// ----------------------------------------------------------------
+function getBallArchiveRoot() {
+  const folder = String(config.ballArchiveFolder || '').trim();
+  if (folder) return path.isAbsolute(folder) ? folder : path.join(BASE_DIR, folder);
+  return path.join(recordingDir(), 'AllSportsLive');
+}
+
+async function cutBallArchive(rec, partFile) {
+  // The file that was recording when the delivery was recorded (or the
+  // one recording now, if the press-time file is unknown/gone).
+  let file = rec.sourceFileFull && fs.existsSync(rec.sourceFileFull) ? rec.sourceFileFull : null;
+  if (!file) {
+    const live = await resolveActiveRecording();
+    if (!live) return { ok: false, retryable: true, error: recordingError || 'no recording file' };
+    file = live.file;
+  }
+  let src = await probeSource(file);
+  if (src.anchor == null) return { ok: false, retryable: true, error: `cannot read the recording: ${src.lastError || 'unknown'}` };
+  const startOf = () => (rec.window.startWall - src.anchor) / 1000;
+  const endOf = () => (rec.window.endWall - src.anchor) / 1000;
+  // Wait (bounded) until vMix has actually written the end of the window.
+  const waitUntil = Date.now() + COVERAGE_WAIT_MAX_MS;
+  while (src.durationSec < endOf() && Date.now() < waitUntil) {
+    if (Date.now() - src.sizeChangedAt >= 15000) break; // recording stopped — cut what exists
+    await sleep(500);
+    src = await probeSource(file);
+  }
+  const startSec = startOf(), endSec = endOf();
+  if (endSec <= 0) return { ok: false, final: true, noFootage: true, error: 'this delivery is before the start of the recording' };
+  const stopped = Date.now() - src.sizeChangedAt >= 15000;
+  if (stopped && startSec >= src.durationSec - 1) {
+    // vMix moved on to a NEW file (Stop/Start, split recording): use it.
+    const live = await resolveActiveRecording();
+    if (live && live.file !== file && live.growing) { rec.sourceFileFull = live.file; return cutBallArchive(rec, partFile); }
+    return { ok: false, final: true, noFootage: true, error: `vMix was not recording when this delivery was recorded (${path.basename(file)} ends before it)` };
+  }
+  const from = Math.max(0, startSec);
+  const to = Math.min(endSec, src.durationSec);
+  const dur = to - from;
+  if (dur < 1) return { ok: false, retryable: true, error: `no footage for this delivery yet (recorded up to ${src.durationSec.toFixed(1)}s, needed ${endSec.toFixed(1)}s)` };
+
+  // fMP4 (vMix MP4): copy only the fragments around the delivery first, so
+  // the cost per ball does not grow with the length of the match.
+  let input = file, seek = from;
+  const segFile = `${partFile}.src.mp4`;
+  if (src.idx && src.idx.supported) {
+    try {
+      const seg = await src.idx.extract(from, to, segFile);
+      input = segFile;
+      seek = Math.max(0, from - seg.startSec);
+    } catch (e) { fs.unlink(segFile, () => {}); }
+  }
+  const mode = String(config.ballArchiveMode || 'copy').toLowerCase() === 'encode' ? 'encode' : 'copy';
+  const encodeArgs = () => ['-hide_banner', '-loglevel', 'error', '-nostdin', '-y', '-ss', seek.toFixed(3), '-i', input, '-t', dur.toFixed(3),
+    '-map', '0:v:0', '-map', '0:a:0?', ...SCALE_ARGS, ...videoEncoderArgs, '-c:a', 'aac', '-b:a', '160k', '-movflags', '+faststart', '-f', 'mp4', partFile];
+  let used = mode;
+  let r = await runFfmpeg(mode === 'copy' ? copyCutArgs({ input, seekSec: seek, durationSec: dur, outFile: partFile }) : encodeArgs(), { timeoutMs: CUT_TIMEOUT_MS, lowPriority: true });
+  if (r.code !== 0 && mode === 'copy' && !r.timedOut) {
+    // A recording codec the MP4 container cannot carry as-is: re-encode this one.
+    console.log(`⚠️  [ball archive] stream copy failed (${r.stderr.trim().split('\n').pop()}) — re-encoding this delivery instead`);
+    used = 'encode';
+    r = await runFfmpeg(encodeArgs(), { timeoutMs: CUT_TIMEOUT_MS, lowPriority: true });
+  }
+  if (input === segFile) fs.unlink(segFile, () => {});
+  if (r.code !== 0) return { ok: false, retryable: true, error: r.timedOut ? `ffmpeg timed out after ${CUT_TIMEOUT_MS / 1000}s (killed)` : `ffmpeg: ${r.stderr.trim().split('\n').slice(-2).join(' ').slice(0, 300)}` };
+  let size = 0;
+  try { size = (await fs.promises.stat(partFile)).size; } catch (_) { /* missing */ }
+  const check = size > 20 * 1024 ? await probeDuration(partFile) : { ok: false, reason: `file too small (${size} bytes)` };
+  if (!check.ok) return { ok: false, retryable: true, error: `invalid file: ${check.reason}` };
+  if (check.seconds < dur - 1.5) return { ok: false, retryable: true, error: `came out ${check.seconds.toFixed(1)}s instead of ${dur.toFixed(1)}s` };
+  return { ok: true, seconds: check.seconds, mode: used, sourceFile: path.basename(file), partial: from > startSec + 0.5 || to < endSec - 0.5 };
+}
+
+const ballArchive = new BallArchive({
+  name: 'Clipper Helper',
+  enabled: config.ballArchive !== false,
+  root: getBallArchiveRoot,
+  stateFile: path.join(BASE_DIR, 'ball-archive-state.json'),
+  preRollSec: PRE_ROLL_SECONDS,
+  postRollSec: POST_ROLL_SECONDS,
+  cut: cutBallArchive,
+  // The recording vMix was writing when this delivery was recorded.
+  annotate: (rec) => { if (activeRecording && activeRecording.growing) rec.sourceFileFull = activeRecording.file; },
+  ...(process.env.BALL_ARCHIVE_LOW_DISK_GB ? { lowDiskBytes: Number(process.env.BALL_ARCHIVE_LOW_DISK_GB) * 1024 ** 3 } : {}),
+  ...(process.env.BALL_ARCHIVE_CRITICAL_DISK_GB ? { criticalDiskBytes: Number(process.env.BALL_ARCHIVE_CRITICAL_DISK_GB) * 1024 ** 3 } : {}),
+  log: (...a) => console.log(...a),
+});
+
+// ----------------------------------------------------------------
 // ☁️ STAGE B — CLOUD SYNC QUEUE. Network only, and completely separate
 // from Stage A: a clip is already cut, named and filed on this disk
 // before anything here runs, so nothing in this section can ever be a
@@ -1669,6 +1782,8 @@ app.get('/status', async (req, res) => {
     failedClipsCount: count('CUT_FAILED'),
     ffmpegChildren: children.size,
     memoryMB: Math.round(process.memoryUsage().rss / 1048576),
+    // 🗂️ Every-ball local archive (never uploaded) — counts + disk warning.
+    ballArchive: ballArchive.status(session.matchId),
   });
 });
 
@@ -1882,6 +1997,43 @@ async function applyLateMeta(job, payload, opts) {
   return job;
 }
 
+
+// ================================================================
+// 🗂️ BALL-BY-BALL ARCHIVE — LOCAL ONLY (never uploaded; see ballArchive.js)
+// ================================================================
+// POST /ball-archive { matchId, deliveryId, timestamp, ballMeta, tournamentId,
+//   tournamentName, matchLabel, preRollFrom?, replacesDeliveryId? }
+// Sent by the panel for EVERY delivery it records, from the delivery's own
+// frozen snapshot (striker / non-striker / bowler by player ID, innings,
+// over, ball). Written to the index before it is acknowledged; cut after
+// the post-roll; filed in the striker's folder.
+app.post('/ball-archive', (req, res) => {
+  const r = ballArchive.accept(req.body || {});
+  if (!r.success) return res.status(r.disabled ? 200 : 400).json(r);
+  if (!r.duplicate) {
+    const b = req.body || {}, m = b.ballMeta || {};
+    console.log(`🗂️  [ball archive] delivery ${m.over != null ? `${m.over}.${m.ballInOver}` : '?'} ${m.kind || ''} — ${m.striker || m.strikerName || 'striker ?'} facing ${m.bowler || m.bowlerName || 'bowler ?'} (local only)`);
+  }
+  res.json({ ...r, recordingActive: !!(activeRecording && activeRecording.growing) });
+});
+// The scorer pressed Undo: the delivery's file is kept, moved to _Undone/.
+app.post('/ball-archive/undo', async (req, res) => {
+  res.json(await ballArchive.undo(req.body || {}));
+});
+// A later, authoritative description of a delivery (owner correction on the
+// website): the file is moved/renamed to the corrected batsman / bowler.
+app.post('/ball-archive/correct', async (req, res) => {
+  res.json(await ballArchive.correct({ ...(req.body || {}), source: (req.body && req.body.source) || 'correction' }));
+});
+// Search the local index: ?matchId=&strikerId=&bowlerId=&playerId=&innings=&over=&ball=&batsman=&bowler=&status=
+app.get('/ball-archive', (req, res) => {
+  const records = ballArchive.search(req.query || {});
+  res.json({ success: true, count: records.length, records });
+});
+app.get('/ball-archive/status', (req, res) => {
+  res.json({ success: true, ...ballArchive.status(req.query.matchId || session.matchId) });
+});
+
 // 🔁 "Try now" — re-checks the internet and resumes every pending clip.
 // Handy for the operator (and for tests); the queue does this by itself
 // anyway, on every connectivity change.
@@ -2014,7 +2166,7 @@ setInterval(() => {
   const all = [...jobs.values()];
   const count = (s) => all.filter((j) => j.status === s).length;
   const src = activeRecording ? sourceFor(activeRecording.file) : null;
-  console.log(`[health] recording ${activeRecording ? `${path.basename(activeRecording.file)} ${src ? Math.round(src.durationSec / 60) : '?'}min${activeRecording.growing ? '' : ' (not growing)'}` : 'none'} | internet ${net.online === false ? 'OFFLINE' : net.online ? 'ok' : '?'} | cut queue ${cutQueue.length} | sync queue ${syncQueue.length + syncRunning} | offline-pending ${count('OFFLINE_PENDING')} | synced ${count('SYNC_COMPLETE')} | cut-failed ${count('CUT_FAILED')} | ffmpeg ${children.size} | mem ${Math.round(process.memoryUsage().rss / 1048576)}MB`);
+  console.log(`[health] recording ${activeRecording ? `${path.basename(activeRecording.file)} ${src ? Math.round(src.durationSec / 60) : '?'}min${activeRecording.growing ? '' : ' (not growing)'}` : 'none'} | internet ${net.online === false ? 'OFFLINE' : net.online ? 'ok' : '?'} | cut queue ${cutQueue.length} | sync queue ${syncQueue.length + syncRunning} | offline-pending ${count('OFFLINE_PENDING')} | synced ${count('SYNC_COMPLETE')} | cut-failed ${count('CUT_FAILED')} | ball archive ${(() => { const a = ballArchive.status(session.matchId); return `${a.saved} saved/${a.waiting} waiting/${a.failed} failed${a.disk.level === 'low' || a.disk.level === 'critical' ? ` ⚠ disk ${a.disk.level}` : ''}`; })()} | ffmpeg ${children.size} | mem ${Math.round(process.memoryUsage().rss / 1048576)}MB`);
 }, 10 * 60 * 1000);
 
 const server = app.listen(config.port, () => {
@@ -2035,6 +2187,9 @@ const server = app.listen(config.port, () => {
   sourceTick();
   sweepPartFiles();
   resumeJobs();
+  ballArchive.resume();
+  if (ballArchive.opts.enabled) console.log(`🗂️  Ball-by-ball archive (LOCAL ONLY, never uploaded): ${ballArchive.rootDir()}${path.sep}Matches — every delivery in its batsman's folder (${String(config.ballArchiveMode || 'copy')} mode)`);
+  else console.log('🗂️  Ball-by-ball archive is OFF (config.json → "ballArchive": false)');
   if (!process.env.CLIPPER_NO_BROWSER) {
     const setupUrl = `http://localhost:${config.port}/setup`;
     const opener = process.platform === 'win32' ? 'start ""' : process.platform === 'darwin' ? 'open' : 'xdg-open';
@@ -2049,6 +2204,7 @@ server.on('error', (err) => {
 // Clean exit: stop every ffmpeg this helper started, save state.
 function shutdown() {
   for (const t of timers) clearTimeout(t);
+  ballArchive.stop();
   for (const p of children) { try { p.kill('SIGKILL'); } catch (_) {} }
   flushJobsNow();
   console.log('Clipper Helper stopped — unfinished clips resume next time it starts.');
