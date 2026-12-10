@@ -9,8 +9,10 @@
        venue, format, and two real QR codes (Match Centre, Live Scorecard)
      • a message carrying the match's links:
          Video link      the match's live stream, as typed in Match Setup
-                         (a Test: the day on air, else the latest day with one)
                          — in the message whenever the panel has one
+                         (a Test: every day that has a link, each under its
+                         own "WATCH LIVE — DAY n" line; the card's QR is the
+                         day on air, else the latest day with one)
          Scorecard link  its live scorecard (/cricket-scorecard?room=<Match ID>)
          Website         https://allsportslivestreams.com/
        (the scorecard and the website are compulsory; the match's own
@@ -122,18 +124,37 @@
     if(h > 23) return '';
     return `${h % 12 || 12}:${mi} ${h < 12 ? 'AM' : 'PM'}`;
   }
-  // The match's video link — the one typed in Match Setup, the same link the
-  // scorecard plays. A Test has one per day: the day on air (its day label),
+  // The match's video links — the ones typed in Match Setup, the same links the
+  // scorecard plays. A Test has one per day (Day 1 = the stream link, Days 2–4
+  // = its more-days links): every day that has one goes in the message, in day
+  // order; the same link typed for two days is one entry ("DAY 1 & 2").
+  // A Day 1 link alone — or a panel without day links (Stream Engine) — is a
+  // plain WATCH LIVE, as for any other format: just the stream link.
+  function videoDaysOf(s){
+    const isTest = String(s.format || '') === 'Test' && Array.isArray(s.streamMoreDays);
+    const urls = [s.streamUrl].concat(isTest ? s.streamMoreDays.slice(0, 3) : []).map(u => clean(u));
+    const out = [];
+    urls.forEach((url, i) => {
+      if(!/^https?:\/\/\S+$/i.test(url)) return;
+      const same = out.find(v => v.url === url);
+      if(same) same.days.push(i + 1); else out.push({ days: [i + 1], url });
+    });
+    const byDay = isTest && (out.length > 1 || (out[0] && out[0].days.join() !== '1'));
+    return out.map(v => {
+      const d = v.days.join(' & ');
+      return byDay
+        ? { key: 'video-d' + v.days[0], days: v.days, url: v.url, name: `Day ${d} video link`, head: `▶️ *WATCH LIVE — DAY ${d}:*` }
+        : { key: 'video', days: v.days, url: v.url, name: 'Video link', head: '▶️ *WATCH LIVE:*' };
+    });
+  }
+  // The one video link of the card's QR: a Test's day on air (its day label),
   // else the latest day that has one.
-  function videoLinkOf(s){
-    const days = [s.streamUrl].concat(Array.isArray(s.streamMoreDays) ? s.streamMoreDays.slice(0, 3) : []).map(u => clean(u));
-    let pick = '';
-    if(String(s.format || '') === 'Test'){
-      const m = /day\s*(\d)/i.exec(String(s.dayLabel || ''));
-      const d = m ? Number(m[1]) - 1 : -1;
-      pick = (d >= 0 && days[d]) || days.filter(Boolean).pop() || '';
-    } else pick = days[0];
-    return /^https?:\/\/\S+$/i.test(pick || '') ? pick : '';
+  function videoLinkOf(s, days){
+    days = days || videoDaysOf(s);
+    if(String(s.format || '') !== 'Test') return (days[0] || {}).url || '';
+    const m = /day\s*(\d)/i.exec(String(s.dayLabel || ''));
+    const on = m ? days.find(v => v.days.includes(Number(m[1]))) : null;
+    return (on || days[days.length - 1] || {}).url || '';
   }
   const ytId = (u) => (String(u || '').match(/(?:youtube\.com\/watch\?(?:.*&)?v=|youtube\.com\/live\/|youtube\.com\/embed\/|youtube\.com\/shorts\/|youtu\.be\/)([A-Za-z0-9_-]{11})/) || [])[1] || '';
   // Everything the card and the message show — read fresh every time.
@@ -209,7 +230,8 @@
       } else match = `${origin}/score/match/${encodeURIComponent(id)}`;
     }
     const scorecard = room ? `${origin}/cricket-scorecard?room=${encodeURIComponent(room)}` : '';
-    return { match, scorecard, website: WEBSITE, video: videoLinkOf(s), id, room, tour, token, origin };
+    const videoDays = videoDaysOf(s);
+    return { match, scorecard, website: WEBSITE, video: videoLinkOf(s, videoDays), videoDays, id, room, tour, token, origin };
   }
 
   // Each link checked with the website: is it there, and is it THIS match?
@@ -224,13 +246,17 @@
     let json = null; try{ json = await res.json(); }catch(e){}
     return { status: res.status, json };
   }
+  // one video link: a YouTube video, or shared as typed. Of a Test with several
+  // day links, `onCard` = this is the one the card's WATCH LIVE QR opens.
+  const videoCheck = (u, many, onCard) => ytId(u)
+    ? { level: 'ok', text: many ? `YouTube video — goes in the message${onCard ? ' and on the card (the day on air)' : ''}` : 'YouTube video — goes in the message and on the card' }
+    : { level: 'warn', text: 'Not a YouTube video link — it is shared as typed.' };
   async function validate(links, info){
     const out = { match: null, scorecard: null, website: null, video: null, origin: null };
     // ▶️ the match video (Match Setup) — never blocks: a match can go out before its stream exists
     out.video = !links.video
       ? { level: 'warn', text: 'No video link yet — add the YouTube link in Match Setup to put WATCH LIVE in the message and on the card.' }
-      : ytId(links.video) ? { level: 'ok', text: 'YouTube video — goes in the message and on the card' }
-      : { level: 'warn', text: 'Not a YouTube video link — it is shared as typed.' };
+      : videoCheck(links.video, (links.videoDays || []).length > 1, true);
     // 🌐 the website link
     let wsOk = false; try{ const u = new URL(links.website); wsOk = u.protocol === 'https:' && u.hostname === CANON_HOST; }catch(e){}
     out.website = wsOk ? { level: 'ok', text: 'Official AllSportsLive website' } : { level: 'bad', text: 'The website address is not valid' };
@@ -305,25 +331,28 @@
     if(info.venue && prefs.venue) det.push(`📍 Venue: ${waPlain(info.venue)}`);
     if(info.format && prefs.format) det.push(`🏏 Format: ${info.format}`);
     if(det.length) L.push('', ...det);
-    if(links.video) L.push('', '▶️ *WATCH LIVE:*', links.video);
+    (links.videoDays || []).forEach(v => L.push('', v.head, v.url));   // a Test: one per day
     L.push('', '📊 *LIVE SCORECARD:*', links.scorecard || '');
     L.push('', '🌐 *OFFICIAL WEBSITE:*', links.website);
     if(prefs.social) L.push('', `▶️ YouTube: ${YOUTUBE}`, `📸 Instagram: ${INSTAGRAM}`);
     L.push('', '📺 Watch Live Cricket with AllSportsLive!');
     return L.join('\n');
   }
-  const LINK_BLOCK = {
-    video: (u) => `▶️ *WATCH LIVE:*\n${u}`,
-    scorecard: (u) => `📊 *LIVE SCORECARD:*\n${u}`,
-    website: (u) => `🌐 *OFFICIAL WEBSITE:*\n${u}`
-  };
   // the links every message carries: the scorecard and the website — and the
-  // video, whenever the panel has one
-  const reqKeys = (links) => ['video', 'scorecard', 'website'].filter(k => k !== 'video' || (links && links.video));
+  // video whenever the panel has one (a Test: every day's), each with the
+  // lines that put it back
+  function reqLinks(links){
+    if(!links) return [];
+    return (links.videoDays || []).map(v => ({ key: v.key, name: v.name, url: v.url, block: `${v.head}\n${v.url}` })).concat([
+      { key: 'scorecard', name: 'Scorecard link', url: links.scorecard, block: `📊 *LIVE SCORECARD:*\n${links.scorecard}` },
+      { key: 'website', name: 'Website link', url: links.website, block: `🌐 *OFFICIAL WEBSITE:*\n${links.website}` }
+    ]);
+  }
   const linkIn = (text, u) => !!u && new RegExp(`(^|\\s)${u.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}(?=\\s|$)`).test(text);
   // the compulsory links missing from a message (each must be there exactly, as its own word)
+  const missingReq = (text, links) => reqLinks(links).filter(r => !linkIn(text, r.url));
   function missingLinks(text, links){
-    return reqKeys(links).filter(k => !linkIn(text, links[k]));
+    return missingReq(text, links).map(r => r.key);
   }
 
   /* ============================ YouTube title + description ============================ */
@@ -1222,12 +1251,17 @@
   }
   function renderLinks(){
     const row = (k, icon, title, url) => `<div class="msx-link"><span class="li">${icon}</span><div class="lt"><b>${title}</b><a ${url ? `href="${esc(url)}" target="_blank" rel="noopener"` : 'class="none"'}>${esc(url || 'Not available yet')}</a><div class="msx-st" id="msx-st-${k}"></div></div><button type="button" class="msx-mini" data-copy-link="${k}"${url ? '' : ' disabled'}>Copy</button></div>`;
-    $('msx-links').innerHTML = row('video', '▶️', 'Video link — the live stream (Match Setup)', links.video)
+    const days = links.videoDays || [];
+    const many = days.length > 1;
+    $('msx-links').innerHTML = (many
+        ? days.map(v => row(v.key, '▶️', `${v.name} — the live stream (Match Setup)`, v.url)).join('')
+        : row('video', '▶️', `${days[0] && days[0].key !== 'video' ? days[0].name : 'Video link'} — the live stream (Match Setup)`, links.video))
       + row('scorecard', '📊', 'Scorecard link — the live scorecard', links.scorecard)
       + row('website', '🌐', 'AllSportsLive website', links.website)
       + row('match', '🔗', 'Match page — the link of the YouTube description', links.match)
       + (checks && checks.origin ? `<div class="msx-note">⚠ ${esc(checks.origin.text)}</div>` : '');
-    ['video', 'scorecard', 'website', 'match'].forEach(k => setStatus($('msx-st-' + k), checks && checks[k]));
+    ['scorecard', 'website', 'match'].concat(many ? [] : ['video']).forEach(k => setStatus($('msx-st-' + k), checks && checks[k]));
+    if(many) days.forEach(v => setStatus($('msx-st-' + v.key), checks && videoCheck(v.url, true, v.url === links.video)));
   }
   function renderQrPreviews(){
     $('msx-qr-a-t').textContent = links.video ? 'Watch Live QR' : 'Match Centre QR';
@@ -1256,17 +1290,19 @@
     else if(prevLinks){
       // the operator's words stay; a link that changed is changed in them too
       let v = box.value;
-      ['video', 'scorecard'].forEach(k => { const a = prevLinks[k], b = links[k]; if(a && b && a !== b) v = v.split(a).join(b); });
+      const pairs = [[prevLinks.scorecard, links.scorecard]];
+      const prevDays = prevLinks.videoDays || [], nowDays = links.videoDays || [];
+      nowDays.forEach(n => { const p = prevDays.find(x => x.key === n.key); if(p) pairs.push([p.url, n.url]); });
+      pairs.forEach(([a, b]) => { if(a && b && a !== b) v = v.split(a).join(b); });
       if(v !== box.value) box.value = v;
     }
     msgAuto = fresh;
     checkMessage();
   }
   function checkMessage(){
-    const miss = missingLinks($('msx-msg').value, links);
-    const name = { video: 'Video link', scorecard: 'Scorecard link', website: 'Website link' };
-    $('msx-req').innerHTML = reqKeys(links).map(k => `<span class="${miss.includes(k) ? 'no' : ''}">${miss.includes(k) ? '✕' : '✓'} ${name[k]}</span>`).join('');
-    $('msx-restore').hidden = !miss.length || miss.every(k => !links[k]);
+    const miss = missingReq($('msx-msg').value, links);
+    $('msx-req').innerHTML = reqLinks(links).map(r => { const no = miss.some(m => m.key === r.key); return `<span class="${no ? 'no' : ''}">${no ? '✕' : '✓'} ${esc(r.name)}</span>`; }).join('');
+    $('msx-restore').hidden = !miss.length || miss.every(r => !r.url);
     updateActions();
     return miss;
   }
@@ -1303,7 +1339,7 @@
     if(!links.scorecard) out.push('The scorecard link is missing — type the Match ID and press Connect.');
     if(!checks) out.push('Checking the links with the website…');   // nothing goes out before they are checked
     if(checks){ ['scorecard', 'website'].forEach(k => { const c = checks[k]; if(c && c.level === 'bad' && !out.includes(c.text)) out.push(c.text); if(c && c.level === 'wait') out.push('Bringing the website up to date with this match — one moment…'); }); }
-    const miss = missingLinks($('msx-msg').value, links).filter(k => links[k]);
+    const miss = missingReq($('msx-msg').value, links).filter(r => r.url);
     if(miss.length) out.push('The message is missing a compulsory link — press "Put the links back".');
     if(!file) out.push('The card is still being drawn…');
     else if(!cardInfo.qr.a || !cardInfo.qr.scorecard) out.push('The QR codes could not be made — the QR library did not load. Check the connection and reopen.');
@@ -1323,7 +1359,7 @@
     const why = $('msx-why');
     if(!ok){ why.className = 'msx-why bad'; why.textContent = b[0]; }
     else if(!canShareFiles()){ why.className = 'msx-why'; why.textContent = 'This browser cannot hand an image to WhatsApp directly — use Open WhatsApp: the message opens and the card is downloaded to attach.'; }
-    else { why.className = 'msx-why'; why.textContent = `Ready — the card and the message, with the ${links.video ? 'video, ' : ''}scorecard and website links.`; }
+    else { const nd = (links.videoDays || []).length; why.className = 'msx-why'; why.textContent = `Ready — the card and the message, with the ${nd > 1 ? `${nd} day video, ` : links.video ? 'video, ' : ''}scorecard and website links.`; }
   }
 
   async function renderCard(force){
@@ -1357,8 +1393,8 @@
     info = matchInfo();
     links = await computeLinks(force);
     if(!open) return;
-    const linkSig = JSON.stringify([links.match, links.scorecard, links.video, info.a.name, info.b.name]);
-    const sig = JSON.stringify([info, links.match, links.scorecard, links.video, prefs]);
+    const linkSig = JSON.stringify([links.match, links.scorecard, links.video, links.videoDays, info.a.name, info.b.name]);
+    const sig = JSON.stringify([info, links.match, links.scorecard, links.video, links.videoDays, prefs]);
     if(!force && sig === lastSig) return;
     lastSig = sig;
     if(document.activeElement && document.activeElement.closest && !document.activeElement.closest('#msx-match')) renderMatchSection();
@@ -1450,12 +1486,12 @@
     const w = window.open(url, '_blank');   // straight from the tap, so no pop-up blocker stops it
     if(w){ try{ w.opener = null; }catch(e){} }
     download();
-    done(`✅ WhatsApp ${w === null ? 'could not open here (pop-up blocked) — copy the message instead' : 'is open'} with the message and all three links. <b>The match card was downloaded</b> as <b>${esc(filename())}</b> — attach it in WhatsApp (📎 → Gallery / Photos) before sending. A WhatsApp link can carry text only, so the image is never added by itself.`);
+    done(`✅ WhatsApp ${w === null ? 'could not open here (pop-up blocked) — copy the message instead' : 'is open'} with the message and all its links. <b>The match card was downloaded</b> as <b>${esc(filename())}</b> — attach it in WhatsApp (📎 → Gallery / Photos) before sending. A WhatsApp link can carry text only, so the image is never added by itself.`);
   });
   $('msx-copy').addEventListener('click', async () => {
     if(blockers().length) return;
     const ok = await copyText(finalMessage());
-    done(ok ? '📋 Message copied, with all three links — paste it in WhatsApp.' : '⚠️ Could not copy — select the message and copy it.');
+    done(ok ? '📋 Message copied, with all its links — paste it in WhatsApp.' : '⚠️ Could not copy — select the message and copy it.');
   });
   $('msx-dl').addEventListener('click', () => { if(!file) return; download(); done(`⬇️ Downloaded <b>${esc(filename())}</b> (${SIZES[prefs.size].join(' × ')} PNG).`); });
   $('msx-stage').addEventListener('click', () => $('msx-stage').classList.toggle('zoom'));
@@ -1466,8 +1502,8 @@
   $('msx-reset').addEventListener('click', () => { msgEdited = false; $('msx-msg').value = buildMessage(info, links); checkMessage(); });
   $('msx-restore').addEventListener('click', () => {
     const box = $('msx-msg');
-    const miss = missingLinks(box.value, links).filter(k => links[k]);
-    box.value = box.value.replace(/\s+$/, '') + '\n\n' + miss.map(k => LINK_BLOCK[k](links[k])).join('\n\n');
+    const miss = missingReq(box.value, links).filter(r => r.url);
+    box.value = box.value.replace(/\s+$/, '') + '\n\n' + miss.map(r => r.block).join('\n\n');
     checkMessage();
   });
   $('msx-msg').addEventListener('input', () => { msgEdited = $('msx-msg').value !== msgAuto; checkMessage(); });
@@ -1487,7 +1523,7 @@
   });
   ov.addEventListener('click', async (e) => {
     const c = e.target.closest('[data-copy-link]');
-    if(c && links){ const u = links[c.dataset.copyLink]; if(u && await copyText(u)){ c.textContent = 'Copied'; setTimeout(() => { c.textContent = 'Copy'; }, 1200); } return; }
+    if(c && links){ const k = c.dataset.copyLink, d = (links.videoDays || []).find(v => v.key === k); const u = d ? d.url : links[k]; if(u && await copyText(u)){ c.textContent = 'Copied'; setTimeout(() => { c.textContent = 'Copy'; }, 1200); } return; }
     if(e.target.closest('[data-connect-now]')){
       const cb = $('connect-btn');
       if(cb){ cb.click(); e.target.closest('[data-connect-now]').disabled = true; setTimeout(() => refresh(true), 2600); }
