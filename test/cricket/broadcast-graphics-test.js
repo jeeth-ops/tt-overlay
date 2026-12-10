@@ -50,7 +50,7 @@ function serverRules(){
   const emitted = [];
   const io = { to: (room) => ({ emit: (ev, d) => emitted.push({ room, ev, d }) }) };
   const api = new Function('io', src.slice(a, src.lastIndexOf('// ====', b)) +
-    '\nreturn { BCG_TIMING, BCG_PREF_DEFAULTS, bcgApplyCommand, bcgApplyPrefs, bcgEndsAt, bcgSet, bcgIdle, bcgPublic, bcgCleanData, bcgLogo, bcgTimers };')(io);
+    '\nreturn { BCG_TIMING, BCG_PREF_DEFAULTS, bcgApplyCommand, bcgApplyPrefs, bcgEndsAt, bcgSet, bcgIdle, bcgPublic, bcgCleanData, bcgLogo, bcgTimers, bcgRotateNext };')(io);
   return { ...api, emitted };
 }
 async function rules(){
@@ -177,6 +177,47 @@ async function rules(){
   const sc1 = R.bcgApplyCommand(null, { action: 'start', mode: 'scorecard', data: card({}) }, now).next;
   eq('a manual scorecard is pinned by default (no end); 15 s once it has come in when asked', [sc1.card.expiresAt, R.bcgApplyCommand(null, { action: 'start', mode: 'scorecard', data: card({}), durationSec: 15 }, now).next.card.expiresAt - now],
     [null, T.cardEnterMs + 15000]);
+
+  // 🔁 ALL INNINGS · NON-STOP — the cards one after another, round again, until hidden
+  const LOGO = 'data:image/png;base64,iVBORw0KGgo=';
+  const rcard = (no, kind, side) => card({ inningsNo: no, kind, side, label: `${no} INNINGS`, batting: { name: side === 'A' ? 'MI' : 'CSK', logoUrl: '' }, bowling: { name: side === 'A' ? 'CSK' : 'MI', logoUrl: '' } });
+  const rot = { everySec: 13, logos: { A: LOGO, B: '', tournament: '' }, cards: [rcard(1, 'bat', 'A'), rcard(1, 'bowl', 'A'), rcard(2, 'bat', 'B'), card({ batters: [] })] };
+  const r1 = R.bcgApplyCommand(null, { action: 'start', mode: 'scorecard', rotate: rot }, now).next;
+  eq('NON-STOP: the cards with something to show, in the order sent (a card with nothing left out); the 1st on air, no end of its own',
+    [r1.rotate.cards.map(c => [c.inningsNo, c.kind]), [r1.data.inningsNo, r1.data.kind], r1.card.expiresAt, R.bcgEndsAt(r1)], [[[1, 'bat'], [1, 'bowl'], [2, 'bat']], [1, 'bat'], null, null]);
+  eq('…each card 13 s from when it comes up; the team logo sent once goes on every card of that side',
+    [r1.rotate.nextAt - now, r1.rotate.cards.map(c => [c.batting.logoUrl === LOGO, c.bowling.logoUrl === LOGO])], [13000, [[true, false], [true, false], [false, true]]]);
+  const pub = R.bcgPublic(r1);
+  eq('…the room is told where the round is, never every card\'s data', [pub.rotate.count, pub.rotate.index, pub.rotate.list, 'cards' in pub.rotate, pub.data.inningsNo],
+    [3, 0, [{ inningsNo: 1, kind: 'bat' }, { inningsNo: 1, kind: 'bowl' }, { inningsNo: 2, kind: 'bat' }], false, 1]);
+  const r2 = R.bcgRotateNext(r1, now + 13000), r3 = R.bcgRotateNext(r2, now + 26000), r4 = R.bcgRotateNext(r3, now + 39000);
+  eq('…the next card is a graphic of its own (new gid / seq), the round carried on — and after the last, the 1st again',
+    [[r2.data.inningsNo, r2.data.kind], [r3.data.inningsNo, r3.data.kind], [r4.data.inningsNo, r4.data.kind], r2.gid !== r1.gid && r2.seq > r1.seq, r2.rotate.id === r1.rotate.id, r4.rotate.nextAt - (now + 39000)],
+    [[1, 'bowl'], [2, 'bat'], [1, 'bat'], true, true, 13000]);
+  eq('…stopped by the round, whichever card is up; an old card\'s gid alone is refused',
+    [R.bcgApplyCommand(r3, { action: 'stop', mode: 'scorecard', gid: r1.gid, rotId: r1.rotate.id }, now).next.mode, R.bcgApplyCommand(r3, { action: 'stop', gid: r1.gid }, now).stale], ['none', true]);
+  eq('…a scorecard time (Hold / 15 s…) leaves the round alone', [R.bcgApplyCommand(r2, { action: 'duration', gid: r2.gid, durationSec: 15 }, now).next, R.bcgApplyPrefs({ ...R.BCG_PREF_DEFAULTS }, r2, { cardDur: 30 }, now).next], [null, null]);
+  eq('…each card\'s time is a shared choice: 13 s unless picked; 5–120 s', [R.BCG_PREF_DEFAULTS.rotateDur, R.bcgApplyPrefs({ ...R.BCG_PREF_DEFAULTS }, null, { rotateDur: 10 }, now).prefs.rotateDur, R.bcgApplyPrefs({ ...R.BCG_PREF_DEFAULTS }, null, { rotateDur: 3 }, now).error],
+    [13, 10, 'Each card is on air 5–120 seconds']);
+  eq('…picked while the round is up → the card on air has it from when it came up', R.bcgApplyPrefs({ ...R.BCG_PREF_DEFAULTS }, r2, { rotateDur: 20 }, now + 15000).next.rotate.nextAt - (now + 13000), 20000);
+  eq('…a time outside 5–120 s, or no card with anything to show → refused, with why',
+    [R.bcgApplyCommand(null, { action: 'start', mode: 'scorecard', rotate: { ...rot, everySec: 2 } }, now).error, R.bcgApplyCommand(null, { action: 'start', mode: 'scorecard', rotate: { cards: [card({ batters: [] })], everySec: 13 } }, now).error],
+    ['Each card is on air 5–120 seconds', 'No innings has a scorecard yet']);
+  const fresh = R.bcgApplyCommand(r2, { action: 'rotateCards', mode: 'scorecard', rotId: r1.rotate.id, rotate: { logos: rot.logos, cards: [rcard(1, 'bat', 'A'), rcard(1, 'bowl', 'A'), rcard(2, 'bat', 'B'), rcard(2, 'bowl', 'B')] } }, now + 14000).next;
+  eq('…the panel\'s newer figures replace the cards (a 4th now) — the card on air, its gid and its turn stay',
+    [fresh.rotate.cards.length, fresh.gid === r2.gid, fresh.data === r2.data, fresh.rotate.index, fresh.rotate.nextAt === r2.rotate.nextAt], [4, true, true, 1, true]);
+  eq('…newer figures for a round no longer on air → refused', R.bcgApplyCommand(sc1, { action: 'rotateCards', rotId: r1.rotate.id, rotate: rot }, now).stale, true);
+  const one = R.bcgApplyCommand(null, { action: 'start', mode: 'scorecard', rotate: { ...rot, cards: [rcard(1, 'bat', 'A')] } }, now).next;
+  eq('…a round of one card simply holds it (no turn to take)', one.rotate.nextAt, null);
+  // the timer brings the next card on by itself — and never one for a round already replaced
+  const rr = {};
+  R.emitted.length = 0;
+  const soon = R.bcgApplyCommand(null, { action: 'start', mode: 'scorecard', rotate: { ...rot, everySec: 5 } }, Date.now() - 4940).next;
+  R.bcgSet('room-ROT', rr, soon);
+  await sleep(200);
+  eq('…its time up, the server puts the next card on air and tells the room', [rr.cricketGraphic.gid !== soon.gid, rr.cricketGraphic.data.kind, rr.cricketGraphic.rotate.index, R.emitted.filter(e => e.room === 'room-ROT').length], [true, 'bowl', 1, 2]);
+  R.bcgSet('room-ROT', rr, R.bcgApplyCommand(rr.cricketGraphic, { action: 'stop', rotId: soon.rotate.id }, Date.now()).next);
+  eq('…stopped: off air, no timer left for the round', [rr.cricketGraphic.mode, 'room-ROT' in R.bcgTimers], ['none', false]);
 
   // THE SHARED CHOICES
   const P0 = { ...R.BCG_PREF_DEFAULTS, seq: 1 };
@@ -572,6 +613,42 @@ async function chain(){
     await P3.page.evaluate(() => { state.format = 'T20'; renderPanel(); });
     await P1.page.click('#bcg-inn button[data-v="live"]');
     await until(() => inn(P3), v => v[0][1] === 'true', 3000);
+
+    // —— 🔁 ALL INNINGS · NON-STOP: every innings' batting card, then its bowling
+    //    card, one after another, round again — until tapped again ——
+    const segOn = (P, id) => P.page.evaluate((id) => (document.querySelector(`#${id} [aria-checked="true"]`) || {}).dataset?.v || null, id);
+    eq('NON-STOP tile, off air: what the round would show, 13 s each unless picked', [(await btn(P1, 'bcg-rot-btn')).sub, await segOn(P1, 'bcg-rot-dur'), await segOn(P3, 'bcg-rot-dur')],
+      ['1st–2nd innings · bat + bowl · 13 s each', '13', '13']);
+    await P3.page.click('#bcg-rot-dur button[data-v="10"]');
+    eq('…10 s picked in Cricket Panel 3 → Cricket Panel shows it too', await until(() => segOn(P1, 'bcg-rot-dur'), v => v === '10', 3000), '10');
+    const rot0 = Date.now();
+    await P1.page.click('#bcg-rot-btn');
+    c = await until(card, v => v && v.kind === 'bat', 4000);
+    eq('NON-STOP tapped (Cricket Panel) → the 1st innings batting card first, pinned for its turn', [c.kind, c.innings, c.team, c.total, c.hold], ['bat', '1', 'Mumbai Indians', '160/7', 'until-hidden']);
+    const rs = await until(() => btn(P3, 'bcg-rot-btn'), v => v.on, 3000);
+    ok('…Cricket Panel 3: the tile on air, which card, which comes next and when', rs.on && rs.pressed === 'true' && /^On air · 1st inn batting · 1\/4 · next 1st bowl in \d+ s · tap to stop$/.test(rs.sub), rs.sub);
+    eq('…both panels say what is up; the single BAT / BOWL buttons stay unlit', [await until(() => air(P1), v => v !== 'Off air', 3000), await air(P3), (await btn(P3, 'bcg-bat-btn')).on, (await btn(P3, 'bcg-bowl-btn')).on],
+      ['On air · All innings · non-stop', 'On air · All innings · non-stop', false, false]);
+    // a run scored meanwhile, in the panel that started the round: the 2nd innings card has it when it comes up
+    await until(() => P1.page.evaluate(() => { const c = bcgInit(); return !!(c.rotSig && c.g && c.g.rotate && c.rotSig.id === c.g.rotate.id); }), v => v, 3000);
+    await P1.page.evaluate(() => { state.score.runs += 4; renderPanel(); });
+    c = await until(card, v => v && v.kind === 'bowl', 12000);
+    const t1 = Date.now() - rot0;
+    ok('…10 s on, by itself: the 1st innings bowling card (Chennai Super Kings)', c.kind === 'bowl' && c.innings === '1' && c.team === 'Chennai Super Kings' && t1 > 9000 && t1 < 12500, [c.kind, c.innings, c.team, t1]);
+    c = await until(card, v => v && v.kind === 'bat' && v.innings === '2', 12000);
+    await sleep(1600);
+    c = await card();
+    eq('…then the 2nd innings batting card — with the 4 scored while the round was on (52/1)', [c.kind, c.innings, c.team, c.total], ['bat', '2', 'Chennai Super Kings', '52/1']);
+    eq('…one card on screen at a time', (await ov()).live, 1);
+    eq('…still on air in Cricket Panel 3: 3/4, the 2nd innings bowling next', (await until(() => btn(P3, 'bcg-rot-btn'), v => /3\/4/.test(v.sub), 3000)).sub.replace(/in \d+ s/, 'in N s'), 'On air · 2nd inn batting · 3/4 · next 2nd bowl in N s · tap to stop');
+    await P3.page.click('#bcg-rot-btn');
+    o = await until(ov, v => !v.on, 4000);
+    eq('NON-STOP tapped again (Cricket Panel 3) → gone, the round over, both panels off air', [o.on, await air(P1), await air(P3), (await btn(P1, 'bcg-rot-btn')).on], [false, 'Off air', 'Off air', false]);
+    await sleep(11000);
+    eq('…and no card comes back by itself', [(await ov()).on, (await ov()).scenes], [false, 0]);
+    await P1.page.evaluate(() => { state.score.runs -= 4; renderPanel(); });
+    await P1.page.click('#bcg-rot-dur button[data-v="13"]');
+    await until(() => segOn(P3, 'bcg-rot-dur'), v => v === '13', 3000);
 
     // —— the score bar switched off in the panel: the graphics still go on
     //    air, and once they are hidden the bar stays off. Live Output blurs

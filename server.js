@@ -12291,7 +12291,15 @@ const BCG_TIMED = { toss: { key: 'toss', enter: 'tossEnterMs', def: 10 }, matchI
 const BCG_TOSS_MAX_SEC = 3600;
 // the operator's choices, shared by every panel of the match: which innings
 // a manual scorecard shows (null = the live one) and how long each graphic stays
-const BCG_PREF_DEFAULTS = Object.freeze({ innings: null, xiMode: 'auto', tossDur: 10, introDur: null, cardDur: null });
+const BCG_PREF_DEFAULTS = Object.freeze({ innings: null, xiMode: 'auto', tossDur: 10, introDur: null, cardDur: null, rotateDur: 13 });
+// 🔁 ALL INNINGS · NON-STOP: every innings' batting card, then its bowling
+// card, one after another and round again until hidden — each card on air
+// this long (seconds), counted from the moment it comes up.
+const BCG_ROTATE_MIN_SEC = 5, BCG_ROTATE_MAX_SEC = 120, BCG_ROTATE_MAX_CARDS = 8;
+function bcgRotateSec(v) {
+    const n = Math.round(Number(v));
+    return Number.isFinite(n) && n >= BCG_ROTATE_MIN_SEC && n <= BCG_ROTATE_MAX_SEC ? n : undefined;
+}
 let bcgSeq = Date.now();   // only ever goes up — across restarts too
 const bcgTimers = {};      // room -> the timer that ends the graphic on air
 function bcgStr(v, max) { return String(v == null ? '' : v).replace(/[\u0000-\u001f\u007f]/g, ' ').trim().slice(0, max || 120); }
@@ -12367,6 +12375,39 @@ function bcgCleanScorecard(d, info) {
     const fow = (Array.isArray(d.fow) ? d.fow : []).slice(0, 12).filter(f => f && typeof f === 'object').map(f => ({ wkt: bcgNum(f.wkt), runs: bcgNum(f.runs), over: bcgStr(f.over, 8) }));
     return { kind, inningsNo, label: bcgStr(d.label, 30), live: !!d.live, batting, bowling, batters, bowlers, groups, total, fow, note: bcgStr(d.note, 140), info };
 }
+// The cards of a non-stop scorecard, each cleaned like a single one. A panel
+// sends the team / tournament logos once (logos: { A, B, tournament }) and
+// each card without them (side = the batting side's key), so six cards cost
+// about what one does. → { cards } or { error }
+function bcgCleanRotation(r) {
+    r = r && typeof r === 'object' ? r : {};
+    const logos = r.logos && typeof r.logos === 'object' ? r.logos : {};
+    const cards = [];
+    (Array.isArray(r.cards) ? r.cards : []).slice(0, BCG_ROTATE_MAX_CARDS).forEach(d => {
+        if (!d || typeof d !== 'object') return;
+        const c = bcgCleanScorecard(d, bcgInfo(d.info));
+        if (c.error) return;
+        const side = d.side === 'B' ? 'B' : 'A';
+        if (!c.batting.logoUrl) c.batting.logoUrl = bcgLogo(logos[side]);
+        if (!c.bowling.logoUrl) c.bowling.logoUrl = bcgLogo(logos[side === 'A' ? 'B' : 'A']);
+        if (!c.info.tournamentLogo) c.info.tournamentLogo = bcgLogo(logos.tournament);
+        cards.push(c);
+    });
+    return cards.length ? { cards } : { error: 'No innings has a scorecard yet' };
+}
+// The next card of a non-stop scorecard: a graphic of its own (a new gid, so
+// the overlay brings it in fresh), the round carried on.
+function bcgRotateNext(g, now) {
+    const R = g.rotate, index = (R.index + 1) % R.cards.length, seq = ++bcgSeq;
+    return { ...g, seq, gid: 'g' + seq.toString(36), rev: 1, startedAt: now, reqId: null, data: R.cards[index],
+        card: bcgTimes(now, now + BCG_TIMING.cardEnterMs, null),
+        rotate: { ...R, index, nextAt: R.cards.length > 1 ? now + R.everySec * 1000 : null } };
+}
+// what the room is told of a round: where it is, never every card's data
+function bcgRotatePublic(R) {
+    const { cards, ...rest } = R;
+    return { ...rest, count: cards.length, list: cards.map(c => ({ inningsNo: c.inningsNo, kind: c.kind })) };
+}
 // What a panel sends for a graphic, cut down to what the overlay draws —
 // or { error } when the match has nothing true to show yet.
 function bcgCleanData(mode, d) {
@@ -12438,12 +12479,17 @@ function bcgApplyCommand(cur, cmd, now) {
     const on = cur && cur.mode !== 'none' ? cur : null;
     const action = cmd.action;
     // aimed at the graphic on air? (a gid, when given, must be the one on air; a mode likewise)
-    const aimed = () => on && (!cmd.gid || cmd.gid === on.gid) && (!cmd.mode || cmd.mode === on.mode);
+    // (a non-stop round changes gid with every card: a command may name the round itself, rotId)
+    const aimed = () => on && (!cmd.gid || cmd.gid === on.gid || (!!cmd.rotId && !!on.rotate && cmd.rotId === on.rotate.id)) && (!cmd.mode || cmd.mode === on.mode);
     if (action === 'start') {
         if (!BCG_MODES.includes(cmd.mode)) return { ok: false, next: null, error: 'Unknown graphic' };
         // the same press arriving twice (a retry) starts nothing new
         if (on && cmd.reqId && on.reqId === String(cmd.reqId).slice(0, 64)) return { ok: true, next: null };
-        const data = bcgCleanData(cmd.mode, cmd.data);
+        const rot = cmd.mode === 'scorecard' && cmd.rotate ? bcgCleanRotation(cmd.rotate) : null;
+        if (rot && rot.error) return { ok: false, next: null, error: rot.error };
+        const everySec = rot ? bcgRotateSec(cmd.rotate.everySec) : null;
+        if (rot && everySec === undefined) return { ok: false, next: null, error: `Each card is on air ${BCG_ROTATE_MIN_SEC}–${BCG_ROTATE_MAX_SEC} seconds` };
+        const data = rot ? rot.cards[0] : bcgCleanData(cmd.mode, cmd.data);
         if (data.error) return { ok: false, next: null, error: data.error };
         const timed = BCG_TIMED[cmd.mode];
         let durationSec = null;
@@ -12455,7 +12501,9 @@ function bcgApplyCommand(cur, cmd, now) {
         const g = { seq, gid: 'g' + seq.toString(36), rev: 1, mode: cmd.mode, startedAt: now,
             reqId: bcgStr(cmd.reqId, 64) || null, from: bcgStr(cmd.from, 24) || null, matchKey: bcgStr(cmd.matchKey, 100) || null, data };
         if (cmd.mode === 'playingXI') g.xi = bcgXiTimes(g, cmd.xiMode === 'hold', now);
-        else g[timed.key] = bcgTimes(now, now + T[timed.enter], durationSec);
+        else g[timed.key] = bcgTimes(now, now + T[timed.enter], rot ? null : durationSec);
+        // a non-stop round holds each card for its own time, then the next — until hidden
+        if (rot) g.rotate = { id: 'r' + seq.toString(36), cards: rot.cards, index: 0, everySec, nextAt: rot.cards.length > 1 ? now + everySec * 1000 : null };
         return { ok: true, next: g };
     }
     if (action === 'stop') {
@@ -12478,9 +12526,19 @@ function bcgApplyCommand(cur, cmd, now) {
     if (action === 'duration') {
         const timed = on && BCG_TIMED[on.mode];
         if (!aimed() || !timed) return { ok: false, next: null, stale: true, error: 'That graphic is not on air' };
+        if (on.rotate) return { ok: true, next: null };            // a round: each card keeps its own time
         const durationSec = bcgDuration(cmd.durationSec);
         if (durationSec === undefined) return { ok: false, next: null, error: BCG_BAD_TIME };
         return { ok: true, next: { ...on, rev: on.rev + 1, [timed.key]: bcgTimes(now, on[timed.key].readyAt, durationSec) } };
+    }
+    // the panel's newer figures for the cards of a round (the card on air stays as it is)
+    if (action === 'rotateCards') {
+        if (!aimed() || !on.rotate) return { ok: false, next: null, stale: true, error: 'The non-stop scorecards are not on air' };
+        const rot = bcgCleanRotation(cmd.rotate);
+        if (rot.error) return { ok: false, next: null, error: rot.error };
+        const index = Math.min(on.rotate.index, rot.cards.length - 1);
+        return { ok: true, next: { ...on, rotate: { ...on.rotate, cards: rot.cards, index,
+            nextAt: rot.cards.length > 1 ? (on.rotate.nextAt || now + on.rotate.everySec * 1000) : null } } };
     }
     return { ok: false, next: null, error: 'Unknown command' };
 }
@@ -12499,6 +12557,11 @@ function bcgApplyPrefs(prefs, cur, p, now) {
         if (p.xiMode !== 'auto' && p.xiMode !== 'hold') return { error: 'Playing XI is AUTO or HOLD' };
         out.xiMode = p.xiMode;
     }
+    if ('rotateDur' in p) {
+        const d = bcgRotateSec(p.rotateDur);
+        if (d === undefined) return { error: `Each card is on air ${BCG_ROTATE_MIN_SEC}–${BCG_ROTATE_MAX_SEC} seconds` };
+        out.rotateDur = d;
+    }
     for (const k of ['tossDur', 'introDur', 'cardDur']) {
         if (!(k in p)) continue;
         const d = bcgDuration(p[k]);
@@ -12511,22 +12574,27 @@ function bcgApplyPrefs(prefs, cur, p, now) {
     if (on && on.mode === 'playingXI' && 'xiMode' in p) next = bcgApplyCommand(on, { action: 'xiMode', xiMode: out.xiMode }, now).next;
     const durKey = on && { toss: 'tossDur', matchIntro: 'introDur', scorecard: 'cardDur' }[on.mode];
     if (durKey && durKey in p) next = bcgApplyCommand(on, { action: 'duration', durationSec: out[durKey] }, now).next;
+    // a round on air takes a new time per card at once: the card up now has it from when it came up
+    if (on && on.rotate && 'rotateDur' in p && on.rotate.cards.length > 1)
+        next = { ...on, rotate: { ...on.rotate, everySec: out.rotateDur, nextAt: Math.max(now + 1000, on.startedAt + out.rotateDur * 1000) } };
     return { prefs: out, next };
 }
 function bcgPrefsOf(state) { return state.cricketGraphicPrefs || (state.cricketGraphicPrefs = { ...BCG_PREF_DEFAULTS, seq: bcgSeq }); }
-function bcgPublic(g) { return { ...g, serverNow: Date.now(), timing: BCG_TIMING }; }
+function bcgPublic(g) { return { ...g, ...(g && g.rotate ? { rotate: bcgRotatePublic(g.rotate) } : {}), serverNow: Date.now(), timing: BCG_TIMING }; }
 // Puts a graphic (or none) on air for the room, arms its end, tells the room.
 function bcgSet(room, state, g) {
     state.cricketGraphic = g;
     clearTimeout(bcgTimers[room]);
     delete bcgTimers[room];
     const end = bcgEndsAt(g);
-    if (end != null) {
+    // a non-stop round: its next card when this one's time is up
+    const turn = end == null && g && g.rotate ? g.rotate.nextAt : null;
+    if (end != null || turn != null) {
         bcgTimers[room] = setTimeout(() => {
             delete bcgTimers[room];
             if (state.cricketGraphic !== g) return;            // stopped, replaced or changed since
-            bcgSet(room, state, bcgNone(g, g.mode === 'playingXI' ? 'completed' : 'expired'));
-        }, Math.max(0, end - Date.now()));
+            bcgSet(room, state, end != null ? bcgNone(g, g.mode === 'playingXI' ? 'completed' : 'expired') : bcgRotateNext(g, Date.now()));
+        }, Math.max(0, (end != null ? end : turn) - Date.now()));
     }
     io.to(room).emit('cricketGraphicState', bcgPublic(g));
 }
