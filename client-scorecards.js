@@ -1238,7 +1238,9 @@ function setup(o) {
     async function linkedRecord(link) {
         const col = D.matchRecords();
         if (!col) return null;
-        const rows = await col.find({ ownerUid: link.ownerUid, matchId: link.matchId }).limit(5).toArray();
+        // 🧊 (while the owner's global publishing freeze is on: as the public last saw them)
+        const pub = D.publishedRecord || ((m) => m);
+        const rows = (await col.find({ ownerUid: link.ownerUid, matchId: link.matchId }).limit(5).toArray()).map(pub).filter(Boolean);
         if (!rows.length) return null;
         const single = D.SINGLE_MATCHES_LEAGUE_KEY();
         return rows.find(r => r.leagueKey === link.leagueKey) || rows.find(r => r.leagueKey !== single) || rows[0];
@@ -1248,7 +1250,8 @@ function setup(o) {
     async function liveRoomFor(link) {
         const leagues = D.leagues();
         if (!leagues) return null;
-        const doc = await leagues.findOne({ ownerUid: link.ownerUid, 'liveMatches.matchId': link.matchId }, { projection: { liveMatches: 1 } });
+        const found = await leagues.findOne({ ownerUid: link.ownerUid, 'liveMatches.matchId': link.matchId }, { projection: { liveMatches: 1, ownerUid: 1, leagueKey: 1 } });
+        const doc = D.publishedLeague ? D.publishedLeague(found) : found;   // 🧊
         const entry = doc && (doc.liveMatches || []).find(lm => lm.matchId === link.matchId);
         return (entry && entry.roomId) || null;
     }
@@ -1281,7 +1284,7 @@ function setup(o) {
         const candidateIds = [...new Set([match.roomId, match.matchId].filter(Boolean))];
         const rows = candidateIds.length ? await balls.find({ matchId: { $in: candidateIds } }).sort({ innings: 1, over: 1, ballInOver: 1 }).toArray() : [];
         await D.healShotsFromLiveState(rows, candidateIds).catch(() => {});
-        res.json({ success: true, balls: rows.map(D.mapBallForPublic) });
+        res.json({ success: true, balls: (D.publishedBalls ? D.publishedBalls(rows) : rows).map(D.mapBallForPublic) });   // 🧊
     }
     const notFoundJson = (res) => res.status(404).json({ success: false, error: 'Scorecard not found' });
 
@@ -1955,7 +1958,8 @@ ${footerHtml({ ...m, tournamentName: '' })}
         return '#' + [r, g, b].map(v => v.toString(16).padStart(2, '0')).join('');
     }
     async function tournamentPayload(r) {
-        const key = `${r.ct.code}|${r.ct.updatedAt || 0}|${r.client.updatedAt || 0}`;
+        // (🧊 a new key when the owner's global publishing freeze goes on or off)
+        const key = `${r.ct.code}|${r.ct.updatedAt || 0}|${r.client.updatedAt || 0}|${D.publishGeneration ? D.publishGeneration() : 0}`;
         const hit = tournamentCache.get(key);
         if (hit && hit.expiresAt > Date.now()) return hit.payload;
         const raw = await D.buildPublicTournamentPayload(r.league);

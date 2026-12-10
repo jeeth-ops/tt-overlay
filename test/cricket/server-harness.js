@@ -91,6 +91,9 @@ function build(world, fnNames, asyncNames, constNames){
     // the room's whole state, to every page in it (server.js also sends it as
     // only what changed to the pages that take that: see LIVE SYNC there)
     emitCricketState: (room, cs) => deps.io.to(room).emit('liveCricketScore', cs),
+    // 🧊 the owner's publishing freeze (publish-freeze.js): off — everyone in a room is sent everything
+    cricketRoomOut: (room) => deps.io.to(room),
+    publishFreeze: { isFrozen: () => false, holdRoom: () => {}, holdRecord: async () => {}, holdLeague: async () => {} },
     db: { collection: () => ({ doc: () => ({ set: async () => {} }) }) },
     invalidateClipsCache: () => {},
     scheduleMatchRecordSync: (uid, matchId, opts) => { world.scheduledSyncs = (world.scheduledSyncs || 0) + 1; return deps.syncMatchRecordFromBalls(uid, matchId, opts); },

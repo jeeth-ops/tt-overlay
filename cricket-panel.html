@@ -8772,7 +8772,9 @@ function connect(){
 
   if(ml && ml.mode === 'gate' && ml.roomId !== matchId) mlClose(false);
   // 🔒 this laptop's key for a locked match goes with the connection
-  const query = { uid: matchId, lockToken: mlToken(matchId) };
+  // (role: this page scores — it keeps getting the live state even while
+  // the owner's global publishing freeze holds the public pages still)
+  const query = { uid: matchId, lockToken: mlToken(matchId), role: 'scorer' };
   // ⚡ … and, with /live-sync.js loaded, that it sends and takes the score
   // as "what changed" (every liveCricketScore handler still gets it whole)
   socket = io({ query: window.LiveSync ? LiveSync.query(query) : query });

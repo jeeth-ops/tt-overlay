@@ -157,6 +157,28 @@ tbody tr:hover{background:var(--bg-input);}
 .btn-primary:disabled{opacity:.5;cursor:not-allowed;}
 .btn-sm{padding:5px 11px;font-size:.74rem;}
 
+/* 🧊 Global live score control (owner only) */
+.gf-row{display:flex;align-items:center;justify-content:space-between;gap:18px;flex-wrap:wrap;}
+.gf-state{display:flex;align-items:center;gap:14px;min-width:0;}
+.gf-light{width:14px;height:14px;border-radius:50%;flex-shrink:0;background:var(--ok);box-shadow:0 0 0 5px var(--ok-soft);}
+.gf-card.frozen .gf-light{background:var(--warn);box-shadow:0 0 0 5px var(--warn-soft);animation:gfPulse 1.6s ease-in-out infinite;}
+.gf-card.unknown .gf-light{background:var(--text-dim);box-shadow:0 0 0 5px var(--bg-input);}
+@keyframes gfPulse{0%,100%{box-shadow:0 0 0 5px var(--warn-soft);}50%{box-shadow:0 0 0 9px transparent;}}
+.gf-status{font-weight:700;font-size:.98rem;}
+.gf-meta{display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:10px;margin-top:18px;padding-top:16px;border-top:1px solid var(--border-soft);font-size:.8rem;}
+.gf-meta span{display:block;color:var(--text-dim);font-size:.7rem;text-transform:uppercase;letter-spacing:.05em;font-weight:600;margin-bottom:3px;}
+.gf-meta b{font-weight:600;word-break:break-all;}
+.gf-switch{position:relative;display:inline-flex;align-items:center;gap:10px;margin:0;cursor:pointer;font-size:.82rem;font-weight:600;color:var(--text-main);}
+.gf-switch input{position:absolute;opacity:0;width:1px;height:1px;}
+.gf-track{width:50px;height:28px;border-radius:50px;background:var(--bg-input);border:1px solid var(--border);position:relative;transition:background .25s var(--ease),border-color .25s var(--ease);flex-shrink:0;}
+.gf-track::after{content:'';position:absolute;top:3px;left:3px;width:20px;height:20px;border-radius:50%;background:var(--text-muted);transition:transform .25s var(--ease-spring),background .25s var(--ease);}
+.gf-switch input:checked + .gf-track{background:var(--warn-soft);border-color:var(--warn);}
+.gf-switch input:checked + .gf-track::after{transform:translateX(22px);background:var(--warn);}
+.gf-switch input:focus-visible + .gf-track{box-shadow:0 0 0 3px var(--accent-soft);}
+.gf-switch input:disabled + .gf-track{opacity:.5;cursor:not-allowed;}
+.gf-note{margin-top:12px;font-size:.78rem;color:var(--warn);display:none;}
+@media (max-width:600px){.gf-row{flex-direction:column;align-items:flex-start;}}
+
 .empty-state{text-align:center;padding:50px 20px;color:var(--text-muted);}
 .empty-state .ic{font-size:2rem;margin-bottom:10px;opacity:.6;}
 .empty-state .hint{font-size:.8rem;color:var(--text-dim);margin-top:4px;}
@@ -508,6 +530,19 @@ html[data-theme="light"] .lv-primary{color:var(--brand);}
     <!-- DASHBOARD -->
     <section class="panel active" id="panel-dashboard">
       <div class="stat-grid" id="dashStats"></div>
+      <div class="card gf-card unknown" id="gfCard">
+        <h3><span class="t">🧊 GLOBAL LIVE SCORE CONTROL</span><span class="badge" id="gfBadge"><span class="dot"></span>Loading…</span></h3>
+        <p class="card-hint">Control live score and overlay publishing across all authorized scoring panels.</p>
+        <div class="gf-row">
+          <div class="gf-state"><span class="gf-light" aria-hidden="true"></span><div><div class="gf-status" id="gfStatus">Checking…</div><div class="field-hint" id="gfSub">Scoring panels always keep recording every ball.</div></div></div>
+          <label class="gf-switch" for="gfToggle"><span id="gfToggleLbl">Freeze publishing</span><input type="checkbox" id="gfToggle" role="switch" disabled><span class="gf-track"></span></label>
+        </div>
+        <div class="gf-meta">
+          <div><span>Last changed</span><b id="gfWhen">—</b></div>
+          <div><span>Changed by</span><b id="gfWho">—</b></div>
+        </div>
+        <div class="gf-note" id="gfNote"></div>
+      </div>
       <div class="card">
         <h3><span class="t">⚡ Quick Actions</span></h3>
         <div class="tourn-card-actions" id="quickActions"></div>
@@ -755,6 +790,7 @@ auth.onAuthStateChanged(async (user) => {
 
     renderDashboard(data);
     loadDashboardExtras();
+    loadPublishFreeze();
     initNav();
     initGlobalSearch();
     renderQuickActions();
@@ -830,7 +866,7 @@ async function api(path, opts={}){
 }
 
 const loaders = {
-  dashboard: async ()=> { renderDashboard(await api('/dashboard')); loadDashboardExtras(); },
+  dashboard: async ()=> { renderDashboard(await api('/dashboard')); loadDashboardExtras(); loadPublishFreeze(); },
   users: async ()=> loadUsers(true),
   broadcasting: loadTemplates,
   cricket: async ()=> { showExplorerView(); await loadCricketExplorer(); },
@@ -921,6 +957,81 @@ async function loadDashboardExtras(){
     });
   } catch(e){ /* non-critical, dashboard still works without this */ }
 }
+
+// ===== 🧊 Global live score control =====
+// One switch for the whole site. The server decides who may see or change it
+// (owner token only, 403 for anyone else); this card only shows what the
+// server says and asks before every change. Scoring panels are never touched:
+// only what the public pages and overlays are sent is held still.
+let gfState = null, gfBusy = false;
+function fmtWhen(iso){
+  if (!iso) return '—';
+  const d = new Date(iso);
+  if (isNaN(d)) return '—';
+  return d.toLocaleString(undefined,{day:'numeric',month:'short',year:'numeric',hour:'2-digit',minute:'2-digit',second:'2-digit'});
+}
+function renderPublishFreeze(s){
+  gfState = s;
+  const card = document.getElementById('gfCard');
+  if (!card) return;
+  const tg = document.getElementById('gfToggle');
+  const frozen = !!(s && s.frozen);
+  card.classList.toggle('frozen', !!s && frozen);
+  card.classList.toggle('unknown', !s);
+  document.getElementById('gfStatus').textContent = !s ? 'Status unavailable' : (frozen ? 'Global Publishing Frozen' : 'Normal Live Publishing');
+  document.getElementById('gfSub').textContent = !s ? 'Could not read the switch. Scoring and publishing carry on as normal.'
+    : (frozen ? `Public pages and overlays are showing the score as it was at ${fmtWhen(s.frozenAt)}. Scoring panels keep recording every ball.`
+              : 'Public pages and overlays get every ball as it is scored.');
+  const b = document.getElementById('gfBadge');
+  b.className = 'badge ' + (!s ? '' : frozen ? 'badge-warn' : 'badge-ok');
+  b.innerHTML = `<span class="dot"></span>${!s ? 'Unknown' : frozen ? 'Frozen' : 'Live'}`;
+  tg.checked = frozen;
+  tg.disabled = gfBusy || !s || s.available === false;
+  document.getElementById('gfToggleLbl').textContent = frozen ? 'Frozen' : 'Freeze publishing';
+  document.getElementById('gfWhen').textContent = s ? fmtWhen(s.changedAt) : '—';
+  document.getElementById('gfWho').textContent = (s && s.changedBy) || '—';
+  const note = document.getElementById('gfNote');
+  const off = s && s.available === false;
+  note.style.display = off ? 'block' : 'none';
+  note.textContent = off ? 'The database is not reachable right now, so the switch cannot be changed. Live publishing continues normally.' : '';
+}
+async function loadPublishFreeze(){
+  try { renderPublishFreeze(await api('/publish-freeze')); }
+  catch(err){ if (err.message!=='denied') { console.error(err); renderPublishFreeze(null); } }
+}
+function publishFreezeConfirm(freeze){
+  const wrap = document.createElement('div');
+  wrap.className = 'modal-backdrop';
+  wrap.innerHTML = `<div class="modal"><h3>${freeze ? '🧊 Freeze live publishing?' : '▶️ Resume live publishing?'}</h3>
+    <p>${freeze ? 'Are you sure you want to freeze live score and overlay updates across the entire website? Scoring panels will continue recording data normally.'
+                : 'Are you sure you want to resume live score and overlay publishing?'}</p>
+    <div class="modal-actions"><button class="btn btn-ghost" data-gf="cancel">Cancel</button><button class="btn ${freeze ? 'btn-danger' : 'btn-ok'}" data-gf="go" style="padding:9px 18px;">${freeze ? 'Confirm Freeze' : 'Resume Publishing'}</button></div></div>`;
+  document.body.appendChild(wrap);
+  const close = ()=> wrap.remove();
+  wrap.querySelector('[data-gf="cancel"]').onclick = close;
+  wrap.addEventListener('click', e=>{ if (e.target===wrap) close(); });
+  const go = wrap.querySelector('[data-gf="go"]');
+  go.onclick = async ()=>{
+    go.disabled = true; go.textContent = 'Saving…';
+    wrap.querySelector('[data-gf="cancel"]').disabled = true;
+    gfBusy = true; renderPublishFreeze(gfState);
+    try {
+      const r = await api('/publish-freeze', { method:'POST', body: JSON.stringify({ frozen: freeze }) });
+      gfBusy = false; renderPublishFreeze(r);
+      toast(freeze ? 'Live score & overlay publishing is frozen. Scoring continues normally.' : 'Live publishing resumed — every page now shows the latest score.');
+    } catch(err){
+      gfBusy = false;
+      if (err.message!=='denied') { toast(friendlyError(err),'err'); loadPublishFreeze(); }
+    }
+    close();
+  };
+}
+document.getElementById('gfToggle').addEventListener('change', e=>{
+  const want = e.target.checked;
+  e.target.checked = !want; // nothing changes until it is confirmed
+  if (!gfState || gfBusy) return;
+  publishFreezeConfirm(want);
+});
 
 // ===== Users =====
 async function loadUsers(reset){

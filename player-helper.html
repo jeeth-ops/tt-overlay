@@ -138,7 +138,9 @@
 
   // ---- live match (same room the panel/overlay use) ----
   // ⚡ the score as "what changed" (/live-sync.js); the handler below gets the whole state as before
-  const live = io({ query: window.LiveSync ? LiveSync.query({ room }) : { room } });
+  // (role: the operator's own page — it keeps getting the live state even
+  // while the owner's global publishing freeze holds the public pages still)
+  const live = io({ query: window.LiveSync ? LiveSync.query({ room, role: 'scorer' }) : { room, role: 'scorer' } });
   if(window.LiveSync) LiveSync.attach(live, { liveCricketScore: 'cricket' });
   const setConn = (on) => { $('conn').classList.toggle('on', on); $('conn').lastElementChild.textContent = on ? 'Live' : 'Reconnecting…'; };
   live.on('connect', () => setConn(true));

@@ -49,8 +49,9 @@ function serverRules(){
   if(a < 0 || b < 0) throw new Error('BROADCAST GRAPHICS block not found in server.js');
   const emitted = [];
   const io = { to: (room) => ({ emit: (ev, d) => emitted.push({ room, ev, d }) }) };
-  const api = new Function('io', src.slice(a, src.lastIndexOf('// ====', b)) +
-    '\nreturn { BCG_TIMING, BCG_PREF_DEFAULTS, bcgApplyCommand, bcgApplyPrefs, bcgEndsAt, bcgSet, bcgIdle, bcgPublic, bcgCleanData, bcgLogo, bcgTimers, bcgRotateNext, bcgReplyOf, bcgRemember };')(io);
+  // (🧊 the owner's publishing freeze, publish-freeze.js: off — the room is sent everything)
+  const api = new Function('io', 'publishFreeze', 'cricketRoomOut', src.slice(a, src.lastIndexOf('// ====', b)) +
+    '\nreturn { BCG_TIMING, BCG_PREF_DEFAULTS, bcgApplyCommand, bcgApplyPrefs, bcgEndsAt, bcgSet, bcgIdle, bcgPublic, bcgCleanData, bcgLogo, bcgTimers, bcgRotateNext, bcgReplyOf, bcgRemember };')(io, { holdRoom: () => {} }, (room) => io.to(room));
   return { ...api, emitted };
 }
 async function rules(){
