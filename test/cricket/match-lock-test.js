@@ -417,7 +417,7 @@ async function panelSuite(file){
   const keyB = B.E(`mlToken(${JSON.stringify(fx.roomId)})`);
   eq(L('right code → the match opens on this laptop'), [dlg(B).open, B.E('currentMatchId()'), B.E('state.matchLocked'), B.E('state.tournamentMatchId')], [false, fx.roomId, true, fx.matchId]);
   eq(L('this laptop now holds it (server)'), [S.store.docs.find(d => d.roomId === fx.roomId).holder.deviceId, typeof keyB, keyB.length], ['dv-laptopB', 'string', 48]);
-  eq(L('the key goes with the live connection'), B.sock().opts.query, { uid: fx.roomId, lockToken: keyB });
+  eq(L('the key goes with the live connection (the panel says it is the scorer\'s page — the owner\'s freeze never holds it still)'), B.sock().opts.query, { uid: fx.roomId, lockToken: keyB, role: 'scorer' });
   const startSave = W.posts.filter(p => p.body.matchId === fx.matchId).slice(-1)[0];
   eq(L('match record saves carry the key (and say locked)'), [startSave.key === keyB, startSave.body.locked], [true, true]);
   eq(L('real server accepts that save; without the key it would not'), [await S.saveCheck(startSave.body, keyB), await S.saveCheck(startSave.body)], ['saved', 423]);

@@ -150,7 +150,12 @@ const clientScorecards = require('./client-scorecards').setup({
         // a client's tournament page reads the same tournament data and serves
         // the same player / clip / highlights handlers as the AllSportsLive one
         buildPublicTournamentPayload: (doc) => { backfillThumbPalette(doc); return buildPublicTournamentPayload(doc); },
-        publicTournamentHandlers: () => publicTournamentHandlers
+        publicTournamentHandlers: () => publicTournamentHandlers,
+        // 🧊 the owner's global publishing freeze (see publish-freeze.js)
+        publishedRecord: (m) => publishFreeze.publishedRecord(m),
+        publishedLeague: (doc) => publishFreeze.publishedLeague(doc),
+        publishedBalls: (rows) => publishFreeze.publishedBalls(rows),
+        publishGeneration: () => publishFreeze.generation()
     }
 });
 
@@ -216,6 +221,14 @@ let importedCommentaryCollection = null;
 // is set up, else in the document itself. Net-new, starts empty.
 let highlightThumbsCollection = null;
 let scorecardImport = null;
+// 🧊 GLOBAL LIVE SCORE & OVERLAY FREEZE — the owner's switch (see
+// publish-freeze.js): what a public page last saw of a match, kept while the
+// switch is on so that is what the public keeps seeing. Net-new, starts empty.
+let publishFreezeSnapshotsCollection = null;
+const publishFreeze = require('./publish-freeze').create({
+    settings: () => settingsCollection,
+    snapshots: () => publishFreezeSnapshotsCollection
+});
 
 // 🛟 STARTUP — connectMongo() runs in the background while the server is
 // already answering requests (a cold start on the host takes a few
@@ -232,7 +245,7 @@ function whenMongoReady(ms) {
 }
 async function connectMongo() {
     try { await connectMongoOnce(); }
-    finally { mongoInitDone = true; mongoInitResolve(); }
+    finally { mongoInitDone = true; mongoInitResolve(); publishFreeze.markReady(); }
 }
 async function connectMongoOnce() {
     const uri = process.env.MONGODB_URI;
@@ -256,6 +269,10 @@ async function connectMongoOnce() {
         templatesCollection = mongoDb.collection('templates');
         auditLogsCollection = mongoDb.collection('auditLogs');
         settingsCollection = mongoDb.collection('settings');
+        // 🧊 The owner's global publishing freeze is known before anything
+        // is published after a start (a read only — see publish-freeze.js).
+        publishFreezeSnapshotsCollection = mongoDb.collection('publishFreezeSnapshots');
+        await publishFreeze.load();
         // 🩹 FIX (see comment block above matchRecordsCollection's queries
         // below): one document PER MATCH, instead of every match an owner
         // has ever saved living inside one giant array field on a single
@@ -830,16 +847,55 @@ const io = new Server(server, {
 // reaches the patch-takers and `.except()` keeps them out of the whole one.
 const LS_TWIN = '#ls';
 const lsSocket = (s) => !!(s && s.handshake && s.handshake.query && String(s.handshake.query.ls) === String(LiveSync.VERSION));
+// 🧊 GLOBAL PUBLISHING FREEZE (see publish-freeze.js) — who is "the public".
+// A match room holds the scorer's own pages (the panels, the player helper's
+// operator page) and the pages the public sees (overlays in vMix / OBS, the
+// LED output, the live scorecard). While the owner's freeze is on, only the
+// public's copy stands still; the scorer's pages keep getting everything, so
+// a panel that opens or reconnects always gets the latest state.
+// A page is the scorer's when it says so (?role=scorer — the panels do),
+// when it was opened from a panel page (the Referer of its connection, so a
+// panel opened before this update counts too), or as soon as it sends any
+// scoring. Every other page is the public's: it is kept in "<room>#pub" too
+// (and "<room>#publs" when it takes patches), so `.except()` can leave it out.
+const PUB_TWIN = '#pub';
+const PUBLS_TWIN = '#publs';
+const isTwinRoom = (room) => room.endsWith(LS_TWIN) || room.endsWith(PUB_TWIN) || room.endsWith(PUBLS_TWIN);
+const SCORER_PAGE_RE = /^\/(?:cricket-panel[23]?(?:\.html)?|t\/[^/]+\/panel|player-helper(?:\.html)?)\/?$/i;
+function isScorerHandshake(h) {
+    const q = (h && h.query) || {};
+    if (q.role === 'scorer') return true;
+    const ref = h && h.headers && h.headers.referer;
+    if (!ref) return false;
+    try { return SCORER_PAGE_RE.test(new URL(String(ref)).pathname); } catch (e) { return false; }
+}
+io.use((socket, next) => { socket.data.pub = !isScorerHandshake(socket.handshake); next(); });
+function makeScorerSocket(socket) {
+    if (!socket.data.pub) return;
+    socket.data.pub = false;
+    for (const r of [...socket.rooms]) if (r.endsWith(PUB_TWIN) || r.endsWith(PUBLS_TWIN)) socket.leave(r);
+}
 io.of('/').adapter.on('join-room', (room, id) => {
-    if (typeof room !== 'string' || room === id || room.endsWith(LS_TWIN)) return;
+    if (typeof room !== 'string' || room === id || isTwinRoom(room)) return;
     const s = io.of('/').sockets.get(id);
-    if (lsSocket(s)) s.join(room + LS_TWIN);
+    if (!s) return;
+    const ls = lsSocket(s);
+    if (ls) s.join(room + LS_TWIN);
+    if (s.data && s.data.pub) {
+        s.join(room + PUB_TWIN);
+        if (ls) s.join(room + PUBLS_TWIN);
+    }
 });
 io.of('/').adapter.on('leave-room', (room, id) => {
-    if (typeof room !== 'string' || room === id || room.endsWith(LS_TWIN)) return;
+    if (typeof room !== 'string' || room === id || isTwinRoom(room)) return;
     const s = io.of('/').sockets.get(id);
-    if (s) s.leave(room + LS_TWIN);
+    if (s) { s.leave(room + LS_TWIN); s.leave(room + PUB_TWIN); s.leave(room + PUBLS_TWIN); }
 });
+// A room's cricket messages: to everyone in it — or, while the owner's
+// freeze is on, to the scorer's pages only.
+function cricketRoomOut(room) {
+    return publishFreeze.isFrozen() ? io.to(room).except(room + PUB_TWIN) : io.to(room);
+}
 // Per room, the patch stream its takers are on (an encoder of the last state
 // sent them); gone with the last of them.
 const cricketPatchStreams = new Map();
@@ -847,20 +903,26 @@ io.of('/').adapter.on('delete-room', (room) => {
     if (typeof room === 'string' && room.endsWith(LS_TWIN)) cricketPatchStreams.delete(room.slice(0, -LS_TWIN.length));
 });
 // The room's cricket state to everyone in it — the whole of it as always, or
-// as a patch on the room's stream.
+// as a patch on the room's stream. (🧊 While the owner's freeze is on, to
+// the scorer's pages only: the public keeps what it has.)
 function emitCricketState(room, cs) {
-    io.to(room).except(room + LS_TWIN).emit('liveCricketScore', cs);
-    streamCricketState(room, cs);
+    const frozen = publishFreeze.isFrozen();
+    let whole = io.to(room).except(room + LS_TWIN);
+    if (frozen) whole = whole.except(room + PUB_TWIN);
+    whole.emit('liveCricketScore', cs);
+    streamCricketState(room, cs, null, frozen);
 }
 // `cs` as the next patch on the room's stream, to its takers (`skip`: one
-// socket it is not for)
-function streamCricketState(room, cs, skip) {
+// socket it is not for; `scorerOnly`: not to the public's pages — the
+// freeze — which then get a whole message when it ends)
+function streamCricketState(room, cs, skip, scorerOnly) {
     const takers = io.of('/').adapter.rooms.get(room + LS_TWIN);
     if (!takers || !takers.size) { cricketPatchStreams.delete(room); return; }
     let enc = cricketPatchStreams.get(room), msg = null;
     if (!enc) { enc = LiveSync.createEncoder(); cricketPatchStreams.set(room, enc); }
     try { msg = enc.encode(cs); } catch (e) { msg = null; }
     let to = io.to(room + LS_TWIN);
+    if (scorerOnly) to = to.except(room + PUB_TWIN);
     if (skip) to = to.except(skip);
     if (!msg) { cricketPatchStreams.delete(room); to.emit('liveCricketScore', cs); return; }  // not a plain state: whole, and the stream starts again
     msg.k = 'cricket';
@@ -877,7 +939,7 @@ function cricketStreamSnapshot(room, socket, cs) {
             // after the last send): the stream's other takers get that now, so
             // the stream stays the room's copy (a page that takes the whole
             // state gets it with the next send, as it always did)
-            streamCricketState(room, cs, socket.id);
+            streamCricketState(room, cs, socket.id, publishFreeze.isFrozen());
             enc = cricketPatchStreams.get(room);
         }
         if (!enc) { enc = LiveSync.createEncoder(); cricketPatchStreams.set(room, enc); enc.encode(cs); }
@@ -887,8 +949,56 @@ function cricketStreamSnapshot(room, socket, cs) {
     } catch (e) { return null; }
 }
 function sendCricketStateTo(socket, room, cs) {
+    // 🧊 a public page while the owner's freeze is on: what the public last
+    // saw of this room, whole (its patch stream starts again when it ends)
+    if (socket.data.pub && publishFreeze.isFrozen()) {
+        const v = publishFreeze.roomView(room);
+        const out = v ? v.cricketState : cs;
+        if (out) socket.emit('liveCricketScore', out);
+        return;
+    }
     const msg = lsSocket(socket) ? cricketStreamSnapshot(room, socket, cs) : null;
     if (msg) socket.emit('ls:patch', msg); else socket.emit('liveCricketScore', cs);
+}
+// 🧊 A public page that lost its place on the stream while frozen: a full
+// message of what the public last saw (its own encoder — the room's stream
+// carries on for the scorer's pages).
+function frozenStreamSnapshot(room, cs) {
+    const v = publishFreeze.roomView(room);
+    const out = v ? v.cricketState : cs;
+    if (!out || typeof out !== 'object' || Array.isArray(out)) return null;
+    try {
+        const enc = LiveSync.createEncoder();
+        enc.encode(out);
+        const msg = enc.snapshot();
+        if (msg) msg.k = 'cricket';
+        return msg;
+    } catch (e) { return null; }
+}
+// 🧊 The freeze ended: a room that moved while it was on goes to its public
+// pages once — its latest whole state, its graphic on air and the graphic
+// choices. Not a replay: whatever happened in between is in that state.
+function republishCricketRoom(room) {
+    const rs = roomStates[room];
+    if (!rs) return;
+    const cs = rs.cricketState;
+    if (cs) {
+        io.to(room + PUB_TWIN).except(room + PUBLS_TWIN).emit('liveCricketScore', cs);
+        const takers = io.of('/').adapter.rooms.get(room + PUBLS_TWIN);
+        if (takers && takers.size) {
+            let msg = null;
+            try {
+                let enc = cricketPatchStreams.get(room);
+                if (enc && !enc.same(cs)) { streamCricketState(room, cs, null, true); enc = cricketPatchStreams.get(room); }
+                if (!enc) { enc = LiveSync.createEncoder(); cricketPatchStreams.set(room, enc); enc.encode(cs); }
+                msg = enc.snapshot();
+            } catch (e) { msg = null; }
+            if (msg) { msg.k = 'cricket'; io.to(room + PUBLS_TWIN).emit('ls:patch', msg); }
+            else io.to(room + PUBLS_TWIN).emit('liveCricketScore', cs);
+        }
+    }
+    io.to(room + PUB_TWIN).emit('cricketGraphicState', bcgPublic(rs.cricketGraphic || bcgIdle()));
+    io.to(room + PUB_TWIN).emit('cricketGraphicPrefs', bcgPrefsOf(rs));
 }
 
 // 🔒 The static file server below serves this whole project folder, which
@@ -905,7 +1015,7 @@ const SERVER_ONLY_FILES = new Set([
     'player-helper.js', 'player-identity.js', 'scorecard-extract.js', 'scorecard-import.js',
     'tennis-draw.js', 'tennis-report.js', 'tournament-merge.js',
     'volleyball-pdf.js', 'volleyball-report.js', 'volleyball-stats.js',
-    'client-scorecards.js', 'package.json', 'package-lock.json'
+    'client-scorecards.js', 'publish-freeze.js', 'package.json', 'package-lock.json'
 ]);
 const SERVER_ONLY_DIRS = ['test', 'stream-engine', 'clipper-helper', 'tennis-clipper-helper', 'volleyball-clipper-helper', 'node_modules', 'media', 'recordings', 'clips'];
 function isServerOnlyPath(reqPath) {
@@ -3152,6 +3262,7 @@ app.post('/api/league/:name/match/:matchId/start', requireAuthorizedCreator, asy
         }
         if (rec.upcoming !== true) return res.json({ success: true, code: 'STARTED', startedAt: rec.startedAt || null, again: true });
         const startedAt = Date.now();
+        if (publishFreeze.isFrozen()) await publishFreeze.holdRecord(await matchRecordsCollection.findOne({ ownerUid, leagueKey, matchId }), { ownerUid, leagueKey, matchId });
         const r = await matchRecordsCollection.updateOne(
             { ownerUid, leagueKey, matchId, upcoming: true },
             { $set: { upcoming: false, startedAt, startedBy: { deviceId, email: req.creatorEmail || null } } }
@@ -3800,6 +3911,8 @@ app.post('/api/league/:name/live-status', requireAuthorizedCreator, async (req, 
         // re-creating the deleted tournament as an empty shell).
         const mergedHome = (tournamentMerge && matchId) ? await tournamentMerge.redirectLeagueKey(ownerUid, leagueKey, matchId) : null;
         if (mergedHome) leagueKey = mergedHome;
+        // 🧊 the "Live now" pointers the public last saw, kept while the owner's freeze is on
+        await publishFreeze.holdLeague(leaguesCollection, ownerUid, leagueKey);
         // 🩹 liveMatches is an ARRAY, not a single field — the same
         // tournament can have MULTIPLE matches being scored at once, each
         // on its own device/room (Laptop 1 → Match A, Laptop 2 → Match B,
@@ -3924,7 +4037,11 @@ app.get('/api/public/tournament/:token', async (req, res) => {
 // together: GET /api/public/tournament/:token above, and a client's branded
 // tournament page (client-scorecards.js), which reads the very same data.
 async function buildPublicTournamentPayload(doc) {
-    const matches = await getLeagueMatches(doc.ownerUid, doc.leagueKey);
+    // 🧊 While the owner's freeze is on: the matches and "Live now" pointers
+    // as the public last saw them (see publish-freeze.js).
+    const frozen = publishFreeze.isFrozen();
+    if (frozen) doc = publishFreeze.publishedLeague(doc);
+    const matches = publishFreeze.publishedRecords(await getLeagueMatches(doc.ownerUid, doc.leagueKey));
 
     // 🩹 FIX: a "Live Now" pointer can go stale not just when a match
     // finishes under ITS OWN tournament (already handled client-side
@@ -3948,18 +4065,25 @@ async function buildPublicTournamentPayload(doc) {
         const orClauses = [];
         if (matchIds.length) orClauses.push({ matchId: { $in: matchIds } });
         if (roomIds.length) orClauses.push({ roomId: { $in: roomIds } });
-        const finishedElsewhere = orClauses.length
+        let finishedElsewhere = orClauses.length
             ? await matchRecordsCollection.find(
                 { $or: orClauses, winningTeam: { $exists: true, $ne: null } },
-                { projection: { matchId: 1, roomId: 1 } }
+                { projection: frozen ? undefined : { matchId: 1, roomId: 1 } }
             ).toArray()
             : [];
+        // (frozen: only what had finished in what the public last saw)
+        if (frozen) finishedElsewhere = publishFreeze.publishedRecords(finishedElsewhere).filter(m => m && m.winningTeam);
         const finishedMatchIds = new Set(finishedElsewhere.map(m => m.matchId).filter(Boolean));
         const finishedRoomIds = new Set(finishedElsewhere.map(m => m.roomId).filter(Boolean));
         liveMatches = rawLiveMatches.filter(m =>
             !(m.matchId && finishedMatchIds.has(m.matchId)) && !(m.roomId && finishedRoomIds.has(m.roomId))
         );
-        if (liveMatches.length !== rawLiveMatches.length) {
+        if (liveMatches.length !== rawLiveMatches.length && frozen) {
+            // frozen: the kept pointers are not written back (the self-heal
+            // below runs again once the freeze is off)
+            const mostRecent = liveMatches[liveMatches.length - 1] || null;
+            doc = { ...doc, liveRoomId: mostRecent ? mostRecent.roomId : null, liveMatchId: mostRecent ? mostRecent.matchId : null };
+        } else if (liveMatches.length !== rawLiveMatches.length) {
             const mostRecent = liveMatches[liveMatches.length - 1] || null;
             await leaguesCollection.updateOne(
                 { _id: doc._id },
@@ -4007,7 +4131,8 @@ app.get('/api/public/tournament/:token/match/:matchId', async (req, res) => {
             }
         }
 
-        const match = await matchRecordsCollection.findOne({ ownerUid: doc.ownerUid, leagueKey: doc.leagueKey, matchId: req.params.matchId });
+        // 🧊 (while the owner's freeze is on: as the public last saw it)
+        const match = publishFreeze.publishedRecord(await matchRecordsCollection.findOne({ ownerUid: doc.ownerUid, leagueKey: doc.leagueKey, matchId: req.params.matchId }));
         if (match) return res.json({ success: true, displayName: doc.displayName || '', match: publicMatchRecord(match) });
 
         // 🩹 LIVE FALLBACK FIX: this used to 404 ("Match not found") for any
@@ -4024,7 +4149,7 @@ app.get('/api/public/tournament/:token/match/:matchId', async (req, res) => {
         // room to actually join). doc.liveMatches is kept up to date by
         // pingTournamentLiveStatus() in cricket-panel.html (fires on Connect
         // and every ball).
-        const liveEntry = (doc.liveMatches || []).find(lm => lm.matchId === req.params.matchId);
+        const liveEntry = (publishFreeze.publishedLeague(doc).liveMatches || []).find(lm => lm.matchId === req.params.matchId);
         if (liveEntry && liveEntry.roomId) {
             return res.json({ success: true, displayName: doc.displayName || '', match: null, roomId: liveEntry.roomId });
         }
@@ -4059,7 +4184,7 @@ app.get('/api/public/tournament/:token/match/:matchId/balls', async (req, res) =
             }
         }
 
-        const match = await matchRecordsCollection.findOne({ ownerUid: doc.ownerUid, leagueKey: doc.leagueKey, matchId: req.params.matchId });
+        const match = publishFreeze.publishedRecord(await matchRecordsCollection.findOne({ ownerUid: doc.ownerUid, leagueKey: doc.leagueKey, matchId: req.params.matchId }));
         if (!match) return res.json({ success: true, balls: [] });
         // 📷 A match imported from scorecard photos has no deliveries. Its
         // commentary, when photos of it were imported, is display text only.
@@ -4078,7 +4203,7 @@ app.get('/api/public/tournament/:token/match/:matchId/balls', async (req, res) =
             : [];
         // 🎯 shots marked on the panel that never reached a stored delivery
         await healShotsFromLiveState(balls, candidateIds).catch(err => console.log('Shot heal error:', err));
-        res.json({ success: true, balls: balls.map(mapBallForPublic) });
+        res.json({ success: true, balls: publishFreeze.publishedBalls(balls).map(mapBallForPublic) });
     } catch (err) {
         console.log('Public tournament match balls fetch error:', err);
         res.status(500).json({ success: false, error: 'Could not load ball-by-ball data' });
@@ -4137,10 +4262,11 @@ app.get('/api/public/match/:id', async (req, res) => {
     if (!matchRecordsCollection) return res.status(503).json({ success: false, error: 'Database not configured' });
     const id = req.params.id;
     try {
-        const match = await matchRecordsCollection.findOne({
+        // 🧊 (while the owner's freeze is on: as the public last saw it)
+        const match = publishFreeze.publishedRecord(await matchRecordsCollection.findOne({
             leagueKey: SINGLE_MATCHES_LEAGUE_KEY,
             $or: [{ matchId: id }, { roomId: id }]
-        });
+        }));
         if (match) return res.json({ success: true, match: publicMatchRecord(match) });
 
         // 🩹 ROOM-ID MISMATCH FIX: `id` here is the match's PERMANENT
@@ -4159,10 +4285,10 @@ app.get('/api/public/match/:id', async (req, res) => {
         // real roomId this permanent id is currently broadcasting under.
         // Look that up here instead of guessing.
         if (leaguesCollection) {
-            const liveDoc = await leaguesCollection.findOne(
+            const liveDoc = publishFreeze.publishedLeague(await leaguesCollection.findOne(
                 { leagueKey: SINGLE_MATCHES_LEAGUE_KEY, 'liveMatches.matchId': id },
-                { projection: { liveMatches: 1 } }
-            );
+                { projection: { liveMatches: 1, ownerUid: 1, leagueKey: 1 } }
+            ));
             const liveEntry = liveDoc && (liveDoc.liveMatches || []).find(lm => lm.matchId === id);
             if (liveEntry && liveEntry.roomId) {
                 return res.json({ success: true, match: null, roomId: liveEntry.roomId });
@@ -4189,10 +4315,10 @@ app.get('/api/public/match/:id/balls', async (req, res) => {
     if (!matchRecordsCollection || !ballsCollection) return res.status(503).json({ success: false, error: 'Database not configured' });
     const id = req.params.id;
     try {
-        const match = await matchRecordsCollection.findOne({
+        const match = publishFreeze.publishedRecord(await matchRecordsCollection.findOne({
             leagueKey: SINGLE_MATCHES_LEAGUE_KEY,
             $or: [{ matchId: id }, { roomId: id }]
-        });
+        }));
         if (!match) return res.json({ success: true, balls: [] });
 
         const candidateIds = [...new Set([match.roomId, match.matchId].filter(Boolean))];
@@ -4201,7 +4327,7 @@ app.get('/api/public/match/:id/balls', async (req, res) => {
             : [];
         // 🎯 shots marked on the panel that never reached a stored delivery
         await healShotsFromLiveState(balls, candidateIds).catch(err => console.log('Shot heal error:', err));
-        res.json({ success: true, balls: balls.map(mapBallForPublic) });
+        res.json({ success: true, balls: publishFreeze.publishedBalls(balls).map(mapBallForPublic) });
     } catch (err) {
         console.log('Public match balls fetch error:', err);
         res.status(500).json({ success: false, error: 'Could not load ball-by-ball data' });
@@ -6061,7 +6187,7 @@ async function resolvePublicTournamentForHighlights(req, token) {
         const requesterEmail = await verifiedRequesterEmail(req);
         if (!isPrivateCreatorEmail(requesterEmail)) return { httpError: 404, message: 'Tournament not found' };
     }
-    const matches = await getLeagueMatches(doc.ownerUid, doc.leagueKey);
+    const matches = publishFreeze.publishedRecords(await getLeagueMatches(doc.ownerUid, doc.leagueKey));   // 🧊
     return { doc, ownerUid: doc.ownerUid, leagueKey: doc.leagueKey, displayName: doc.displayName || '', matches };
 }
 
@@ -7204,6 +7330,47 @@ app.get('/api/get-sports', async (req, res) => {
 // ================================================================
 const adminRouter = express.Router();
 adminRouter.use(requireOwner);
+
+// ---- 🧊 GLOBAL LIVE SCORE & OVERLAY FREEZE (owner-only, see publish-freeze.js) ----
+// GET: the switch as it stands. POST { frozen: true | false }: on / off.
+// Only the owner account reaches these (requireOwner above: a verified
+// Firebase ID token whose email is OWNER_EMAIL — never an email the request
+// names); anyone else gets 403 before they run. Nothing else on the site
+// reads or shows the switch.
+function publishFreezeView() {
+    const s = publishFreeze.status();
+    return { success: true, frozen: s.frozen, frozenAt: s.frozenAt, changedAt: s.changedAt, changedBy: s.changedBy, available: !!(s.available && settingsCollection) };
+}
+adminRouter.get('/publish-freeze', (req, res) => {
+    res.set('Cache-Control', 'no-store');
+    res.json(publishFreezeView());
+});
+adminRouter.post('/publish-freeze', async (req, res) => {
+    res.set('Cache-Control', 'no-store');
+    const want = req.body && req.body.frozen;
+    if (typeof want !== 'boolean') return res.status(400).json({ success: false, error: 'frozen must be true or false' });
+    try {
+        const before = publishFreeze.isFrozen();
+        const r = await publishFreeze.setFrozen(want, req.ownerEmail);
+        if (r.changed) {
+            // the public pages' short caches hold what they last worked out
+            publicTournamentCache.clear();
+            publicTournamentsListCache = null;
+            // off: each match that moved meanwhile goes to its public pages once, whole
+            if (!want) {
+                for (const room of r.heldRooms) {
+                    try { republishCricketRoom(room); } catch (e) { console.log(`🧊 Could not publish ${room} after the freeze:`, e.message || e); }
+                }
+            }
+            await logAuditAction(req.ownerEmail, want ? 'Global live score & overlays frozen' : 'Global live score & overlays resumed',
+                'All live matches', { frozen: before }, { frozen: want });
+        }
+        res.json({ ...publishFreezeView(), changed: r.changed, republished: r.heldRooms.length });
+    } catch (err) {
+        console.log('Global publishing freeze change error:', (err && err.message) || err);
+        res.status((err && err.status) || 500).json({ success: false, error: (err && err.status) ? err.message : 'Could not save the setting — nothing was changed' });
+    }
+});
 
 // ---- Tournaments: manual status override (owner-only) ----
 // Lets ONLY the verified owner (requireOwner — real Firebase-token email
@@ -8583,6 +8750,7 @@ async function announceMatchChange(matchId, ev) {
                 const balls = await ballsCollection.find({ matchId: { $in: lookupIds } }).sort({ innings: 1, over: 1, ballInOver: 1 }).toArray();
                 const next = panelStateFromMatchRecord(rec, balls, rs.cricketState);
                 next.appliedCorrections = [...((rs.cricketState && rs.cricketState.appliedCorrections) || []), ev.id].slice(-200);
+                publishFreeze.holdRoom(room, rs);
                 rs.cricketState = next;
                 emitCricketState(room, next);
                 try { await db.collection('scorvix').doc(matchId).set({ cricketState: next }, { merge: true }); } catch (e) { /* the room copy is already right */ }
@@ -8590,7 +8758,7 @@ async function announceMatchChange(matchId, ev) {
             }
         }
         rs.cricketCorrections = (rs.cricketCorrections || []).filter(e => Date.now() - e.at < CORRECTION_REPLAY_MS).concat(ev).slice(-50);
-        io.to(room).emit('cricketDeliveryCorrected', ev);
+        cricketRoomOut(room).emit('cricketDeliveryCorrected', ev);
     } catch (err) {
         console.log('announceDeliveryCorrection error:', err.message || err);
     }
@@ -9695,7 +9863,7 @@ async function correctBowlerForOvers(matchId, actorEmail, input, dryRun, request
     // and figures (applyRemoteBowlerReassign) — otherwise its next save
     // would carry the old bowler straight back.
     try {
-        io.to(`room-${matchId}`).emit('cricketBowlerReassigned', {
+        cricketRoomOut(`room-${matchId}`).emit('cricketBowlerReassigned', {
             id: `bwl_${Date.now()}`, matchId, innings, overs,
             fromBowler: wrongBowlerName, toBowler: correctBowlerName, toBowlerId: null,
             deliveryIds: targets.map(b => b.ballUid).filter(Boolean), source: 'scorecard'
@@ -11254,6 +11422,7 @@ adminRouter.post('/cricket/recover/push-live', async (req, res) => {
         const room = `room-${roomId}`;
         const roomState = await getRoomState(room);
         const next = panelStateFromMatchRecord(rec, balls, roomState.cricketState);
+        publishFreeze.holdRoom(room, roomState);
         roomState.cricketState = next;
         emitCricketState(room, next);
         try {
@@ -12037,7 +12206,8 @@ const playerIdentityRooms = {
     },
     async write(roomId, cricketState) {
         const room = `room-${roomId}`;
-        if (roomStates[room]) roomStates[room].cricketState = cricketState;
+        if (roomStates[room]) { publishFreeze.holdRoom(room, roomStates[room]); roomStates[room].cricketState = cricketState; }
+        else if (publishFreeze.isFrozen()) publishFreeze.holdRoom(room, { cricketState: await playerIdentityRooms.read(roomId) });
         try { await db.collection('scorvix').doc(roomId).set({ cricketState }, { merge: true }); } catch (e) { console.log('Player identity room write error:', e.message || e); }
         try { emitCricketState(room, cricketState); } catch (e) { /* nobody watching */ }
     }
@@ -12680,6 +12850,7 @@ function bcgPrefsOf(state) { return state.cricketGraphicPrefs || (state.cricketG
 function bcgPublic(g) { return { ...g, ...(g && g.rotate ? { rotate: bcgRotatePublic(g.rotate) } : {}), serverNow: Date.now(), timing: BCG_TIMING }; }
 // Puts a graphic (or none) on air for the room, arms its end, tells the room.
 function bcgSet(room, state, g) {
+    publishFreeze.holdRoom(room, state);   // 🧊 the graphic the public last saw, before it changes
     state.cricketGraphic = g;
     clearTimeout(bcgTimers[room]);
     delete bcgTimers[room];
@@ -12693,7 +12864,7 @@ function bcgSet(room, state, g) {
             bcgSet(room, state, end != null ? bcgNone(g, g.mode === 'playingXI' ? 'completed' : 'expired') : bcgRotateNext(g, Date.now()));
         }, Math.max(0, (end != null ? end : turn) - Date.now()));
     }
-    io.to(room).emit('cricketGraphicState', bcgPublic(g));
+    cricketRoomOut(room).emit('cricketGraphicState', bcgPublic(g));
 }
 // A panel that hears no answer sends the same command again (the same
 // reqId). It is answered as it was the first time, never run twice — a
@@ -13273,6 +13444,8 @@ async function versionMatchRecord(doc, reason, extra) {
 async function writeMatchRecordSafely(filter, incoming, opts) {
     opts = opts || {};
     const existing = await matchRecordsCollection.findOne(filter);
+    // 🧊 the record the public last saw, kept while the owner's freeze is on
+    await publishFreeze.holdRecord(existing, filter);
     const { record, lost } = opts.force ? { record: incoming, lost: [] } : guardMatchRecordWrite(existing, incoming);
     if (existing) {
         await versionMatchRecord(existing, opts.reason || 'write', { destructive: lost.length > 0, forced: !!opts.force });
@@ -14138,6 +14311,13 @@ io.on('connection', async (socket) => {
         socket.activeRoom = currentRoom;
     }
 
+    // 🧊 A page that sends scoring is the scorer's, whatever it said when it
+    // connected (see isScorerHandshake) — first, ahead of everything below.
+    socket.use((packet, next) => {
+        if (socket.data.pub && (packet[0] === 'ls:up' || MATCH_LOCKED_EVENTS.has(packet[0]))) makeScorerSocket(socket);
+        next();
+    });
+
     // ⚡ LIVE SYNC — a panel's patch ('ls:up') becomes the whole state it
     // stands for, as the event it replaces, ahead of the match lock below: the
     // lock and every handler see exactly what they saw when the panel sent
@@ -14161,6 +14341,7 @@ io.on('connection', async (socket) => {
         socket.on('ls:resync', (kind, ack) => {
             if (typeof ack !== 'function') return;
             const rs = kind === 'cricket' ? roomStates[socket.activeRoom] : null;
+            if (rs && rs.cricketState && socket.data.pub && publishFreeze.isFrozen()) return ack(frozenStreamSnapshot(socket.activeRoom, rs.cricketState));
             ack(rs && rs.cricketState ? cricketStreamSnapshot(socket.activeRoom, socket, rs.cricketState) : null);
         });
         socket.emit('ls:hello', { v: LiveSync.VERSION, up: true });
@@ -14215,11 +14396,21 @@ io.on('connection', async (socket) => {
     }
     if (roomState.ttState) socket.emit('liveScore', roomState.ttState);
     if (roomState.footballState) socket.emit('liveFootballScore', footballStateForJoin(roomState.footballState));
-    if (roomState.cricketState) sendCricketStateTo(socket, currentRoom, roomState.cricketState);
+    // The room's cricket state, and (🎬 see BROADCAST GRAPHICS) the graphic on
+    // air in it (or none) and the graphic choices. 🧊 While the owner's freeze
+    // is on, a public page gets what the public last saw; just after a start,
+    // a public page waits until the switch is read (as long as MongoDB takes
+    // to answer — its connect gives up at 30 s — and it keeps showing what it
+    // had meanwhile). A scorer's page never waits.
+    const sendCricketJoin = () => {
+        const v = socket.data.pub ? publishFreeze.roomView(currentRoom) : null;
+        if (roomState.cricketState) sendCricketStateTo(socket, currentRoom, roomState.cricketState);
+        socket.emit('cricketGraphicState', bcgPublic((v ? v.cricketGraphic : roomState.cricketGraphic) || bcgIdle()));
+        socket.emit('cricketGraphicPrefs', v ? (v.cricketGraphicPrefs || { ...BCG_PREF_DEFAULTS, seq: bcgSeq }) : bcgPrefsOf(roomState));
+    };
+    if (socket.data.pub && !publishFreeze.isReady()) publishFreeze.whenReady(35000).then(() => { if (socket.connected) sendCricketJoin(); });
+    else sendCricketJoin();
     if (roomState.footballMatchIntroState) socket.emit('liveFootballMatchIntro', { config: roomState.footballMatchIntroState, triggerReplay: false });
-    // 🎬 the broadcast graphic on air in this room (or none) — see BROADCAST GRAPHICS
-    socket.emit('cricketGraphicState', bcgPublic(roomState.cricketGraphic || bcgIdle()));
-    socket.emit('cricketGraphicPrefs', bcgPrefsOf(roomState));
     if (connectSyncResult && currentRoom.startsWith('room-')) {
         const uid = currentRoom.replace('room-', '');
         const patch = connectSyncResult === 'matchIntro' ? { matchIntroState: roomState.matchIntroState } : { ttState: roomState.ttState };
@@ -14364,6 +14555,7 @@ io.on('connection', async (socket) => {
         }
 
         const state = await getRoomState(room);
+        publishFreeze.holdRoom(room, state);   // 🧊 (only while the owner's freeze is on)
         state.cricketState = { ...state.cricketState, ...data };
 
         emitCricketState(room, state.cricketState);
@@ -14410,7 +14602,7 @@ io.on('connection', async (socket) => {
         let room = socket.activeRoom;
         const targetId = data.room ? data.room.replace('room-', '') : (data.id || data.uid || matchIdForClient);
         if (targetId && targetId !== 'default') room = `room-${targetId}`;
-        io.to(room).emit('cricketEvent', data.event || data);
+        cricketRoomOut(room).emit('cricketEvent', data.event || data);
     });
 
     // 🏏 Innings-complete / match-result summary graphics (cricket-panel2.html
@@ -14421,14 +14613,14 @@ io.on('connection', async (socket) => {
         let room = socket.activeRoom;
         const targetId = data.room ? data.room.replace('room-', '') : (data.id || data.uid || matchIdForClient);
         if (targetId && targetId !== 'default') room = `room-${targetId}`;
-        io.to(room).emit('cricketInningsSummary', data.data || data);
+        cricketRoomOut(room).emit('cricketInningsSummary', data.data || data);
     });
 
     socket.on('cricketMatchSummary', (data) => {
         let room = socket.activeRoom;
         const targetId = data.room ? data.room.replace('room-', '') : (data.id || data.uid || matchIdForClient);
         if (targetId && targetId !== 'default') room = `room-${targetId}`;
-        io.to(room).emit('cricketMatchSummary', data.data || data);
+        cricketRoomOut(room).emit('cricketMatchSummary', data.data || data);
     });
 
     // 🏏🙈 Manually hide the innings/match summary card on the overlay
@@ -14440,14 +14632,14 @@ io.on('connection', async (socket) => {
         let room = socket.activeRoom;
         const targetId = data && data.room ? data.room.replace('room-', '') : (data && (data.id || data.uid)) || matchIdForClient;
         if (targetId && targetId !== 'default') room = `room-${targetId}`;
-        io.to(room).emit('cricketHideInningsSummary');
+        cricketRoomOut(room).emit('cricketHideInningsSummary');
     });
 
     socket.on('cricketHideMatchSummary', (data) => {
         let room = socket.activeRoom;
         const targetId = data && data.room ? data.room.replace('room-', '') : (data && (data.id || data.uid)) || matchIdForClient;
         if (targetId && targetId !== 'default') room = `room-${targetId}`;
-        io.to(room).emit('cricketHideMatchSummary');
+        cricketRoomOut(room).emit('cricketHideMatchSummary');
     });
 
     // 🎬 BROADCAST GRAPHICS — Playing XI / Toss / Match Intro / manual
@@ -14469,7 +14661,7 @@ io.on('connection', async (socket) => {
             if (data.action === 'prefs') {
                 const p = bcgApplyPrefs(bcgPrefsOf(state), state.cricketGraphic || null, data.prefs, Date.now());
                 r = { ok: !p.error, error: p.error, next: p.next };
-                if (p.prefs) { state.cricketGraphicPrefs = p.prefs; io.to(room).emit('cricketGraphicPrefs', p.prefs); }
+                if (p.prefs) { publishFreeze.holdRoom(room, state); state.cricketGraphicPrefs = p.prefs; cricketRoomOut(room).emit('cricketGraphicPrefs', p.prefs); }
             } else r = bcgApplyCommand(state.cricketGraphic || null, data, Date.now());
             if (r.next) bcgSet(room, state, r.next);
             bcgRemember(room, reqId, r);
@@ -14508,28 +14700,28 @@ io.on('connection', async (socket) => {
         let room = socket.activeRoom;
         const targetId = data.room ? data.room.replace('room-', '') : (data.id || data.uid || matchIdForClient);
         if (targetId && targetId !== 'default') room = `room-${targetId}`;
-        io.to(room).emit('cricketPlayerStat', data.data || data);
+        cricketRoomOut(room).emit('cricketPlayerStat', data.data || data);
     });
 
     socket.on('cricketBowlerStat', (data) => {
         let room = socket.activeRoom;
         const targetId = data.room ? data.room.replace('room-', '') : (data.id || data.uid || matchIdForClient);
         if (targetId && targetId !== 'default') room = `room-${targetId}`;
-        io.to(room).emit('cricketBowlerStat', data.data || data);
+        cricketRoomOut(room).emit('cricketBowlerStat', data.data || data);
     });
 
     socket.on('cricketHidePlayerStat', (data) => {
         let room = socket.activeRoom;
         const targetId = data && data.room ? data.room.replace('room-', '') : (data && (data.id || data.uid)) || matchIdForClient;
         if (targetId && targetId !== 'default') room = `room-${targetId}`;
-        io.to(room).emit('cricketHidePlayerStat');
+        cricketRoomOut(room).emit('cricketHidePlayerStat');
     });
 
     socket.on('cricketHideBowlerStat', (data) => {
         let room = socket.activeRoom;
         const targetId = data && data.room ? data.room.replace('room-', '') : (data && (data.id || data.uid)) || matchIdForClient;
         if (targetId && targetId !== 'default') room = `room-${targetId}`;
-        io.to(room).emit('cricketHideBowlerStat');
+        cricketRoomOut(room).emit('cricketHideBowlerStat');
     });
 
     // 🏏🏆 Team tournament-record card — same pure-broadcast treatment as
@@ -14541,7 +14733,7 @@ io.on('connection', async (socket) => {
         let room = socket.activeRoom;
         const targetId = data.room ? data.room.replace('room-', '') : (data.id || data.uid || matchIdForClient);
         if (targetId && targetId !== 'default') room = `room-${targetId}`;
-        io.to(room).emit('cricketTeamStat', data.data || data);
+        cricketRoomOut(room).emit('cricketTeamStat', data.data || data);
     });
 
     // 🏏📊 Automatic Recent Over Summary + Last-5-overs momentum — fired once
@@ -14553,14 +14745,14 @@ io.on('connection', async (socket) => {
         let room = socket.activeRoom;
         const targetId = data.room ? data.room.replace('room-', '') : (data.id || data.uid || matchIdForClient);
         if (targetId && targetId !== 'default') room = `room-${targetId}`;
-        io.to(room).emit('cricketOverSummary', data.data || data);
+        cricketRoomOut(room).emit('cricketOverSummary', data.data || data);
     });
 
     socket.on('cricketHideTeamStat', (data) => {
         let room = socket.activeRoom;
         const targetId = data && data.room ? data.room.replace('room-', '') : (data && (data.id || data.uid)) || matchIdForClient;
         if (targetId && targetId !== 'default') room = `room-${targetId}`;
-        io.to(room).emit('cricketHideTeamStat');
+        cricketRoomOut(room).emit('cricketHideTeamStat');
     });
 
     // 🏏📜 Player/Team tournament-history overlay cards — same pure-broadcast
@@ -14569,28 +14761,28 @@ io.on('connection', async (socket) => {
         let room = socket.activeRoom;
         const targetId = data.room ? data.room.replace('room-', '') : (data.id || data.uid || matchIdForClient);
         if (targetId && targetId !== 'default') room = `room-${targetId}`;
-        io.to(room).emit('cricketPlayerHistory', data.data || data);
+        cricketRoomOut(room).emit('cricketPlayerHistory', data.data || data);
     });
 
     socket.on('cricketHidePlayerHistory', (data) => {
         let room = socket.activeRoom;
         const targetId = data && data.room ? data.room.replace('room-', '') : (data && (data.id || data.uid)) || matchIdForClient;
         if (targetId && targetId !== 'default') room = `room-${targetId}`;
-        io.to(room).emit('cricketHidePlayerHistory');
+        cricketRoomOut(room).emit('cricketHidePlayerHistory');
     });
 
     socket.on('cricketTeamHistory', (data) => {
         let room = socket.activeRoom;
         const targetId = data.room ? data.room.replace('room-', '') : (data.id || data.uid || matchIdForClient);
         if (targetId && targetId !== 'default') room = `room-${targetId}`;
-        io.to(room).emit('cricketTeamHistory', data.data || data);
+        cricketRoomOut(room).emit('cricketTeamHistory', data.data || data);
     });
 
     socket.on('cricketHideTeamHistory', (data) => {
         let room = socket.activeRoom;
         const targetId = data && data.room ? data.room.replace('room-', '') : (data && (data.id || data.uid)) || matchIdForClient;
         if (targetId && targetId !== 'default') room = `room-${targetId}`;
-        io.to(room).emit('cricketHideTeamHistory');
+        cricketRoomOut(room).emit('cricketHideTeamHistory');
     });
 
     // 🏆 Points Table overlay card — same pure-broadcast relay as
@@ -14601,14 +14793,14 @@ io.on('connection', async (socket) => {
         let room = socket.activeRoom;
         const targetId = data.room ? data.room.replace('room-', '') : (data.id || data.uid || matchIdForClient);
         if (targetId && targetId !== 'default') room = `room-${targetId}`;
-        io.to(room).emit('cricketPointsTable', data.data || data);
+        cricketRoomOut(room).emit('cricketPointsTable', data.data || data);
     });
 
     socket.on('cricketHidePointsTable', (data) => {
         let room = socket.activeRoom;
         const targetId = data && data.room ? data.room.replace('room-', '') : (data && (data.id || data.uid)) || matchIdForClient;
         if (targetId && targetId !== 'default') room = `room-${targetId}`;
-        io.to(room).emit('cricketHidePointsTable');
+        cricketRoomOut(room).emit('cricketHidePointsTable');
     });
 
     // 🍃 Every ball, straight to MongoDB — the permanent source of truth.

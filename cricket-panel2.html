@@ -516,7 +516,9 @@ function connect(){
 
   // ⚡ with /live-sync.js loaded, the score goes up and comes back as
   // "what changed" (the liveCricketScore handler below still gets it whole)
-  socket = io({ query: window.LiveSync ? LiveSync.query({ uid: matchId }) : { uid: matchId } });
+  // (role: this page scores — it keeps getting the live state even while
+  // the owner's global publishing freeze holds the public pages still)
+  socket = io({ query: window.LiveSync ? LiveSync.query({ uid: matchId, role: 'scorer' }) : { uid: matchId, role: 'scorer' } });
   if(window.LiveSync){
     socket.lsUp = LiveSync.uploader(socket, 'cricket', 'updateCricketScore');
     LiveSync.attach(socket, { liveCricketScore: 'cricket' });

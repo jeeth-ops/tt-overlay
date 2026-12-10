@@ -105,6 +105,9 @@ function build(world){
     },
     getRoomState: async (room) => (world.rooms[room] = world.rooms[room] || { cricketState: world.liveState || null }),
     io: { to: (room) => ({ emit: (ev, payload) => world.emits.push({ room, ev, payload }) }) },
+    // 🧊 the owner's publishing freeze (publish-freeze.js): off — everyone in a room is sent everything
+    cricketRoomOut: (room) => deps.io.to(room),
+    publishFreeze: { isFrozen: () => false, holdRoom: () => {}, holdRecord: async () => {}, holdLeague: async () => {} },
     db: { collection: () => ({ doc: () => ({ set: async () => {} }) }) },
     invalidateClipsCache: () => {},
     logAuditAction: async (...a) => world.audits.push(a),

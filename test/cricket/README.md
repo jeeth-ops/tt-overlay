@@ -107,6 +107,12 @@ node test/cricket/live-sync-test.js              # ⚡ the score as "what change
                                                   # on patches and one on the whole state get the same state on every ball (~1.3 KB a ball instead of
                                                   # ~100 KB); joining mid-match, asking again, a patch the server cannot place, another room, an old
                                                   # panel / overlay beside new ones, a locked match
+NODE_PATH=$(npm root -g) node test/cricket/publish-freeze-test.js  # 🧊 the owner's GLOBAL LIVE SCORE CONTROL (publish-freeze.js): the switch on its
+                                                  # own (stored first or not at all, a restart reads it and never writes it, unreadable → publish
+                                                  # normally), then the REAL server: only the owner (403 for anyone else), ON → panels keep scoring and
+                                                  # every ball is stored while overlays / LED / scorecard / tournament + match APIs stand still, two
+                                                  # accounts and several matches, graphics, clips, Firestore, a second server on the same database still
+                                                  # ON, OFF → the latest whole state once per page that moved (no replay), then patches as always
 NODE_PATH=$(npm root -g) node test/cricket/overlay-idle-test.js  # 🧊 the overlay at rest as vMix draws it (Chromium without a GPU, npm install --no-save
                                                   # gsap): the score bar between balls, after a ball and a WICKET, the TOSS / PLAYING XI / MATCH INTRO /
                                                   # BAT + BOWL CARDS / a player card held on air — nothing animating, no style or layout work, no
