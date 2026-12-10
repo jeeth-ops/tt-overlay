@@ -2442,7 +2442,7 @@
   /* a tile on air: "tap to hide" in its own words, with the time left */
   #card-broadcast-graphics .bcg-btn.on .bcg-txt b::after{ content:'ON AIR'; margin-left:8px; padding:2px 7px; border-radius:99px; font-size:9.5px; letter-spacing:.1em; vertical-align:2px; background:#ef4444; color:#fff; }
   #bcg-xi-btn{ --ic:#6366f1; } #bcg-toss-btn{ --ic:#f59e0b; } #bcg-intro-btn{ --ic:#a855f7; }
-  #bcg-bat-btn{ --ic:#ff7a00; } #bcg-bowl-btn{ --ic:#ec4899; }
+  #bcg-bat-btn{ --ic:#ff7a00; } #bcg-bowl-btn{ --ic:#ec4899; } #bcg-rot-btn{ --ic:#10b981; }
   #card-broadcast-graphics .bcg-btn{
     position:relative; overflow:hidden; gap:12px; padding:14px 14px; border-radius:16px;
     background:linear-gradient(180deg, var(--g-tile-top), var(--g-tile)); color:var(--text);
@@ -3049,6 +3049,17 @@
         <button type="button" role="radio" aria-checked="false" data-v="15">15s</button>
         <button type="button" role="radio" aria-checked="false" data-v="30">30s</button>
         <button type="button" role="radio" aria-checked="false" data-v="60">60s</button>
+      </div>
+    </div>
+    <div class="bcg-sc-row">
+      <button type="button" class="bcg-btn sm" id="bcg-rot-btn" aria-pressed="false" aria-describedby="bcg-rot-sub" title="Every innings: its batting card, then its bowling card — 1st, 2nd, 3rd… and round again, until you tap it again">
+        <span class="bcg-ico" aria-hidden="true">🔁</span><span class="bcg-txt"><b>ALL INNINGS · NON-STOP</b><small id="bcg-rot-sub">—</small></span>
+      </button>
+      <div class="bcg-seg" id="bcg-rot-dur" role="radiogroup" aria-label="Each card on screen (non-stop)">
+        <button type="button" role="radio" aria-checked="false" data-v="10">10s</button>
+        <button type="button" role="radio" aria-checked="true" data-v="13">13s</button>
+        <button type="button" role="radio" aria-checked="false" data-v="15">15s</button>
+        <button type="button" role="radio" aria-checked="false" data-v="20">20s</button>
       </div>
     </div>
   </div>
@@ -8312,6 +8323,14 @@ function snapshot(){
 function restoreHistorySnapshot(snap){
   const logoA = state.teamA && state.teamA.logoUrl;
   const logoB = state.teamB && state.teamB.logoUrl;
+  // ↩️ The revision only ever goes forward. A snapshot carries the revision
+  // it had when it was taken — older than the state being undone, which the
+  // server already holds. Undone states went out with LOWER revisions, so on
+  // a reconnect (or a refresh) the server's copy from before the Undo
+  // outranked this panel's and was taken back: the undone balls returned,
+  // and the next Undo then reached into the previous over. pushState()
+  // bumps it once more, so an undo is always newer than all sent before it.
+  const rev = Math.max(Number(state.localRev) || 0, Number(snap && snap.localRev) || 0);
   const next = {};
   Object.keys(snap || {}).forEach(k => {
     const v = snap[k];
@@ -8330,6 +8349,7 @@ function restoreHistorySnapshot(snap){
     } else next[k] = v;
   });
   state = next;
+  state.localRev = rev;
   if(state.teamA) state.teamA.logoUrl = logoA || '';
   if(state.teamB) state.teamB.logoUrl = logoB || '';
 }
@@ -8743,6 +8763,12 @@ function connect(){
     }
 
     const lookingAt = [state.leagueName, state.matchMode].join('|');
+    // ↩️ Another device (or the server) really is ahead and its deliveries
+    // differ from this panel's: the Undo steps kept here were taken before
+    // them, so restoring one would jump past those balls — into an earlier
+    // over. They no longer describe this match: let them go.
+    const logSig = (s) => { const l = (s && Array.isArray(s.ballLog)) ? s.ballLog : []; return l.length + '|' + JSON.stringify(l.length ? l[l.length - 1] : null); };
+    if(history.length && 'ballLog' in serverState && logSig(serverState) !== logSig(state)){ history = []; saveHistoryLocal(); }
     state = mergeWithDefaults({ ...state, ...roomStateForThisPanel(serverState) });
     lastBroadcastState = snapshot();
     if([state.leagueName, state.matchMode].join('|') !== lookingAt) syncBrowsingControls();
@@ -10301,7 +10327,7 @@ document.getElementById('show-toss-btn').title = 'Full-screen toss, for the time
    ============================================================ */
 // (all var: renderPanel may draw the card before this block has run)
 var bcgCtl = null;
-var BCG_PREF_DEFAULTS = { innings: null, xiMode: 'auto', tossDur: 10, introDur: null, cardDur: null };
+var BCG_PREF_DEFAULTS = { innings: null, xiMode: 'auto', tossDur: 10, introDur: null, cardDur: null, rotateDur: 13 };
 function bcgInit(){
   if(!bcgCtl) bcgCtl = { g: null, seq: -Infinity, prefs: { ...BCG_PREF_DEFAULTS }, pseq: -Infinity, offset: 0, pending: null, tick: null, msg: '', msgBad: false };
   return bcgCtl;
@@ -10367,8 +10393,8 @@ function bcgShownInnings(){ const p = bcgInit().prefs.innings; return p == null 
 // the players with figures in their real order (the two at the crease / the
 // bowler on, for the live innings), then the rest of that side's squad by
 // name only — yet to bat or did not bat, did not bowl, not in the XI.
-function bcgScorecard(kind){
-  const no = bcgShownInnings();
+function bcgScorecard(kind, inn){
+  const no = inn == null ? bcgShownInnings() : inn;
   const entry = matchInningsList().find(e => e.no === no);
   if(!entry) return { error: `The ${bcgOrd(no)} innings has not been played yet — pick another innings.` };
   const batKey = entry.team === 'B' ? 'B' : 'A', bowlKey = batKey === 'A' ? 'B' : 'A';
@@ -10399,7 +10425,7 @@ function bcgScorecard(kind){
   const sc = inningsEntryScore(entry);
   const ex = (entry.archived ? entry.archived.extras : state.extras[batKey]) || {};
   const data = {
-    kind, inningsNo: no, label, live, batting: batTeam, bowling: bowlTeam, info: bcgInfo(),
+    kind, inningsNo: no, label, live, side: batKey, batting: batTeam, bowling: bowlTeam, info: bcgInfo(),
     batters: bat.map(b => {
       const striker = live && !b.out && b.name === state.striker.name, nonStriker = live && !b.out && b.name === state.nonStriker.name;
       return { id: b.id || null, name: b.name, runs: b.runs, balls: b.balls, fours: b.fours, sixes: b.sixes,
@@ -10415,6 +10441,49 @@ function bcgScorecard(kind){
     fow: rowsForInnings(state.fallOfWickets[batKey], no).map(f => ({ wkt: f.wkt, runs: f.runs, over: f.over }))
   };
   return { data, note: squad.length ? '' : `No squad saved for ${teamObj(sideKey).name || 'this side'} — the card lists only the players with figures.` };
+}
+// 🔁 ALL INNINGS · NON-STOP — every innings played, in order: its batting
+// card, then its bowling card (one with no figures yet is left out). The
+// server shows them one after another, round and round, until it is hidden.
+// The team / tournament logos go once, not with every card.
+function bcgRotation(){
+  const cards = [];
+  bcgInningsList().filter(i => i.entry).forEach(i => ['bat', 'bowl'].forEach(kind => {
+    const p = bcgScorecard(kind, i.no);
+    if(p.data) cards.push(p.data);
+  }));
+  if(!cards.length) return { error: 'No innings has a scorecard yet — score the first ball, then try again.' };
+  const A = bcgTeamOut('A'), B = bcgTeamOut('B'), info = bcgInfo();
+  return {
+    logos: { A: A.logoUrl, B: B.logoUrl, tournament: info.tournamentLogo || '' },
+    cards: cards.map(d => ({ ...d, batting: { ...d.batting, logoUrl: '' }, bowling: { ...d.bowling, logoUrl: '' }, info: { ...d.info, tournamentLogo: '' } }))
+  };
+}
+function bcgStartRotation(){
+  const r = bcgRotation();
+  if(r.error){ bcgSay(r.error, false); bcgRender(); return; }
+  bcgSend({ action: 'start', mode: 'scorecard', rotate: { cards: r.cards, logos: r.logos, everySec: bcgInit().prefs.rotateDur || 13 } });
+}
+// While a round is on air, the panel that started it sends the cards' newer
+// figures (a ball scored, a declaration) — each card shows them the next time
+// it comes up. Quietly, at most every 4 s, and only when something changed.
+function bcgRotationRefresh(){
+  const c = bcgInit(), g = c.g;
+  if(!g || !g.rotate || g.from !== BCG_FROM || c.pending) return;
+  if(Date.now() - (c.rotAt || 0) < 4000) return;
+  c.rotAt = Date.now();
+  const r = bcgRotation();
+  if(r.error) return;
+  const sig = JSON.stringify(r.cards);
+  const seen = c.rotSig && c.rotSig.id === g.rotate.id;
+  if(seen && c.rotSig.sig === sig) return;
+  c.rotSig = { id: g.rotate.id, sig };
+  if(!seen) return;                                   // the cards it went on air with
+  const sock = bcgSocket();
+  if(!sock || !sock.connected) return;
+  sock.emit('cricketGraphic', { action: 'rotateCards', mode: 'scorecard', rotId: g.rotate.id, rotate: { cards: r.cards, logos: r.logos },
+    reqId: Date.now().toString(36) + Math.random().toString(36).slice(2, 8), from: BCG_FROM, matchKey: String(state.tournamentMatchId || currentMatchId() || '') },
+    (res) => { if(res && res.state) bcgApply(res.state); });
 }
 // → { data } ready to go on air, or { error } saying what is missing
 function bcgPrepare(mode, kind){
@@ -10436,6 +10505,8 @@ function bcgPrepare(mode, kind){
 }
 
 // ---------- commands: one at a time, answered by the server ----------
+// when a command with no answer is sent again, sent on a fresh connection, given up on
+var BCG_RETRY_MS = [3000, 6500, 14000];
 function bcgSend(cmd, viaToast, after){
   const c = bcgInit();
   const socket = bcgSocket();
@@ -10454,6 +10525,7 @@ function bcgSend(cmd, viaToast, after){
     if(r && r.state) bcgApply(r.state);
     if(c.pending !== token) return;     // (an answer after its time-out: the state above is all it brings)
     clearTimeout(token.timer);
+    token.retries.forEach(clearTimeout);
     c.pending = null;
     let err = '';
     if(!r) err = 'No answer from the server — check the connection and try again.';
@@ -10464,9 +10536,24 @@ function bcgSend(cmd, viaToast, after){
     bcgRender();
     if(!err && after) after();
   };
-  token.timer = setTimeout(() => done(null), 8000);
-  socket.emit('cricketGraphic', { ...cmd, reqId: Date.now().toString(36) + Math.random().toString(36).slice(2, 8),
-    from: BCG_FROM, matchKey: String(state.tournamentMatchId || currentMatchId() || '') }, done);
+  const payload = { ...cmd, reqId: Date.now().toString(36) + Math.random().toString(36).slice(2, 8),
+    from: BCG_FROM, matchKey: String(state.tournamentMatchId || currentMatchId() || '') };
+  const send = () => { const s = bcgSocket(); if(s) s.emit('cricketGraphic', payload, done); };
+  // No answer yet → the same command again (the server answers a repeat as it
+  // did the first, never runs it twice). Still nothing → the connection went
+  // dead without saying so (it still reads "connected" for up to 20 s): a
+  // fresh one, and the command goes as soon as it is up.
+  token.retries = [
+    setTimeout(() => { if(c.pending === token) send(); }, BCG_RETRY_MS[0]),
+    setTimeout(() => {
+      if(c.pending !== token) return;
+      const s = bcgSocket();
+      try { if(s && s.connected && s.io && s.io.engine) s.io.engine.close(); } catch(e){}
+      send();
+    }, BCG_RETRY_MS[1])
+  ];
+  token.timer = setTimeout(() => done(null), BCG_RETRY_MS[2]);
+  send();
   return true;
 }
 function bcgStart(mode, viaToast, kind){
@@ -10512,7 +10599,7 @@ function bcgApplyPrefs(p){
 function bcgWireSocket(s){
   const c = bcgInit();
   c.seq = -Infinity; c.g = null; c.pseq = -Infinity; c.prefs = { ...BCG_PREF_DEFAULTS };
-  if(c.pending){ clearTimeout(c.pending.timer); c.pending = null; }
+  if(c.pending){ clearTimeout(c.pending.timer); (c.pending.retries || []).forEach(clearTimeout); c.pending = null; }
   s.on('cricketGraphicState', bcgApply);
   s.on('cricketGraphicPrefs', bcgApplyPrefs);
   s.on('connect', bcgRender);
@@ -10541,7 +10628,7 @@ function bcgRender(){
   const P = c.prefs;
   const air = bcgEl('bcg-air');
   air.classList.toggle('on', !!g);
-  air.textContent = g ? `On air · ${g.mode === 'scorecard' ? (g.data && g.data.kind === 'bowl' ? 'Bowling card' : 'Batting card') : BCG_NAMES[g.mode]}` : 'Off air';
+  air.textContent = g ? `On air · ${g.mode === 'scorecard' ? (g.rotate ? 'All innings · non-stop' : g.data && g.data.kind === 'bowl' ? 'Bowling card' : 'Batting card') : BCG_NAMES[g.mode]}` : 'Off air';
   const button = (id, on, sub) => {
     const b = bcgEl(id);
     b.classList.toggle('on', on);
@@ -10615,7 +10702,7 @@ function bcgRender(){
     b.innerHTML = b.dataset.v === 'live' ? `LIVE · ${bcgOrd(state.inningsNumber).toUpperCase()}` : bcgOrd(no).toUpperCase();
   });
   const entry = (list.find(i => i.no === shown) || {}).entry;
-  const cardOn = bcgOn('scorecard'), kindOn = cardOn && g.data ? g.data.kind : '';
+  const cardOn = bcgOn('scorecard'), rotOn = cardOn && !!g.rotate, kindOn = cardOn && !rotOn && g.data ? g.data.kind : '';
   const innText = `${bcgOrd(shown)} inn`;
   let cardSub = '';
   if(cardOn){
@@ -10624,8 +10711,21 @@ function bcgRender(){
   }
   button('bcg-bat-btn', kindOn === 'bat', kindOn === 'bat' ? cardSub : entry ? `${name(entry.team)} · ${innText}` : `${innText} — not played yet`);
   button('bcg-bowl-btn', kindOn === 'bowl', kindOn === 'bowl' ? cardSub : entry ? `${name(entry.team === 'A' ? 'B' : 'A')} · ${innText}` : `${innText} — not played yet`);
-  const cardDur = cardOn ? (g.card && g.card.durationSec != null ? g.card.durationSec : null) : P.cardDur;
+  const cardDur = cardOn && !rotOn ? (g.card && g.card.durationSec != null ? g.card.durationSec : null) : P.cardDur;
   bcgSeg('bcg-card-dur', cardDur, busy);
+  // 🔁 ALL INNINGS · NON-STOP — which card is up, which comes next, and when
+  const played = list.filter(i => i.entry);
+  let rotSub = played.length
+    ? `${played.length === 1 ? bcgOrd(played[0].no) + ' innings' : bcgOrd(played[0].no) + '–' + bcgOrd(played[played.length - 1].no) + ' innings'} · bat + bowl · ${P.rotateDur || 13} s each`
+    : 'No innings played yet';
+  if(rotOn){
+    const R = g.rotate, d = g.data || {}, nx = R.list && R.count > 1 ? R.list[(R.index + 1) % R.count] : null;
+    rotSub = `On air · ${bcgOrd(d.inningsNo)} inn ${d.kind === 'bowl' ? 'bowling' : 'batting'} · ${R.index + 1}/${R.count}`
+      + (nx && R.nextAt ? ` · next ${bcgOrd(nx.inningsNo)} ${nx.kind === 'bowl' ? 'bowl' : 'bat'} in ${secs(R.nextAt - now)} s` : '') + ' · tap to stop';
+  }
+  button('bcg-rot-btn', rotOn, rotSub);
+  bcgSeg('bcg-rot-dur', rotOn ? g.rotate.everySec : (P.rotateDur || 13), busy);
+  bcgRotationRefresh();
   // the automatic between-overs cards: running, or waiting for the screen
   const auto = bcgEl('bcg-auto');
   auto.className = 'bcg-auto' + (cardOn ? ' manual' : g ? ' wait' : '');
@@ -10651,8 +10751,14 @@ bcgEl('bcg-xi-skip').addEventListener('click', () => { const g = bcgInit().g; if
   const g = bcgInit().g;
   if(g && g.mode === 'scorecard' && g.data && g.data.kind === kind) bcgStop('scorecard'); else bcgStart('scorecard', false, kind);
 }));
+// 🔁 the non-stop round: on, or (pressed again) off — by the round, whichever card is up
+bcgEl('bcg-rot-btn').addEventListener('click', () => {
+  const g = bcgInit().g;
+  if(g && g.mode === 'scorecard' && g.rotate) bcgSend({ action: 'stop', mode: 'scorecard', gid: g.gid, rotId: g.rotate.id });
+  else bcgStartRotation();
+});
 // the radio rows: each one is a shared choice
-const BCG_SEG_PREF = { 'bcg-xi-mode': 'xiMode', 'bcg-intro-dur': 'introDur', 'bcg-card-dur': 'cardDur', 'bcg-inn': 'innings' };
+const BCG_SEG_PREF = { 'bcg-xi-mode': 'xiMode', 'bcg-intro-dur': 'introDur', 'bcg-card-dur': 'cardDur', 'bcg-inn': 'innings', 'bcg-rot-dur': 'rotateDur' };
 Object.keys(BCG_SEG_PREF).forEach(id => {
   const row = bcgEl(id);
   row.addEventListener('click', (e) => {
@@ -10662,7 +10768,7 @@ Object.keys(BCG_SEG_PREF).forEach(id => {
     // AUTO / HOLD as they are; a time or an innings as a number; Hold (no time) and LIVE as null
     const v = key === 'xiMode' ? raw : raw === 'hold' || raw === 'live' ? null : +raw;
     // a different innings while a scorecard is up: the same card follows it
-    const g = bcgInit().g, kind = key === 'innings' && g && g.mode === 'scorecard' && g.data ? g.data.kind : '';
+    const g = bcgInit().g, kind = key === 'innings' && g && g.mode === 'scorecard' && !g.rotate && g.data ? g.data.kind : '';
     bcgSetPref({ [key]: v }, kind ? () => bcgStart('scorecard', false, kind) : null);
   });
   // ← → between the options, as in any radio group
