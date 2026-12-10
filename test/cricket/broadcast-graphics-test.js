@@ -665,6 +665,26 @@ async function chain(){
       [await drops(P1), await P1.page.evaluate(() => socket.id) === sid0, await msg(P1), (await btn(P1, 'bcg-intro-btn')).on, await introOn(), noAnsMs > 13000 && noAnsMs < 16500],
       [0, true, 'The server did not answer this graphic (the connection is up) — try again.', false, false, true]);
     await P1.page.evaluate(() => { socket.emit = window.__realEmit; });
+    // —— a line still SENDING (a long Test match's whole state, a graphic's
+    //    crests, going up a slow venue line): the line check waits behind it.
+    //    Busy is not dead — the connection is not dropped (that cut this laptop
+    //    and the phone remote off), nor the graphic sent a second time over it ——
+    const busy = await P1.page.evaluate(() => {
+      const ws = socket.io.engine.transport && socket.io.engine.transport.ws;
+      if(!ws) return socket.io.engine.transport && socket.io.engine.transport.name;
+      Object.defineProperty(ws, 'bufferedAmount', { configurable: true, get: () => 400000 });
+      window.__sent = 0;
+      socket.emit = function(ev, ...a){ if(ev === 'cricketGraphic') window.__sent++; return ev === 'cricketGraphic' || ev === 'bcgPing' ? socket : window.__realEmit(ev, ...a); };
+      return 'busy';
+    });
+    const sid1 = await P1.page.evaluate(() => socket.id);
+    tq = Date.now();
+    await P1.page.click('#bcg-intro-btn');
+    await until(() => P1.page.evaluate(() => !!bcgInit().pending), v => !v, 17000);
+    eq('MATCH INTRO tapped while this laptop is still sending a big message → the connection is never dropped, the graphic not sent twice; after 14 s it says so',
+      [busy, await drops(P1), await P1.page.evaluate(() => socket.id) === sid1, await P1.page.evaluate(() => window.__sent), await msg(P1), await introOn()],
+      ['busy', 0, true, 1, 'No answer from the server — check the connection and try again.', false]);
+    await P1.page.evaluate(() => { socket.emit = window.__realEmit; delete socket.io.engine.transport.ws.bufferedAmount; });
     // —— tapped while the line is coming back: the command waits for it, no "Not connected" ——
     await P1.page.evaluate(() => socket.io.engine.close());
     await until(() => P1.page.evaluate(() => socket.connected), v => !v, 3000);

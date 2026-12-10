@@ -9988,6 +9988,16 @@ function pushState(immediate, force){
   // See the liveCricketScore handler.
   state.localRev = (state.localRev || 0) + 1;
   state.localRevAt = Date.now();
+  // ⚡ The score leaves for the overlay FIRST, and this laptop's own work
+  // comes after it: saving the match here, redrawing the panel. In a long
+  // match (a Test's ball log runs past 1 MB) that work took 25 ms a ball on
+  // a fast laptop and over 120 ms on a slow one — all of it before the ball
+  // was even sent. None of it changes the state that goes out.
+  const held = isAwaitingNextInnings() && !force;   // the innings is over: the overlay keeps it as it ended
+  if(immediate && !held){
+    clearTimeout(pushTimer);
+    send(state);
+  }
   saveLocal();
   if((state.ballLog || []).length) autoSyncMatchSnapshot(); // save as you score — undo/edits/innings changes too
   renderPanel();
@@ -10002,13 +10012,11 @@ function pushState(immediate, force){
   // always reflect the CURRENT state's isInningsOver(), not whatever the
   // last one-off call happened to leave them at.
   updateBallButtonsState();
-  if(isAwaitingNextInnings() && !force){
+  if(held){
     clearTimeout(pushTimer);
     return; // held back — overlay keeps showing the previous innings untouched
   }
   if(immediate){
-    clearTimeout(pushTimer);
-    send(state);
     refreshLiveStatCards();
     return;
   }
@@ -10718,6 +10726,19 @@ var BCG_RETRY_MS = [3000, 6500, 14000];
 // a graphic bigger than this is never sent: the server would refuse it
 var BCG_MAX_SEND = 6e6;
 var BCG_WAIT_MSG = 'Reconnecting to the server — the graphic goes as soon as the line is back.';
+// Is this laptop still sending to the server — bytes queued and not yet on
+// the wire (the browser's own buffer, or the connection's)? Then the line is
+// busy, not dead.
+function bcgUploading(s){
+  try {
+    const e = s && s.io && s.io.engine;
+    if(!e) return false;
+    if(e.writeBuffer && e.writeBuffer.length) return true;
+    const t = e.transport;
+    if(t && t.writable === false) return true;
+    return !!(t && t.ws && t.ws.bufferedAmount > 0);
+  } catch(err){ return false; }
+}
 function bcgSend(cmd, viaToast, after){
   const c = bcgInit();
   const socket = bcgSocket();
@@ -10773,15 +10794,21 @@ function bcgSend(cmd, viaToast, after){
   // No answer yet → the same command again (the server answers a repeat as it
   // did the first, never runs it twice), and the line checked. Only a line
   // that does not answer that either is dead (it can still read "connected"
-  // for up to 20 s): a fresh one, and the command goes as soon as it is up.
+  // for up to 30 s): a fresh one, and the command goes as soon as it is up.
   // A line that answers — or was never asked — is never dropped: that would
   // only cut this panel off again and again while the answer is coming.
+  // Nor is a line still SENDING (bcgUploading): a big message on a slow
+  // upload — a Test match's whole state, this graphic's own crests — holds
+  // the check up behind it. Dropping that line cut this laptop off (and the
+  // phone remote with it), only to send it all again; nor is the command sent
+  // a second time over it.
   token.retries = [
-    setTimeout(() => { if(c.pending === token){ send(); check(); } }, BCG_RETRY_MS[0]),
+    setTimeout(() => { if(c.pending === token){ if(!bcgUploading(bcgSocket())) send(); check(); } }, BCG_RETRY_MS[0]),
     setTimeout(() => {
       if(c.pending !== token || token.lineUp) return;
       if(!token.asked){ check(); return; }   // (the line was down at 3 s: it came back by itself)
       const s = bcgSocket();
+      if(bcgUploading(s)) return;            // busy, not dead
       try { if(s && s.connected && s.io && s.io.engine) s.io.engine.close(); } catch(e){}
       send();
     }, BCG_RETRY_MS[1])
