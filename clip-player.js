@@ -179,6 +179,9 @@
   el('vm-retry').addEventListener('click', () => { if (!current) return; current.idx = 0; v.removeAttribute('src'); v.load(); load(token); });
 
   function openVideoModal(clipId, title, playbackUrl, posterUrl) {
+    // 🏷️ a client's page plays every clip through its own address (/watch) —
+    // the same file, the same storage — rather than the storage address itself
+    if (window.__CLIENT_SCORECARD__) playbackUrl = '';
     clearTimeout(cleanupTimer);
     const t = ++token;
     if (!backdrop.classList.contains('open')) returnFocus = document.activeElement;
@@ -228,7 +231,7 @@
   function prime(e) {
     const t = e.target.closest && e.target.closest('[data-clip-id]');
     if (!t || t.disabled || backdrop.classList.contains('open')) return;
-    const src = t.dataset.playbackUrl || `${apiBase()}/api/clips/${encodeURIComponent(t.dataset.clipId)}/watch`;
+    const src = (!window.__CLIENT_SCORECARD__ && t.dataset.playbackUrl) || `${apiBase()}/api/clips/${encodeURIComponent(t.dataset.clipId)}/watch`;
     if (v.getAttribute('src') === src) return;
     clearTimeout(cleanupTimer);
     v.preload = 'metadata';
@@ -243,7 +246,7 @@
   }, { passive: true });
   const obs = new MutationObserver(() => {
     const x = document.querySelector('[data-playback-url]:not([data-playback-url=""])');
-    if (x) { preconnect(x.dataset.playbackUrl); obs.disconnect(); }
+    if (x) { if (!window.__CLIENT_SCORECARD__) preconnect(x.dataset.playbackUrl); obs.disconnect(); }
   });
   obs.observe(document.body, { childList: true, subtree: true });
 

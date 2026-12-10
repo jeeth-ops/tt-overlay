@@ -1,0 +1,39 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>AllSportsLive graphics preview — stage</title>
+<!-- PREVIEW ONLY: renders one proposed graphic on a 1920×1080 canvas from
+     demo data. Not connected to the production overlay, panel or vMix. -->
+<link rel="stylesheet" href="src/fonts.css">
+<link rel="stylesheet" href="src/base.css">
+<link rel="stylesheet" href="src/concept-a.css">
+<link rel="stylesheet" href="src/concept-b.css">
+</head>
+<body>
+<div id="stage"></div>
+<script src="src/demo-data.js"></script>
+<script src="src/parts.js"></script>
+<script src="src/graphics.js"></script>
+<script>
+  (function(){
+    const P0 = window.STAGE_PARAMS || null, qs = new URLSearchParams(location.search);
+    const q = { get: (k) => P0 ? (P0[k] == null ? null : String(P0[k])) : qs.get(k) };
+    const g = GFX.byId(q.get('g')) || GFX.list[0];
+    const stage = document.getElementById('stage');
+    document.title = `G${String(g.num).padStart(2, '0')} ${g.name} — ${g.concept ? 'Version ' + g.concept : ''} ${g.variant || ''} (${g.version})`;
+    if(q.get('still')) document.body.classList.add('still');
+    const alpha = q.get('alpha') === '1';
+    if(alpha){ document.documentElement.classList.add('alpha'); document.body.classList.add('alpha'); }
+    let bg = '';
+    if(!alpha && g.bg){
+      const [mode, file] = g.bg.includes(':') ? g.bg.split(':') : ['', g.bg];
+      bg = `<div class="bg grade${mode ? ' ' + mode : ''}" style="background-image:url(${P.asset('assets/footage/' + file + '.jpg')})"></div>`;
+    }
+    const tag = q.get('tag') === '0' ? '' : `<div class="pv-tag"><b>PREVIEW</b> G${String(g.num).padStart(2, '0')} · ${g.concept ? 'VERSION ' + g.concept : ''}${g.variant ? ' · ' + g.variant.toUpperCase() : ''} · ${g.version.toUpperCase()} · DEMO DATA</div>`;
+    stage.innerHTML = bg + g.html() + tag + (q.get('safe') ? '<div class="safe"></div>' : '');
+    document.fonts.ready.then(() => { document.body.dataset.ready = '1'; });
+  })();
+</script>
+</body>
+</html>

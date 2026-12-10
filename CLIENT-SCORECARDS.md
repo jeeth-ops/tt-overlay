@@ -5,7 +5,8 @@ domain (jaise `scorecard.clientkadomain.com`) — wala scorecard link milta hai.
 AllSportsLive ka original scorecard bilkul waise hi chalta rehta hai.
 
 Files: `client-scorecards.js` (server), `client-scorecard-panel.js` (dono cricket panels ka workspace),
-`cricket-scorecard.html` (wahi page, client mode mein). Test: `node test/client-scorecards.test.js`.
+`cricket-scorecard.html` aur `score-tournament.html` (wahi pages, client mode mein).
+Tests: `node test/client-scorecards.test.js`, `node test/client-tournaments.test.js`.
 
 ---
 
@@ -33,6 +34,32 @@ Jab tak yeh workspace khula hai, keyboard se panel par koi ball score nahi hoti 
 
 Ek match ek waqt mein ek hi client ka hota hai. Doosre client ka match lena ho toh "Move" tick karna padta hai —
 purane client ka link band ho jata hai (taaki uske link par kabhi doosre client ki branding na dikhe).
+
+## 2b. Tournament Pages (poora tournament, client ke naam se)
+
+Client ko sirf ek match nahi, **poora tournament page** milta hai: fixtures, live scores, results, points table,
+leaderboards, players ke clips — bilkul AllSportsLive tournament page jaisa (wahi page, wahi data), bas client ki branding.
+Har match us page se client ke scorecard ki tarah khulta hai, upar **← Back to tournament** ke saath.
+
+1. Client profile → **Tournament Pages** → **＋ ADD TOURNAMENT**.
+2. Apna existing tournament chuno → **🏆 GENERATE TOURNAMENT PAGE**.
+3. "YOUR TOURNAMENT PAGE IS READY" → Copy / WhatsApp / QR / Preview.
+
+Address: `allsportslivestreams.com/client/<client>/tournament/<naam>` (domain connect hone ke baad
+`scorecard.clientdomain.com/tournament/<naam>`). Client ke saare tournaments ek page par:
+`…/client/<client>/tournaments` (domain par seedha `scorecard.clientdomain.com/`).
+
+Har tournament card par:
+- **🎨 Edit branding** — tournament ka naam (sirf client page par), description, header/footer line, apne colours (optional),
+  tournament logo, cover picture, sponsor logo, sponsor banner — live preview ke saath. AllSportsLive tournament nahi badalta.
+- **Matches shown** — kisi match ko client page se chhupao (score / points table nahi badalte).
+- **Hide page / Publish page**, **Remove** (sirf client se hatata hai — tournament, match, score, clips sab waise ke waise).
+
+Niyam:
+- Ek tournament ek hi client ka. Doosre client ko dena ho toh panel pehle poochta hai ("Move"), purana link band ho jata hai.
+- Jis tournament ka page Client A ka hai, uska koi match Client B ko alag se nahi diya ja sakta (ek match par do branding kabhi nahi).
+- Aapke private tournaments bhi client link se khulte hain (kyunki aap khud share kar rahe ho); unka AllSportsLive public link private hi rehta hai.
+- Wizard ke step 3 mein tournaments bhi chun sakte ho — ek hi baar mein tournament link + match links.
 
 ## 3. Client ka profile
 
@@ -106,4 +133,4 @@ ID jaanne wala Match Lock ke bina room mein data bhej sakta hai. Client matches 
 ## 7. Band karna (rollback)
 
 Render → Environment → `CLIENT_SCORECARDS_ENABLED=false` → saare client links/routes band (baaki site normal).
-Database mein sirf teen naye collections (`clients`, `clientLinks`, `clientDomains`); purana data chhua nahi.
+Database mein sirf chaar naye collections (`clients`, `clientLinks`, `clientDomains`, `clientTournaments`); purana data chhua nahi.

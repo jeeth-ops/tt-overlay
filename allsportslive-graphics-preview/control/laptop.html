@@ -1,0 +1,194 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Graphics Control Center — laptop (preview)</title>
+<!-- PREVIEW ONLY: a design for the Cricket Panel's graphics controls. Not
+     connected to the panel, the overlay, the server or vMix. -->
+<link rel="stylesheet" href="../src/fonts.css">
+<style>
+  *{ box-sizing:border-box; margin:0; padding:0; }
+  html, body{ width:1920px; height:1080px; overflow:hidden; -webkit-font-smoothing:antialiased; }
+  body{ font-family:'Inter', sans-serif; color:var(--text); background:var(--bg); }
+  body.dark{ --bg:radial-gradient(120% 80% at 0% 0%, #1b2340 0%, #0b0f1c 55%, #080b14 100%); --text:#eef1f8; --dim:rgba(225,230,245,.62); --faint:rgba(225,230,245,.38);
+    --card:linear-gradient(160deg, rgba(31,40,64,.78), rgba(14,19,33,.86)); --tile:rgba(255,255,255,.045); --tile-h:rgba(255,255,255,.08); --line:rgba(255,255,255,.085); --hi:rgba(255,255,255,.1);
+    --inset:rgba(6,9,18,.45); --shadow:0 28px 56px -34px rgba(0,0,0,.85); --track:rgba(0,0,0,.35); --knob:#fff; }
+  body.light{ --bg:radial-gradient(120% 80% at 0% 0%, #ffffff 0%, #eef1f7 55%, #e6eaf2 100%); --text:#0f1424; --dim:rgba(15,20,36,.62); --faint:rgba(15,20,36,.4);
+    --card:linear-gradient(160deg, rgba(255,255,255,.92), rgba(248,250,253,.86)); --tile:rgba(15,20,36,.035); --tile-h:rgba(15,20,36,.06); --line:rgba(15,20,36,.08); --hi:rgba(255,255,255,.9);
+    --inset:rgba(15,20,36,.06); --shadow:0 24px 50px -32px rgba(20,30,60,.35); --track:rgba(15,20,36,.14); --knob:#fff; }
+  .num{ font-family:'Barlow Condensed', sans-serif; font-variant-numeric:tabular-nums; }
+
+  .pv{ height:32px; display:flex; align-items:center; justify-content:center; gap:10px; font:700 12px/1 'Inter'; letter-spacing:.14em; text-transform:uppercase;
+    color:#fde68a; background:repeating-linear-gradient(135deg, rgba(251,191,36,.16) 0 12px, rgba(251,191,36,.07) 12px 24px); border-bottom:1px solid rgba(251,191,36,.45); }
+  body.light .pv{ color:#8a5a00; }
+  .pv b{ color:#fbbf24; } body.light .pv b{ color:#b45309; }
+
+  header{ height:72px; display:flex; align-items:center; gap:22px; padding:0 24px; border-bottom:1px solid var(--line); }
+  header .brand{ display:flex; align-items:center; gap:12px; }
+  header .brand img{ width:42px; height:42px; border-radius:11px; box-shadow:0 4px 12px rgba(0,0,0,.25); }
+  header .brand b{ display:block; font:800 19px/1.1 'Inter'; letter-spacing:-.01em; }
+  header .brand span{ font:600 12px/1 'Inter'; color:var(--faint); letter-spacing:.04em; }
+  header .match{ display:flex; align-items:center; gap:12px; margin-left:18px; padding:8px 14px; border-radius:12px; background:var(--tile); border:1px solid var(--line); }
+  header .match .t{ font:800 12px/1 'Inter'; letter-spacing:.12em; padding:6px 8px; border-radius:7px; background:#e3a700; color:#1b1300; }
+  header .match b{ font:800 26px/1 'Barlow Condensed'; }
+  header .match i{ font:600 14px/1 'Inter'; font-style:normal; color:var(--dim); }
+  header .match em{ font:700 13px/1 'Inter'; font-style:normal; color:#ff9a3c; padding-left:12px; border-left:1px solid var(--line); }
+  header .sp{ flex:1; }
+  header .conn{ display:flex; align-items:center; gap:8px; font:700 12.5px/1 'Inter'; color:var(--dim); padding:9px 12px; border-radius:10px; border:1px dashed rgba(251,191,36,.55); }
+  header .conn i{ width:8px; height:8px; border-radius:50%; background:#fbbf24; }
+  header .air{ display:flex; align-items:center; gap:9px; font:800 13px/1 'Inter'; letter-spacing:.12em; color:#fecaca; padding:10px 14px; border-radius:10px; background:rgba(239,68,68,.16); border:1px solid rgba(239,68,68,.45); }
+  body.light header .air{ color:#b91c1c; background:rgba(239,68,68,.1); }
+  header .air i{ width:9px; height:9px; border-radius:50%; background:#ef4444; box-shadow:0 0 0 4px rgba(239,68,68,.25), 0 0 12px #ef4444; }
+  header .clear{ font:800 13.5px/1 'Inter'; letter-spacing:.02em; color:#fff; padding:13px 18px; border-radius:11px; border:0; background:linear-gradient(180deg, #f87171, #dc2626); box-shadow:0 10px 24px -10px rgba(220,38,38,.8), inset 0 1px 0 rgba(255,255,255,.35); }
+  header .clear small{ font-weight:600; opacity:.8; margin-left:6px; }
+
+  main{ position:absolute; top:104px; left:24px; right:24px; bottom:20px; display:grid; grid-template-columns:1fr 400px; gap:24px; }
+  .card{ position:relative; border-radius:20px; background:var(--card); border:1px solid var(--line); box-shadow:inset 0 1px 0 var(--hi), var(--shadow); }
+  .lbl{ display:flex; align-items:center; gap:8px; font:800 11.5px/1 'Inter'; letter-spacing:.14em; text-transform:uppercase; color:var(--faint); }
+
+  .row1{ display:grid; grid-template-columns:480px 480px 1fr; gap:16px; height:316px; margin-top:20px; }
+  .mon{ display:flex; flex-direction:column; gap:9px; }
+  .mon .scr{ position:relative; width:480px; height:270px; border-radius:14px; overflow:hidden; background:#000 center/cover; box-shadow:0 0 0 1px var(--line), 0 18px 40px -22px rgba(0,0,0,.8); }
+  .mon .scr img{ position:absolute; inset:0; width:100%; height:100%; }
+  .mon.pgm .scr{ box-shadow:0 0 0 2px #ef4444, 0 0 30px -6px rgba(239,68,68,.6); }
+  .mon.pgm .lbl{ color:#f87171; }
+  .mon.pgm .lbl i{ width:8px; height:8px; border-radius:50%; background:#ef4444; box-shadow:0 0 10px #ef4444; }
+  .mon.pvw .scr{ box-shadow:0 0 0 2px #22c55e, 0 18px 40px -22px rgba(0,0,0,.8); }
+  .mon.pvw .lbl{ color:#4ade80; }
+  .mon .cue{ position:absolute; left:10px; bottom:10px; font:700 12px/1 'Inter'; color:#fff; padding:7px 10px; border-radius:8px; background:rgba(0,0,0,.6); backdrop-filter:blur(8px); }
+  .bug{ padding:18px 20px; display:flex; flex-direction:column; gap:14px; }
+  .bug .hd{ display:flex; align-items:center; justify-content:space-between; }
+  .bug .hd b{ font:800 16px/1 'Inter'; }
+  .bug .hd .no{ font:800 11px/1 'Inter'; letter-spacing:.12em; color:var(--faint); margin-right:8px; }
+  .seg{ display:grid; grid-template-columns:repeat(3, 1fr); gap:4px; padding:4px; border-radius:13px; background:var(--inset); }
+  .seg span{ display:flex; align-items:center; justify-content:center; gap:8px; height:44px; border-radius:10px; font:700 14px/1 'Inter'; color:var(--dim); }
+  .seg span.on{ color:#1b0e00; background:linear-gradient(180deg, #ffa04a, #ff7a00); box-shadow:0 6px 16px -8px rgba(255,122,0,.8), inset 0 1px 0 rgba(255,255,255,.4); }
+  .seg span.on::before{ content:''; width:7px; height:7px; border-radius:50%; background:#7c1d00; box-shadow:0 0 0 3px rgba(124,29,0,.18); }
+  .opt{ display:flex; align-items:center; justify-content:space-between; gap:12px; font:600 13.5px/1.3 'Inter'; color:var(--dim); }
+  .opt b{ color:var(--text); font-weight:700; }
+  .sw{ position:relative; flex:none; width:44px; height:26px; border-radius:99px; background:var(--track); }
+  .sw::after{ content:''; position:absolute; top:3px; left:3px; width:20px; height:20px; border-radius:50%; background:var(--knob); box-shadow:0 2px 6px rgba(0,0,0,.3); }
+  .sw.on{ background:linear-gradient(180deg, #34d399, #10b981); }
+  .sw.on::after{ left:21px; }
+  .bug .mini{ display:flex; gap:10px; }
+  .bug .mini div{ flex:1; padding:10px 12px; border-radius:12px; background:var(--tile); border:1px solid var(--line); font:600 12px/1.35 'Inter'; color:var(--dim); }
+  .bug .mini b{ display:block; font:800 13px/1.2 'Inter'; color:var(--text); margin-bottom:3px; }
+
+  .tiles{ margin-top:20px; display:flex; flex-direction:column; gap:14px; }
+  .grp .lbl{ margin-bottom:10px; }
+  .grp .lbl em{ font-style:normal; color:var(--dim); letter-spacing:.04em; text-transform:none; font-weight:600; }
+  .trow{ display:grid; grid-template-columns:repeat(5, 1fr); gap:14px; }
+  .trow .split{ grid-column:span 3; }
+  .tile{ position:relative; height:168px; border-radius:16px; overflow:hidden; background:var(--tile); border:1px solid var(--line); box-shadow:inset 0 1px 0 var(--hi); display:flex; flex-direction:column; }
+  .tile .th{ position:relative; height:108px; background:#000; overflow:hidden; }
+  .tile .th img{ position:absolute; left:0; width:100%; }
+  .tile .th img.lo{ bottom:-2px; }
+  .tile .th img.fs{ top:50%; transform:translateY(-50%); }
+  .tile .tx{ flex:1; display:grid; grid-template-columns:1fr auto; align-items:center; gap:8px; padding:0 12px 0 14px; }
+  .tile .tx b{ display:block; font:800 14.5px/1.15 'Inter'; letter-spacing:-.005em; }
+  .tile .tx > div > span{ display:block; margin-top:4px; font:600 12px/1.2 'Inter'; color:var(--faint); white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+  .tile .tx > div > span.pick::after{ content:' ▾'; color:var(--dim); }
+  .tile .no{ position:absolute; left:10px; top:10px; z-index:2; font:800 10.5px/1 'Inter'; letter-spacing:.1em; color:#fff; padding:5px 7px; border-radius:6px; background:rgba(0,0,0,.55); backdrop-filter:blur(6px); }
+  .tile .chip{ position:absolute; right:10px; top:10px; z-index:2; font:800 10.5px/1 'Inter'; letter-spacing:.12em; padding:5px 8px; border-radius:6px; }
+  .tile .chip.auto{ color:#e9d5ff; background:rgba(124,58,237,.75); }
+  .tile .chip.next{ color:#bbf7d0; background:rgba(21,128,61,.78); }
+  .tile .chip.need{ color:#1c1300; background:#fbbf24; }
+  .tile.on{ border-color:rgba(239,68,68,.6); box-shadow:0 0 0 1px rgba(239,68,68,.4), 0 14px 34px -16px rgba(239,68,68,.7); background:linear-gradient(180deg, rgba(239,68,68,.16), rgba(239,68,68,.06)); }
+  .tile.on .chip.air{ color:#fff; background:#ef4444; box-shadow:0 0 14px rgba(239,68,68,.8); }
+  .tile.off{ opacity:.55; }
+  .tile.off .th img{ filter:grayscale(1); }
+  /* one button: tap = on air, tap again = off */
+  .tbtn{ display:grid; place-items:center; width:58px; height:34px; border-radius:10px; font:800 11.5px/1 'Inter'; letter-spacing:.08em; color:var(--dim); background:var(--inset); border:1px solid var(--line); }
+  .tile.on .tbtn{ color:#fff; background:linear-gradient(180deg, #f87171, #dc2626); border-color:transparent; box-shadow:0 6px 16px -6px rgba(220,38,38,.8); }
+  .tile.off .tbtn{ color:var(--faint); }
+
+  aside{ display:flex; flex-direction:column; gap:16px; margin-top:20px; }
+  aside .card{ padding:18px 20px; }
+  aside h3{ display:flex; align-items:center; justify-content:space-between; font:800 15px/1 'Inter'; margin-bottom:14px; }
+  aside h3 small{ font:700 11px/1 'Inter'; letter-spacing:.12em; text-transform:uppercase; color:var(--faint); }
+  .rule{ display:grid; grid-template-columns:1fr auto; gap:4px 14px; align-items:center; padding:10px 0; border-top:1px solid var(--line); }
+  .rule:first-of-type{ border-top:0; padding-top:2px; }
+  .rule b{ font:700 13.5px/1.2 'Inter'; }
+  .rule span{ grid-column:1; font:500 12px/1.35 'Inter'; color:var(--faint); }
+  .rule .sw{ grid-row:span 2; }
+  .vers{ display:grid; grid-template-columns:1fr 1fr; gap:10px; }
+  .vers div{ position:relative; padding:12px; border-radius:13px; background:var(--tile); border:1px solid var(--line); font:600 12px/1.35 'Inter'; color:var(--faint); }
+  .vers div b{ display:block; font:800 13px/1.2 'Inter'; color:var(--text); margin-bottom:3px; }
+  .vers div.on{ border-color:rgba(255,122,0,.7); box-shadow:0 0 0 1px rgba(255,122,0,.35); }
+  .vers div.on::after{ content:'✓'; position:absolute; right:10px; top:10px; width:20px; height:20px; border-radius:50%; display:grid; place-items:center; font:800 12px/1 'Inter'; color:#1b0e00; background:#ff9a3c; }
+  .vers .sw8{ display:flex; gap:5px; margin-bottom:9px; }
+  .vers .sw8 i{ height:16px; flex:1; border-radius:4px; }
+  .note{ margin-top:12px; font:500 12px/1.45 'Inter'; color:var(--faint); }
+  .keys{ display:grid; grid-template-columns:1fr 1fr; gap:8px 14px; }
+  .keys div{ display:flex; align-items:center; gap:9px; font:600 12.5px/1 'Inter'; color:var(--dim); }
+  .keys kbd{ min-width:26px; height:24px; display:inline-grid; place-items:center; padding:0 6px; border-radius:6px; font:800 11.5px/1 'Inter'; color:var(--text); background:var(--tile-h); border:1px solid var(--line); box-shadow:0 2px 0 var(--line); }
+</style>
+</head>
+<body>
+<div class="pv"><b>Design preview</b> · Graphics Control Center for the Cricket Panel · not connected to the panel, overlay, server or vMix · demo data</div>
+<header>
+  <div class="brand"><img src="../assets/brand/allsportslive-logo.png" alt=""><div><b>Graphics Control Center</b><span>Cricket Panel · proposed design</span></div></div>
+  <div class="match"><span class="t">RVR</span><b>142-3</b><i>16.2 ov · target 187</i><em>Need 45 from 22</em></div>
+  <div class="sp"></div>
+  <div class="conn"><i></i>Overlay link · preview only</div>
+  <div class="air"><i></i>On air · 2</div>
+  <button class="clear">Clear all graphics<small>Esc</small></button>
+</header>
+<main>
+  <section>
+    <div class="row1">
+      <div class="mon pgm"><div class="lbl"><i></i>Program · on air now</div><div class="scr" style="background-image:url(../assets/footage/footage-batter.jpg)"><img src="../renders/alpha/G03_batter-spotlight_A_v1_alpha.png" alt=""></div></div>
+      <div class="mon pvw"><div class="lbl">Preview · up next</div><div class="scr" style="background-image:url(../assets/footage/footage-field.jpg)"><img src="../renders/alpha/G08_end-of-over_A_v1_alpha.png" alt=""><span class="cue">End of over 17 · automatic in 4 balls</span></div></div>
+      <div class="card bug">
+        <div class="hd"><b><span class="no">G01</span>Live score bug</b><span class="lbl" style="color:#4ade80">● Always on</span></div>
+        <div class="seg"><span>Off</span><span class="on">Compact</span><span>Expanded</span></div>
+        <div class="opt"><span><b>Expand for a tight chase</b><br>Last 3 overs, or under 12 balls left</span><i class="sw on"></i></div>
+        <div class="opt"><span><b>Step aside for lower thirds</b><br>Hides while a spotlight is on</span><i class="sw on"></i></div>
+        <div class="mini"><div><b>Chase strip</b>Target · need · RRR</div><div><b>Last six</b>Ball colours, over break</div></div>
+      </div>
+    </div>
+    <div class="tiles" id="tiles"></div>
+  </section>
+  <aside>
+    <div class="card">
+      <h3>Automatic graphics <small>Rules</small></h3>
+      <div class="rule"><b>Wicket</b><i class="sw on"></i><span>As soon as a wicket is scored · 8 s on air</span></div>
+      <div class="rule"><b>Milestones</b><i class="sw on"></i><span>50, 100 and 150 for any batter · 8 s</span></div>
+      <div class="rule"><b>End of over</b><i class="sw on"></i><span>After every over · 10 s, skipped if a wicket is on</span></div>
+      <div class="rule"><b>Fall of wickets</b><i class="sw"></i><span>After the wicket graphic, at the next dead ball</span></div>
+      <div class="rule"><b>Innings break &amp; result</b><i class="sw on"></i><span>Ready to air — goes out on your tap</span></div>
+    </div>
+    <div class="card">
+      <h3>Look <small>Approved version</small></h3>
+      <div class="vers">
+        <div class="on"><div class="sw8"><i style="background:#0b1229"></i><i style="background:#ff7a1a"></i><i style="background:#1d4fd8"></i></div><b>A · Premium</b>Dark, cinematic</div>
+        <div><div class="sw8"><i style="background:#ffffff;box-shadow:inset 0 0 0 1px rgba(0,0,0,.12)"></i><i style="background:#0b1020"></i><i style="background:#e3a700"></i></div><b>B · Minimal</b>Light, clean</div>
+      </div>
+      <p class="note">Only the versions you approve appear here. Team colours and logos come from each team's settings.</p>
+    </div>
+    <div class="card">
+      <h3>Timing &amp; safety</h3>
+      <div class="rule"><b>Time on air</b><span>Lower thirds 8 s · full screen until you tap off</span></div>
+      <div class="rule"><b>One lower third at a time</b><i class="sw on"></i><span>A new one replaces the last</span></div>
+      <div class="rule"><b>Confirm full screen</b><i class="sw on"></i><span>Second tap within 2 s puts it on air</span></div>
+    </div>
+  </aside>
+</main>
+<script src="cc-data.js"></script>
+<script>
+  const q = new URLSearchParams(location.search);
+  document.body.className = q.get('theme') === 'light' ? 'light' : 'dark';
+  const tile = (it) => `<div class="tile${it.on ? ' on' : ''}${it.off ? ' off' : ''}">
+    <span class="no">${it.n}</span>${it.on ? `<span class="chip air">ON AIR · ${it.left}</span>` : it.off ? '<span class="chip need">NEEDS DATA</span>' : it.next ? `<span class="chip next">NEXT · ${it.next.toUpperCase()}</span>` : it.auto ? '<span class="chip auto">AUTO</span>' : ''}
+    <div class="th"><img class="${it.full ? 'fs' : 'lo'}" src="../renders/${it.img}" alt=""></div>
+    <div class="tx"><div><b>${it.name}</b><span class="${it.pick ? 'pick' : ''}">${it.sub}</span></div><span class="tbtn">${it.on ? 'ON' : it.off ? '—' : 'OFF'}</span></div></div>`;
+  const G = CC.groups;
+  const grp = (g, extra) => `<div class="grp${extra || ''}"><div class="lbl">${g.t}${g.t === 'Moments · automatic' ? ' <em>· tap to show now, too</em>' : ''}</div><div class="trow" style="grid-template-columns:repeat(${g.items.length}, 1fr)">${g.items.map(tile).join('')}</div></div>`;
+  document.getElementById('tiles').innerHTML =
+    grp(G[0]) +
+    `<div style="display:grid;grid-template-columns:3fr 2fr;gap:14px">${grp(G[1])}${grp(G[2])}</div>` +
+    `<div style="display:grid;grid-template-columns:4fr 1fr;gap:14px">${grp(G[3])}<div class="grp"><div class="lbl">Version</div><div class="tile" style="padding:16px;justify-content:center;gap:10px"><b style="font:800 14px/1.2 Inter">Approved designs only</b><span style="font:600 12px/1.4 Inter;color:var(--faint)">Graphics you have not approved stay in the preview and never show here.</span></div></div></div>`;
+  Promise.all([...document.images].map((i) => i.complete ? 1 : new Promise((r) => { i.onload = i.onerror = r; }))).then(() => document.fonts.ready).then(() => { document.body.dataset.ready = '1'; });
+</script>
+</body>
+</html>
