@@ -39,7 +39,9 @@
     'midover-bowler-overlay', 'ww-overlay', 'penalty-modal-overlay', 'auto-card-modal-overlay', 'correct-batsman-modal-overlay',
     'ba-overlay', 'ip-overlay',
     // ✏️ Edit Scorecard (owner accounts only — its button shows only there): delete from the end, transfer an over
-    'ball-edit-modal-overlay']);
+    'ball-edit-modal-overlay',
+    // 📜 the follow-on choice (Test): both cards, answered from the phone as on the laptop
+    'fo-overlay']);
   // Open, but never in the way of the next delivery (it answers itself).
   const NONBLOCKING = new Set(['auto-card-modal-overlay']);
   const BALL_KINDS = ['0', '1', '2', '3', '4', '5', '6', 'W', 'Wd', 'Nb', 'B', 'LB', 'OT'];

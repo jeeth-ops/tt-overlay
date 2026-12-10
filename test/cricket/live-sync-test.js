@@ -562,7 +562,14 @@ function fakeSocket(){
 
   console.log('\n=== C. the real server ===');
   const { bootServer } = require('../server-boot.js');
-  const { port, mem } = await bootServer();
+  // Firestore as it is: a document over 1 MiB is refused
+  const fsWrites = [];
+  const FS_MAX = 1048576;
+  const { port, mem } = await bootServer({ firestoreSet: async (col, id, data) => {
+    const size = Buffer.byteLength(JSON.stringify(data));
+    fsWrites.push({ col, id, size, keys: Object.keys(data) });
+    if(size > FS_MAX){ const e = new Error(`3 INVALID_ARGUMENT: Document 'projects/x/databases/(default)/documents/${col}/${id}' cannot be written because its size (${size} bytes) exceeds the maximum allowed size of 1,048,576 bytes.`); e.code = 3; throw e; }
+  } });
   const LOCK_ROOM = 'LS-LOCK';
   await mem.collection('matchLocks').insertOne({ roomId: LOCK_ROOM, matchId: null, codeHmac: 'x' + LOCK_ROOM,
     holder: { tokenHash: crypto.createHash('sha256').update('the-real-key').digest('hex'), deviceId: 'dv1', at: Date.now() }, createdAt: Date.now() });
@@ -706,6 +713,50 @@ function fakeSocket(){
     await until('the scorer\'s state', () => ov.states.length > 1);
     ok('…and from the laptop holding it, taken', Object.keys(st).every(k => text(last(ov.states)[k]) === text(st[k])));
     await Promise.all([ov.so.close(), intruder.so.close(), scorer.so.close()]);
+  }
+
+  console.log('\n=== D. a long match, a busy line ===');
+  {
+    // the heartbeat a page is told when it connects: a ping every 10 s, 20 s to answer
+    const hs = await new Promise((resolve, reject) => {
+      http.get({ host: '127.0.0.1', port, path: '/socket.io/?EIO=4&transport=polling&t=hs', agent: false }, (res) => {
+        let b = ''; res.setEncoding('utf8'); res.on('data', c => { b += c; }); res.on('end', () => { try { resolve(JSON.parse(b.split('\x1e')[0].slice(1))); } catch(e){ reject(e); } });
+      }).on('error', reject);
+    });
+    eq('a page has 20 s to answer the server\'s ping (10 s cut it off while a big message was still going up a busy line)', [hs.pingInterval, hs.pingTimeout], [10000, 20000]);
+
+    // Firestore holds a document of 1 MiB at most; a Test match's state passes it
+    const ROOM = 'LS-LONG';
+    const writes = () => fsWrites.filter(w => w.col === 'scorvix' && w.id === ROOM && w.keys.includes('cricketState'));
+    const ov = overlayPage(port, ROOM, true);
+    const panel = panelPage(port, { uid: ROOM }, true);
+    await Promise.all([ov.so.ready, panel.so.ready]);
+    await until('ls:hello', () => panel.so.lsUp.ready());
+    await until('the room\'s state on joining', () => ov.states.length === 1);
+    const st = newMatch();
+    const R = rng(7);
+    const ball = async () => { const n = ov.states.length; bowl(st, R); panel.send(st); await until('the ball on the overlay', () => ov.states.length > n); };
+    await ball();
+    await sleep(1000);
+    eq('a match of normal size: saved to Firestore as always', [writes().length, writes().every(w => w.size <= FS_MAX)], [1, true]);
+    // the ball log of a long Test match: past 1 MiB
+    for(let i = 0; i < 1900; i++) bowl(st, R);
+    panel.send(st);
+    await until('the long match on the overlay', () => last(ov.states).ballLog.length === st.ballLog.length);
+    await sleep(1000);
+    eq(`the match passes 1 MiB (${(Buffer.byteLength(JSON.stringify(st)) / 1e6).toFixed(2)} MB): Firestore is asked once, and refuses`, [writes().length, last(writes()).size > FS_MAX], [2, true]);
+    const shown0 = ov.states.length;
+    for(let i = 0; i < 4; i++){ await ball(); await sleep(800); }
+    eq('…the next balls: Firestore is not asked again (each refused try cost the server the whole state)', writes().length, 2);
+    ok('…and every ball still reaches the overlay at once, exactly as sent', ov.states.length === shown0 + 4 && Object.keys(st).every(k => text(last(ov.states)[k]) === text(st[k])), ov.states.length - shown0);
+    // a new match in that room: small again
+    const fresh = newMatch();
+    fresh.tournamentMatchId = 'LSCUP-2';
+    panel.send(fresh);
+    await until('the new match on the overlay', () => last(ov.states).tournamentMatchId === 'LSCUP-2');
+    await sleep(1000);
+    eq('a new match (small again): saved to Firestore again', [writes().length, last(writes()).size <= FS_MAX], [3, true]);
+    await Promise.all([ov.so.close(), panel.so.close()]);
   }
 
   console.log(`\n================  ${pass} passed, ${fail} failed  ================`);

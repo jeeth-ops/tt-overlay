@@ -805,10 +805,16 @@ async function uploadClipPosterToR2(clipId, matchId, posterPath) {
 
 const io = new Server(server, {
     cors: { origin: "*", methods: ["GET", "POST"] },
-    // Notice a dead connection (slow / dropped internet) in ~20s instead of ~45s,
-    // so the overlay reconnects and re-syncs quickly.
+    // A ping every 10 s; a page has 20 s to answer it. The answer travels
+    // behind whatever that page is already sending, and in a long match one
+    // message can be big — a Test match's whole state on reconnect (1 MB and
+    // more), a graphic with its crests — on a venue line whose upload also
+    // carries the live stream. At 10 s the server gave up on a page that was
+    // still sending, the page connected again and sent it all again: the
+    // overlay and the phone remote cut off over and over on a good line.
+    // A dead line is still noticed within ~30 s.
     pingInterval: 10000,
-    pingTimeout: 10000,
+    pingTimeout: 20000,
     // One message from a panel may be big: the whole match on (re)connect,
     // or a graphic that carries both crests and the tournament's. At the
     // 1 MB default a bigger one does not fail alone — the server drops the
@@ -12316,6 +12322,37 @@ app.get('/football-matchintro-panel', (req, res) => sendHtmlNoCache(res, __dirna
 let roomStates = {};
 const firestoreWriteTimers = {}; // debounce map: targetId -> timeout handle
 
+// 🏏 A cricket state Firestore refused as too big (a document holds at most
+// 1 MiB — a long Test match's ball log passes it): its size in JSON
+// characters, per room. Until the state is smaller again (a new match), it is
+// not sent again — every ball of the match tried it, and each try cost the
+// server the whole state turned into a request, uploaded and refused, on the
+// same thread that sends every page its score. (The match itself is kept in
+// matchPanelStates — Resume — which has no such limit.)
+const firestoreTooBig = new Map();
+const isFirestoreTooBig = (err) => /maximum allowed size|exceeds the maximum|too large|too big/i.test(String((err && (err.details || err.message)) || err || ''));
+function saveCricketStateToFirestore(targetId, cricketState) {
+    const refused = firestoreTooBig.get(targetId);
+    if (refused) {
+        let n = 0;
+        try { n = JSON.stringify(cricketState).length; } catch (e) { return; }
+        if (n >= refused) return;
+        firestoreTooBig.delete(targetId);
+    }
+    db.collection("scorvix").doc(targetId).set({ cricketState }, { merge: true }).catch(err => {
+        if (isFirestoreTooBig(err)) {
+            let n = 0;
+            try { n = JSON.stringify(cricketState).length; } catch (e) { n = 0; }
+            if (n > 0) {
+                if (!firestoreTooBig.has(targetId)) console.log(`Cricket state for ${targetId} is too big for Firestore (${(n / 1e6).toFixed(2)} MB of JSON) — not saved there until it is smaller; Resume keeps it`);
+                firestoreTooBig.set(targetId, n);
+                return;
+            }
+        }
+        console.log("DB update error:", err);
+    });
+}
+
 // ================================================================
 // 🎬 BROADCAST GRAPHICS — PLAYING XI · TOSS · MATCH INTRO · MANUAL SCORECARDS
 // One full-screen graphic per match room at a time, held HERE rather than
@@ -14335,7 +14372,7 @@ io.on('connection', async (socket) => {
         if (targetId && targetId !== 'default') {
             clearTimeout(firestoreWriteTimers[`cricket-${targetId}`]);
             firestoreWriteTimers[`cricket-${targetId}`] = setTimeout(() => {
-                db.collection("scorvix").doc(targetId).set({ cricketState: state.cricketState }, { merge: true }).catch(err => console.log("DB update error:", err));
+                saveCricketStateToFirestore(targetId, state.cricketState);
             }, 700);
         }
 

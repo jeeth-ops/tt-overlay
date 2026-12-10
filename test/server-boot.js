@@ -17,10 +17,13 @@ async function bootServer(opts){
   class Client { async connect(){} db(name){ return { databaseName: name || 'scorvix', collection: (n) => mem.collection(n) }; } }
   require.cache[require.resolve('mongodb')] = { id: 'mongodb', filename: require.resolve('mongodb'), loaded: true,
     exports: new Proxy(realMongo, { get: (t, k) => (k === 'MongoClient' ? Client : t[k]) }) };
+  // (opts.firestoreSet(collection, id, data, options): what a Firestore write does — a
+  // test can refuse one, as Firestore refuses a document over 1 MiB)
   const fakeDoc = { get: async () => ({ exists: false, data: () => null }), set: async () => {}, update: async () => {}, onSnapshot: () => () => {} };
+  const docOf = (col, id) => (opts.firestoreSet ? Object.assign({}, fakeDoc, { set: async (data, o) => opts.firestoreSet(col, id, data, o) }) : fakeDoc);
   require.cache[require.resolve('firebase-admin')] = { id: 'firebase-admin', filename: require.resolve('firebase-admin'), loaded: true, exports: {
     initializeApp(){}, credential: { cert: () => ({}) },
-    firestore: () => ({ collection: () => ({ doc: () => fakeDoc, where: () => ({ get: async () => ({ docs: [] }) }), get: async () => ({ docs: [], size: 0, empty: true, forEach(){} }) }) }),
+    firestore: () => ({ collection: (col) => ({ doc: (id) => docOf(col, id), where: () => ({ get: async () => ({ docs: [] }) }), get: async () => ({ docs: [], size: 0, empty: true, forEach(){} }) }) }),
     auth: () => ({ verifyIdToken: async (t) => { if(opts.idTokens && opts.idTokens[t]) return opts.idTokens[t]; throw new Error('no tokens here'); }, getUser: async (uid) => { if(opts.users && opts.users[uid]) return { uid, email: opts.users[uid] }; throw new Error('no user'); },
       getUserByEmail: async () => { throw new Error('no user'); }, listUsers: async () => ({ users: [] }) }) } };
   const port = opts.port || (5200 + Math.floor(Math.random() * 700));
