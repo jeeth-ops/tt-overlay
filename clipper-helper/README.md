@@ -12,13 +12,18 @@
 
 ## 🗂️ Har ball ki video — LOCAL archive (upload nahi hoti)
 
-Har delivery (dot, 1, 2, 4, 6, wicket, wide, no-ball, bye …) apne aap ek
-alag video file ban jaati hai, **striker ke folder me**:
+Panel me **Match Setup → "Record every ball on this PC"** (wagon wheel ke
+switch ke theek neeche) ON karo — tab har delivery (dot, 1, 2, 4, 6, wicket,
+wide, no-ball, bye …) apne aap ek alag video file ban jaati hai, **striker ke
+folder me**:
 `<vMix recording folder>\AllSportsLive\Matches\<Tournament>\<Match>\Ball_Recordings\<Team>\<Batsman>\Over_01\Over_01_Ball_01_Striker_…_Bowler_….mp4`.
 Ye files sirf is PC pe rehti hain — website / R2 pe sirf highlights (FOUR /
-SIX / WICKET) jaate hain, pehle jaise. Operator ko kuch nahi karna. Panel ki
-Clipper line pe dikhta hai "🗂️ N balls saved locally"; disk kam ho to
-warning. Band karna ho to `config.json` me `"ballArchive": false`.
+SIX / WICKET) jaate hain, pehle jaise (switch ON ho ya OFF). Switch is PC ki
+setting hai: ek baar ON kiya to is laptop pe har match me ON rehta hai; shuru
+me OFF. ON karte hi panel batata hai ki Clipper chal raha hai aur record kar
+sakta hai ya nahi. Panel ki Clipper line pe dikhta hai "🗂️ N balls saved
+locally"; disk kam ho to warning. Is program me hi poora band karna ho to
+`config.json` me `"ballArchive": false`.
 Poori detail: `BALL-ARCHIVE.md` (repo root). Naya feature ke liye
 `ClipperHelper.exe` dobara build karna hai (`npm run build`).
 

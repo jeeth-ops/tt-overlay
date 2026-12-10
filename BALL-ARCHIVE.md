@@ -13,8 +13,18 @@ It works with both local programs:
 | `cricket-panel.html` | Clipper Helper (`ClipperHelper.exe`, `localhost:5005`) | the file vMix is recording |
 | `cricket-panel3.html` | Stream Engine (`127.0.0.1:5006`) | its own master recording |
 
-The operator does nothing new. Every ball the scorer enters is archived
-automatically.
+One switch turns it on: **Match Setup → "Record every ball on this PC"**,
+right under "Wagon wheel after runs" (both panels).
+
+- It is a choice of the PC (its browser storage). Every match on that PC is
+  recorded until the switch is turned off. It is off until switched on.
+- Switched on, the panel asks the local program whether it can record every
+  ball and says so: recording, not running, an older version, or off in that
+  program's settings.
+- From then on every ball the scorer enters is archived automatically.
+- Switched off, nothing more goes to the archive. Balls already saved stay on
+  the PC.
+- Highlights are unaffected either way.
 
 ## Where the files go
 
