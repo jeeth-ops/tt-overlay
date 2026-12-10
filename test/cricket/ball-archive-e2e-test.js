@@ -147,6 +147,8 @@ function bootPanel(file, localUrl, realBase){
   return { w, E, calls, errors, toasts: () => w.__toasts || [], dom };
 }
 const click = (P, sel) => P.w.document.querySelector(sel).dispatchEvent(new P.w.Event('click', { bubbles: true }));
+// Match Setup → "Record every ball on this PC" (under the wagon wheel), flipped as the operator does
+const baSwitch = (P, on) => P.E(`(() => { const b = document.getElementById('ms-ball-archive'); b.checked = ${!!on}; b.dispatchEvent(new Event('change')); })()`);
 const player = (name, id) => `{ name:${JSON.stringify(name)}, id:${JSON.stringify(id)}, runs:0, balls:0, fours:0, sixes:0 }`;
 const bowler = (name, id) => `{ name:${JSON.stringify(name)}, id:${JSON.stringify(id)}, overs:0, balls:0, maidens:0, runs:0, wickets:0, runsThisOver:0, wicketsThisOver:0 }`;
 function setupMatch(P, matchId){
@@ -220,6 +222,12 @@ function expectedRel(row, teamName){
     P = bootPanel('cricket-panel.html', 'http://localhost:5005', () => `http://127.0.0.1:${hPort}`);
     ok('the panel boots without script errors', P.errors.length === 0, P.errors);
     setupMatch(P, MATCH);
+    ok('Match Setup: "Record every ball on this PC" sits right under the wagon wheel switch — OFF on a PC that never switched it on',
+      P.E("(() => { const r = document.getElementById('ms-ba-row'); return !!r && !!r.previousElementSibling && r.previousElementSibling.id === 'ms-ww-row' && document.getElementById('ms-ball-archive').checked === false && ballArchiveOn() === false; })()"));
+    baSwitch(P, true);
+    await waitFor(async () => P.toasts().some((t) => /Every ball is now recorded on this PC/.test(t)), 5000);
+    ok('switched ON → "Every ball is now recorded on this PC" (the Clipper Helper answers that it can)', P.toasts().some((t) => /Every ball is now recorded on this PC/.test(t)), P.toasts());
+    ok('…kept for this PC: every match on it records until switched off', P.E("localStorage.getItem('ball-archive-on')") === '1' && P.E('ballArchiveOn()') === true);
     // a full 15 s of recording exists before the first ball
     await sleep(Math.max(0, W0 + 16500 - Date.now()));
     const cpu0 = cpuSeconds(helper.pid);
@@ -459,6 +467,20 @@ function expectedRel(row, teamName){
     console.log(`  info  ${cutCpu} delivery files written by stream copy (no re-encode)`);
     ok('every delivery file was a stream copy (cut mode "copy")', recs.filter((r) => r.status === 'SAVED').every((r) => r.cutMode === 'copy'), recs.map((r) => r.cutMode));
     ok('panel: no script errors during the whole run', P.errors.length === 0, P.errors);
+
+    head('SWITCHED OFF — the highlights only, as before');
+    baSwitch(P, false);
+    ok('switched OFF → it says so: the highlights carry on, the balls already saved stay', P.toasts().some((t) => /Every-ball recording off/.test(t)), P.toasts().slice(-2));
+    const acc0 = P.calls.filter((c) => c.path === '/ball-archive').length, clip0 = P.calls.filter((c) => c.path === '/clip').length;
+    const n0 = ((await arch()) || { records: [] }).records.length;
+    P.E("closeNewOverModal(); recordBall('4')");
+    await sleep(3000);
+    const n1 = ((await arch()) || { records: [] }).records.length;
+    ok('a FOUR scored while OFF → its highlight is cut as always; nothing goes to the ball archive, no new file',
+      P.calls.filter((c) => c.path === '/clip').length === clip0 + 1 && P.calls.filter((c) => c.path === '/ball-archive').length === acc0 && n1 === n0,
+      { clips: P.calls.filter((c) => c.path === '/clip').length - clip0, archive: P.calls.filter((c) => c.path === '/ball-archive').length - acc0, files: n1 - n0 });
+    await P.E('checkClipperHelperStatus()');
+    ok('…and the Clipper Helper status line no longer counts balls', !/saved locally/.test(P.E("document.getElementById('clipper-status-text').textContent")), P.E("document.getElementById('clipper-status-text').textContent"));
     console.log(`\n  📁 ${ballRoot}`);
     const tree = walk(ballRoot).map((f) => path.relative(ballRoot, f)).filter((f) => !f.startsWith('_index') && !f.endsWith('player.json')).sort();
     tree.forEach((f) => console.log('     ' + f));
@@ -490,6 +512,10 @@ function expectedRel(row, teamName){
     ok('cricket-panel3.html boots without script errors', P3.errors.length === 0, P3.errors);
     P = P3;
     setupMatch(P3, `${MATCH}-SE`);
+    ok('panel3: the switch is there too, OFF until switched on', P3.E("document.getElementById('ms-ball-archive').checked === false && ballArchiveOn() === false"));
+    baSwitch(P3, true);
+    await waitFor(async () => P3.toasts().some((t) => /Every ball is now recorded on this PC/.test(t)), 5000);
+    ok('panel3: switched ON → the Stream Engine answers that it can record every ball', P3.toasts().some((t) => /Every ball is now recorded on this PC/.test(t)), P3.toasts());
     const d3 = [];
     const score3 = async (label, code) => { P3.E(code); d3.push({ label, row: lastDbRow(P3) }); await sleep(900); };
     await score3('dot', "recordBall('0')");

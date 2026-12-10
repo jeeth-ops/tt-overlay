@@ -3298,6 +3298,10 @@
           <span>Wagon wheel after runs <small class="ms-opt">— tap where the ball went, or skip</small></span>
           <label class="switch"><input type="checkbox" id="ms-wagon"><span class="slider"></span></label>
         </div>
+        <div class="ms-toggle" id="ms-ba-row">
+          <span>Record every ball on this PC <small class="ms-opt">— each ball its own video, in the batter's folder · highlights go to the website as always</small></span>
+          <label class="switch"><input type="checkbox" id="ms-ball-archive"><span class="slider"></span></label>
+        </div>
         <div class="ms-toggle" id="ms-so-row">
           <span>Super Over if the match is tied</span>
           <label class="switch"><input type="checkbox" id="ms-superover"><span class="slider"></span></label>
@@ -9136,6 +9140,13 @@ const STREAM_ENGINE_URL = 'http://127.0.0.1:5006'; // local-only, never Render
 
 // 🗂️ Every delivery is also archived LOCALLY by the Stream Engine (127.0.0.1:5006) — see BALL-BY-BALL LOCAL ARCHIVE.
 const BALL_ARCHIVE_URL = STREAM_ENGINE_URL;
+const BALL_ARCHIVE_APP = 'the Stream Engine';
+// Match Setup → "Record every ball on this PC" (under the wagon wheel): a
+// choice of this PC, kept for every match on it — off until switched on.
+// Highlights are never affected by it.
+const BALL_ARCHIVE_ON_KEY = 'ball-archive-on';
+function ballArchiveOn(){ try { return localStorage.getItem(BALL_ARCHIVE_ON_KEY) === '1'; } catch(e){ return false; } }
+function setBallArchiveOn(on){ try { localStorage.setItem(BALL_ARCHIVE_ON_KEY, on ? '1' : '0'); } catch(e){} }
 /* ============================================================
    🗂️ BALL-BY-BALL LOCAL ARCHIVE — EVERY delivery (dot, runs, 4, 6,
    wicket, wide, no-ball, byes, leg-byes, run out …) saved on THIS
@@ -9236,6 +9247,7 @@ function archiveTeamMeta(side){
 // One delivery → the local archive. `id` is the immutable snapshot
 // recordBall() handed to logBallToDb().
 function archiveDelivery(kind, id, ballTimestamp, extra){
+  if(!ballArchiveOn()) return;  // switched off in Match Setup: only the highlights, as always
   try {
     const matchId = archiveSafeMatchId(currentMatchId());
     if(!matchId || !id) return;
@@ -9297,7 +9309,8 @@ function archiveCorrection(ev, matchId){
 // "· 🗂️ 124 balls saved locally" for the status line, plus a warning (and
 // one toast per step) when the disk the archive is on runs low.
 function ballArchiveStatusText(a){
-  if(!a || !a.enabled) return '';
+  if(!ballArchiveOn() || !a) return '';
+  if(!a.enabled) return ' · 🗂️ every-ball recording is switched off in this program\'s settings';
   const waiting = a.waiting || 0;
   const notSaved = (a.failed || 0) + (a.noFootage || 0) + (a.missing || 0);
   let t = ` · 🗂️ ${a.saved || 0} ball${a.saved === 1 ? '' : 's'} saved locally${waiting ? ` (${waiting} in progress)` : ''}`;
@@ -9312,6 +9325,18 @@ function ballArchiveStatusText(a){
     ballArchiveDiskLevel = level;
   }
   return t;
+}
+
+// Switched on in Match Setup: is the local program on this PC ready for it?
+async function ballArchiveCheck(){
+  let a = null;
+  try { const s = await fetch(`${BALL_ARCHIVE_URL}/status`, { signal: AbortSignal.timeout(3000) }).then(r => r.json()); a = (s && s.ballArchive) || false; }
+  catch(e){ a = null; }
+  if(!ballArchiveOn()) return;
+  if(a === null) toast(`🗂️ Every ball will be recorded — start ${BALL_ARCHIVE_APP} on this PC (nothing is recorded while it is closed)`, 6000);
+  else if(!a) toast(`🗂️ ${BALL_ARCHIVE_APP} on this PC is an older version that cannot record every ball — update it`, 6000);
+  else if(!a.enabled) toast(`🗂️ Every-ball recording is switched off in ${BALL_ARCHIVE_APP}'s settings on this PC`, 6000);
+  else toast('🗂️ Every ball is now recorded on this PC — highlights go to the website as always', 4500);
 }
 
 let recActive = false;
@@ -24106,6 +24131,7 @@ function renderMatchSetup(){
   document.getElementById('ms-superover').checked = !!R.superOverEnabled;
   document.getElementById('ms-impact').checked = !!state.impactPlayerEnabled;
   const msWagon = document.getElementById('ms-wagon'); if(msWagon) msWagon.checked = wwOn();
+  const msBa = document.getElementById('ms-ball-archive'); if(msBa) msBa.checked = ballArchiveOn();
   const rules = state.format === 'Test'
     ? [`${testDaysScheduled()}-day match`, '2 innings each', 'No over limit', `Follow-on ${R.followOnDeficit || 200}${state.testDay1Lost ? ' (Day 1 lost)' : ''}`, 'No free hit']
     : [`${R.oversPerInnings} overs`, `${R.ballsPerOver}-ball overs`, `${R.maxWickets} wickets`, ...(R.freeHitOnNoBall ? ['Free hit'] : []), R.superOverEnabled ? 'Super Over on' : 'No Super Over'];
@@ -24216,6 +24242,11 @@ function msStartMatch(){
     state.wagonWheelOn = !!e.target.checked;
     if(!state.wagonWheelOn) closeWagonWheel();
     pushState(true);
+  });
+  document.getElementById('ms-ball-archive').addEventListener('change', (e) => {
+    setBallArchiveOn(!!e.target.checked);
+    if(ballArchiveOn()) ballArchiveCheck();
+    else toast('🗂️ Every-ball recording off — the highlights carry on as always. Balls already saved stay on this PC.', 4500);
   });
   document.getElementById('ms-impact').addEventListener('change', (e) => {
     if(!e.target.checked && impactLogOf().length){
