@@ -1,0 +1,132 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Graphics Control Center — phone remote (preview)</title>
+<!-- PREVIEW ONLY: a design for the phone remote's graphics screen. Not
+     connected to the remote, the panel, the overlay, the server or vMix. -->
+<link rel="stylesheet" href="../src/fonts.css">
+<style>
+  *{ box-sizing:border-box; margin:0; padding:0; }
+  body{ -webkit-font-smoothing:antialiased; font-family:'Inter', sans-serif; }
+  /* presentation sheet (1920×1080) */
+  body.sheet{ width:1920px; height:1080px; overflow:hidden; background:radial-gradient(90% 90% at 20% 10%, #1d2647, #0a0e1b 60%, #06080f); color:#eef1f8; }
+  .sheet .stage{ position:absolute; left:150px; top:96px; display:flex; gap:56px; }
+  .frame{ position:relative; width:414px; height:868px; padding:12px; border-radius:58px; background:linear-gradient(160deg, #3a3f4d, #14161c 40%, #2a2e38); box-shadow:0 50px 90px -40px rgba(0,0,0,.9), inset 0 0 0 1.5px rgba(255,255,255,.14); }
+  .frame .scr{ position:relative; width:390px; height:844px; border-radius:46px; overflow:hidden; }
+  .frame .scr .inner{ position:absolute; left:0; right:0; }
+  .frame .cap{ position:absolute; left:0; right:0; bottom:-52px; text-align:center; font:700 13px/1 'Inter'; letter-spacing:.14em; text-transform:uppercase; color:rgba(225,230,245,.55); }
+  .copy{ position:absolute; left:1180px; right:110px; top:150px; }
+  .copy .pv{ display:inline-block; font:800 12px/1 'Inter'; letter-spacing:.16em; text-transform:uppercase; color:#fde68a; padding:9px 12px; border-radius:8px; border:1px dashed rgba(251,191,36,.6); background:rgba(251,191,36,.08); }
+  .copy h1{ margin-top:26px; font:800 52px/1.05 'Inter'; letter-spacing:-.03em; }
+  .copy h1 span{ color:#ff9a3c; }
+  .copy p.lead{ margin-top:18px; font:500 19px/1.5 'Inter'; color:rgba(225,230,245,.7); }
+  .copy ul{ list-style:none; margin-top:34px; display:flex; flex-direction:column; gap:18px; }
+  .copy li{ display:grid; grid-template-columns:40px 1fr; gap:14px; font:500 16px/1.45 'Inter'; color:rgba(225,230,245,.66); }
+  .copy li b{ display:block; color:#fff; font-weight:700; font-size:17px; margin-bottom:2px; }
+  .copy li i{ width:40px; height:40px; border-radius:12px; display:grid; place-items:center; font:800 16px/1 'Inter'; font-style:normal; background:rgba(255,255,255,.07); border:1px solid rgba(255,255,255,.1); }
+  /* solo screenshots */
+  body.solo{ width:390px; background:#000; }
+
+  /* ---------------- the phone screen ---------------- */
+  .ph{ --pad:16px; min-height:844px; padding:0 var(--pad) 120px; background:var(--bg); color:var(--text); }
+  .ph.dark{ --bg:radial-gradient(130% 60% at 0% 0%, #1b2340, #0b0f1c 55%, #080b14); --text:#eef1f8; --dim:rgba(225,230,245,.62); --faint:rgba(225,230,245,.4);
+    --tile:rgba(255,255,255,.055); --line:rgba(255,255,255,.09); --hi:rgba(255,255,255,.1); --inset:rgba(0,0,0,.35); }
+  .ph.light{ --bg:linear-gradient(180deg, #f6f7fb, #eceff5); --text:#0f1424; --dim:rgba(15,20,36,.62); --faint:rgba(15,20,36,.42);
+    --tile:rgba(255,255,255,.9); --line:rgba(15,20,36,.08); --hi:rgba(255,255,255,1); --inset:rgba(15,20,36,.07); }
+  .ph .sb{ height:50px; display:flex; align-items:flex-end; justify-content:space-between; padding:0 14px 6px; font:700 15px/1 'Inter'; }
+  .ph .sb span:last-child{ display:flex; gap:5px; align-items:center; }
+  .ph .sb span:last-child i{ display:inline-block; width:24px; height:11px; border-radius:3px; border:1.5px solid currentColor; position:relative; opacity:.9; }
+  .ph .sb span:last-child i::after{ content:''; position:absolute; inset:1.5px 5px 1.5px 1.5px; border-radius:1px; background:currentColor; }
+  .ph .hd{ display:flex; align-items:center; justify-content:space-between; margin-top:14px; }
+  .ph .hd h2{ font:800 30px/1 'Inter'; letter-spacing:-.03em; }
+  .ph .link{ display:flex; align-items:center; gap:7px; font:700 11.5px/1 'Inter'; color:var(--dim); padding:8px 10px; border-radius:99px; background:var(--tile); border:1px solid var(--line); }
+  .ph .link i{ width:7px; height:7px; border-radius:50%; background:#22c55e; box-shadow:0 0 0 3px rgba(34,197,94,.2); }
+  .ph .score{ display:flex; align-items:center; gap:10px; margin-top:12px; font:600 13px/1 'Inter'; color:var(--dim); }
+  .ph .score .tg{ font:800 11px/1 'Inter'; letter-spacing:.1em; padding:5px 7px; border-radius:6px; background:#e3a700; color:#1b1300; }
+  .ph .score b{ font:800 22px/1 'Barlow Condensed'; color:var(--text); }
+  .ph .score em{ font-style:normal; font-weight:700; color:#ff8a2a; }
+  .ph .air{ margin-top:16px; padding:14px 14px 14px 16px; border-radius:20px; color:#fff; background:linear-gradient(150deg, #ef4444, #b91c1c); box-shadow:0 18px 34px -18px rgba(220,38,38,.9), inset 0 1px 0 rgba(255,255,255,.3); }
+  .ph .air .top{ display:flex; align-items:center; justify-content:space-between; font:800 11.5px/1 'Inter'; letter-spacing:.16em; }
+  .ph .air .top span{ display:flex; align-items:center; gap:7px; }
+  .ph .air .top span i{ width:8px; height:8px; border-radius:50%; background:#fff; box-shadow:0 0 0 3px rgba(255,255,255,.3); }
+  .ph .air ul{ list-style:none; margin-top:11px; display:flex; flex-direction:column; gap:7px; }
+  .ph .air li{ display:flex; justify-content:space-between; font:700 15px/1.2 'Inter'; }
+  .ph .air li small{ font:700 12.5px/1.2 'Inter'; opacity:.8; }
+  .ph .air .clr{ margin-top:13px; height:44px; border-radius:13px; display:grid; place-items:center; font:800 14.5px/1 'Inter'; color:#b91c1c; background:#fff; }
+  .ph h4{ margin:22px 2px 10px; display:flex; justify-content:space-between; font:800 11.5px/1 'Inter'; letter-spacing:.15em; text-transform:uppercase; color:var(--faint); }
+  .ph h4 em{ font-style:normal; letter-spacing:.02em; text-transform:none; font-weight:600; }
+  .ph .seg{ display:grid; grid-template-columns:repeat(3, 1fr); gap:4px; padding:4px; border-radius:15px; background:var(--inset); }
+  .ph .seg span{ height:44px; border-radius:12px; display:grid; place-items:center; font:700 14.5px/1 'Inter'; color:var(--dim); }
+  .ph .seg span.on{ color:#1b0e00; background:linear-gradient(180deg, #ffa04a, #ff7a00); box-shadow:0 8px 16px -8px rgba(255,122,0,.8), inset 0 1px 0 rgba(255,255,255,.4); }
+  .ph .grid{ display:grid; grid-template-columns:1fr 1fr; gap:10px; }
+  .ph .t{ position:relative; min-height:96px; padding:10px 11px 11px; border-radius:18px; background:var(--tile); border:1px solid var(--line); box-shadow:inset 0 1px 0 var(--hi); display:flex; flex-direction:column; gap:8px; overflow:hidden; }
+  .ph.light .t{ box-shadow:0 8px 20px -14px rgba(20,30,60,.35); }
+  .ph .t .th{ height:44px; border-radius:10px; overflow:hidden; position:relative; background:#000; }
+  .ph .t .th img{ position:absolute; left:0; width:100%; }
+  .ph .t .th img.lo{ bottom:-1px; }
+  .ph .t .th img.fs{ top:50%; transform:translateY(-50%); }
+  .ph .t b{ font:800 14px/1.15 'Inter'; letter-spacing:-.01em; }
+  .ph .t span.s{ font:600 11.5px/1.2 'Inter'; color:var(--faint); white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+  .ph .t .row{ display:flex; align-items:flex-end; justify-content:space-between; gap:6px; }
+  .ph .t .row > div{ min-width:0; display:flex; flex-direction:column; gap:3px; }
+  .ph .t .st{ flex:none; font:800 10.5px/1 'Inter'; letter-spacing:.08em; padding:6px 8px; border-radius:8px; color:var(--dim); background:var(--inset); }
+  .ph .t .chip{ position:absolute; right:16px; top:16px; font:800 9.5px/1 'Inter'; letter-spacing:.1em; padding:4px 6px; border-radius:5px; }
+  .ph .t .chip.auto{ color:#efe4ff; background:rgba(124,58,237,.85); }
+  .ph .t .chip.need{ color:#1c1300; background:#fbbf24; }
+  .ph .t .chip.next{ color:#dcfce7; background:rgba(21,128,61,.9); }
+  .ph .t.on{ border-color:rgba(239,68,68,.65); background:linear-gradient(180deg, rgba(239,68,68,.22), rgba(239,68,68,.08)); box-shadow:0 0 0 1px rgba(239,68,68,.35), 0 12px 26px -14px rgba(239,68,68,.8); }
+  .ph .t.on .st{ color:#fff; background:#ef4444; }
+  .ph .t.off{ opacity:.5; } .ph .t.off img{ filter:grayscale(1); }
+  .ph .hold{ position:absolute; left:16px; right:16px; bottom:28px; height:54px; border-radius:17px; display:flex; align-items:center; justify-content:center; gap:10px; font:800 15px/1 'Inter'; color:#fff;
+    background:rgba(17,20,32,.86); backdrop-filter:blur(16px); box-shadow:0 16px 30px -14px rgba(0,0,0,.8), inset 0 0 0 1px rgba(255,255,255,.12); }
+  .ph.light .hold{ background:rgba(15,20,36,.9); }
+  .ph .hold i{ width:22px; height:22px; border-radius:50%; border:2.5px solid #f87171; border-right-color:transparent; }
+  .ph .pvtag{ position:absolute; left:50%; top:54px; transform:translateX(-50%); font:800 9.5px/1 'Inter'; letter-spacing:.14em; color:#fde68a; padding:5px 8px; border-radius:6px; background:rgba(0,0,0,.5); border:1px dashed rgba(251,191,36,.6); white-space:nowrap; z-index:3; }
+</style>
+</head>
+<body>
+<script src="cc-data.js"></script>
+<script>
+  const q = new URLSearchParams(location.search);
+  const G = CC.groups, all = G.flatMap((g) => g.items), by = (n) => all.find((x) => x.n === n);
+  const tile = (it) => `<div class="t${it.on ? ' on' : ''}${it.off ? ' off' : ''}">${it.on ? '' : it.off ? '<span class="chip need">NEEDS DATA</span>' : it.next ? '<span class="chip next">NEXT</span>' : it.auto ? '<span class="chip auto">AUTO</span>' : ''}
+    <div class="th"><img class="${it.full ? 'fs' : 'lo'}" src="../renders/${it.img}" alt=""></div>
+    <div class="row"><div><b>${it.name}</b><span class="s">${it.sub}${it.pick ? ' ▾' : ''}</span></div><span class="st">${it.on ? 'ON · ' + it.left : it.off ? '—' : 'OFF'}</span></div></div>`;
+  const screen = (theme) => `<div class="ph ${theme}">
+    <div class="sb"><span>9:41</span><span>5G <i></i></span></div>
+    <div class="hd"><h2>Graphics</h2><span class="link"><i></i>Laptop linked</span></div>
+    <div class="score"><span class="tg">RVR</span><b>142-3</b><span>16.2 ov</span><em>Need 45 from 22</em></div>
+    <div class="air"><div class="top"><span><i></i>ON AIR</span><span>2 graphics</span></div>
+      <ul><li>Batter spotlight <small>6 s left</small></li><li>Score bug <small>Compact</small></li></ul>
+      <div class="clr">Clear all</div></div>
+    <h4>G01 · Score bug <em>always on</em></h4>
+    <div class="seg"><span>Off</span><span class="on">Compact</span><span>Expanded</span></div>
+    <h4>Live</h4><div class="grid">${['G02', 'G03', 'G04', 'G05'].map((n) => tile(by(n))).join('')}</div>
+    <h4>Moments <em>automatic · tap to show now</em></h4><div class="grid">${['G06', 'G07', 'G08', 'G09'].map((n) => tile(by(n))).join('')}</div>
+    <h4>Full screen</h4><div class="grid">${['G11', 'G12', 'G10', 'G13'].map((n) => tile(by(n))).join('')}</div>
+    <h4>Analysis</h4><div class="grid">${['G14', 'G15'].map((n) => tile(by(n))).join('')}</div>
+  </div>`;
+  const solo = q.get('solo');
+  if(solo){
+    document.body.className = 'solo';
+    document.body.insertAdjacentHTML('beforeend', screen(solo));
+  } else {
+    document.body.className = 'sheet';
+    const frame = (theme, off, cap) => `<div class="frame"><div class="scr"><div class="inner" style="top:${-off}px">${screen(theme)}</div><span class="pvtag">DESIGN PREVIEW</span><div class="ph ${theme}" style="position:absolute;inset:auto 0 0 0;min-height:0;padding:0;background:none"><div class="hold"><i></i>Hold to clear all</div></div></div><div class="cap">${cap}</div></div>`;
+    document.body.insertAdjacentHTML('beforeend', `<div class="stage">${frame('dark', 0, 'Dark · top of the screen')}${frame('light', 560, 'Light · scrolled to moments')}</div>
+      <div class="copy"><span class="pv">Design preview · not connected · demo data</span>
+        <h1>Phone remote<br><span>Graphics</span></h1>
+        <p class="lead">The same graphics as the laptop, sized for a thumb. Every graphic is one button: tap to put it on air, tap again to take it off.</p>
+        <ul>
+          <li><i>●</i><div><b>Red means on air</b>The red card at the top lists what viewers can see, with the time left.</div></li>
+          <li><i>A</i><div><b>Automatic moments</b>Wicket, milestones and end of over show themselves — or tap to show them now.</div></li>
+          <li><i>▾</i><div><b>Pick the player</b>Spotlights and the wagon wheel open on the batter at the crease; tap to change.</div></li>
+          <li><i>✋</i><div><b>Hold to clear all</b>A long press, so a stray tap never empties the screen.</div></li>
+        </ul></div>`);
+  }
+  Promise.all([...document.images].map((i) => i.complete ? 1 : new Promise((r) => { i.onload = i.onerror = r; }))).then(() => document.fonts.ready).then(() => { document.body.dataset.ready = '1'; });
+</script>
+</body>
+</html>

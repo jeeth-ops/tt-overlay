@@ -1,0 +1,55 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Contact sheet — AllSportsLive cricket graphics (preview)</title>
+<link rel="stylesheet" href="../src/fonts.css">
+<style>
+  *{ box-sizing:border-box; margin:0; padding:0; }
+  body{ width:2400px; padding:70px 72px 80px; background:#090c16; color:#eef1f8; font-family:'Inter', sans-serif; -webkit-font-smoothing:antialiased; }
+  header{ display:flex; align-items:flex-end; gap:26px; padding-bottom:30px; border-bottom:1px solid rgba(255,255,255,.1); }
+  header img{ width:76px; height:76px; border-radius:18px; }
+  header h1{ font:900 64px/1 'Barlow Condensed'; font-style:italic; text-transform:uppercase; letter-spacing:.005em; }
+  header p{ margin-top:10px; font:600 18px/1.3 'Inter'; color:rgba(225,230,245,.6); }
+  header .tags{ margin-left:auto; display:flex; gap:10px; }
+  header .tags span{ font:800 13px/1 'Inter'; letter-spacing:.14em; text-transform:uppercase; padding:10px 13px; border-radius:9px; border:1px solid rgba(255,255,255,.16); color:rgba(225,230,245,.75); }
+  header .tags span.w{ color:#fde68a; border:1px dashed rgba(251,191,36,.7); background:rgba(251,191,36,.08); }
+  h2{ margin:44px 0 18px; font:800 15px/1 'Inter'; letter-spacing:.2em; text-transform:uppercase; color:rgba(225,230,245,.5); }
+  .grid{ display:grid; grid-template-columns:repeat(5, 1fr); gap:26px 22px; }
+  .c{ display:flex; flex-direction:column; gap:12px; }
+  .c .im{ position:relative; aspect-ratio:16/9; border-radius:12px; overflow:hidden; background:#000; box-shadow:0 0 0 1px rgba(255,255,255,.1), 0 20px 40px -24px rgba(0,0,0,.9); }
+  .c .im img{ width:100%; height:100%; display:block; }
+  .c .t{ display:flex; align-items:baseline; gap:10px; }
+  .c .t b{ font:800 15px/1 'Inter'; letter-spacing:.06em; color:#ff9a3c; }
+  .c .t span{ font:700 17px/1.2 'Inter'; }
+  .c .m{ display:flex; gap:7px; flex-wrap:wrap; }
+  .c .m i{ font:700 11.5px/1 'Inter'; font-style:normal; letter-spacing:.08em; text-transform:uppercase; padding:6px 8px; border-radius:6px; background:rgba(255,255,255,.07); color:rgba(225,230,245,.75); }
+  .c .m i.a{ background:rgba(29,79,216,.35); color:#c7d7ff; }
+  .c .m i.b{ background:rgba(255,255,255,.9); color:#0b1020; }
+  .c .m i.ok{ background:rgba(34,197,94,.16); color:#86efac; }
+  .c .m i.nd{ background:rgba(251,191,36,.18); color:#fde68a; }
+  .ctl{ display:grid; grid-template-columns:repeat(3, 1fr); gap:22px; }
+  footer{ margin-top:46px; padding-top:24px; border-top:1px solid rgba(255,255,255,.1); display:flex; justify-content:space-between; font:600 15px/1.4 'Inter'; color:rgba(225,230,245,.45); }
+</style>
+</head>
+<body>
+<header><img src="../assets/brand/allsportslive-logo.png" alt=""><div><h1>Cricket broadcast graphics</h1><p>AllSportsLive · design preview for approval · 15 graphics · Version A premium / Version B minimal</p></div>
+  <div class="tags"><span class="w">Preview only · not integrated</span><span>Demo data</span><span>1920 × 1080</span></div></header>
+<h2>Graphics</h2>
+<div class="grid" id="grid"></div>
+<h2>Control centres</h2>
+<div class="ctl" id="ctl"></div>
+<footer><span>Placeholders: team crests and player photos (the project has no cricket logos or player photos). Pitch map positions are illustrative.</span><span id="dt"></span></footer>
+<script src="../renders/manifest.js"></script>
+<script>
+  const M = window.MANIFEST;
+  const st = (g) => g.status === 'needs-data' ? '<i class="nd">Needs data</i>' : '<i class="ok">Ready for review</i>';
+  const cv = (g) => g.concept === 'A' ? '<i class="a">Version A</i>' : g.concept === 'B' ? '<i class="b">Version B</i>' : `<i>${g.concept}</i>`;
+  document.getElementById('grid').innerHTML = M.graphics.map((g) => `<div class="c"><div class="im"><img src="../renders/${g.file}" alt=""></div>
+    <div class="t"><b>G${String(g.num).padStart(2, '0')}</b><span>${g.name}${g.variant ? ' · ' + g.variant : ''}</span></div><div class="m">${cv(g)}<i>${g.version}</i>${st(g)}</div></div>`).join('');
+  document.getElementById('ctl').innerHTML = M.controls.filter((c) => c.sheet).map((c) => `<div class="c"><div class="im"><img src="../renders/${c.file}" alt=""></div><div class="t"><b>${c.code}</b><span>${c.name}</span></div><div class="m"><i>${c.variant}</i><i>${c.version}</i><i class="ok">Ready for review</i></div></div>`).join('');
+  document.getElementById('dt').textContent = 'Rendered ' + M.rendered;
+  Promise.all([...document.images].map((i) => i.complete ? 1 : new Promise((r) => { i.onload = i.onerror = r; }))).then(() => document.fonts.ready).then(() => { document.body.dataset.ready = '1'; });
+</script>
+</body>
+</html>
