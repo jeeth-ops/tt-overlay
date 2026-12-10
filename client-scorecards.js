@@ -176,7 +176,7 @@ function scoreText(sc) {
 function setup(o) {
     const { app, rootDir } = o;
     const D = o.deps; // getters, read at request time (server.js assigns them after Mongo connects)
-    let clientsCol = null, linksCol = null, domainsCol = null, ready = null;
+    let clientsCol = null, linksCol = null, domainsCol = null, ctCol = null, ready = null;
     const previewSecret = process.env.CLIENT_PREVIEW_SECRET || crypto.randomBytes(32).toString('hex');
 
     function collections() {
@@ -186,6 +186,7 @@ function setup(o) {
             clientsCol = db.collection('clients');
             linksCol = db.collection('clientLinks');
             domainsCol = db.collection('clientDomains');
+            ctCol = db.collection('clientTournaments');
             ready = (async () => {
                 try {
                     await clientsCol.createIndex({ clientId: 1 }, { unique: true });
@@ -198,12 +199,15 @@ function setup(o) {
                     await domainsCol.createIndex({ hostname: 1 }, { unique: true });
                     await domainsCol.createIndex({ clientId: 1 });
                     await domainsCol.createIndex({ token: 1 }, { unique: true });
+                    await ctCol.createIndex({ code: 1 }, { unique: true });
+                    await ctCol.createIndex({ ownerUid: 1, leagueKey: 1 }, { unique: true });
+                    await ctCol.createIndex({ clientId: 1, slug: 1 }, { unique: true });
                 } catch (e) { console.log('Client scorecards index error:', e.message || e); }
                 await migrateLegacyDomains().catch(e => console.log('Client domain migration error:', e.message || e));
                 await refreshHosts();
             })();
         }
-        return { clients: clientsCol, links: linksCol, domains: domainsCol };
+        return { clients: clientsCol, links: linksCol, domains: domainsCol, tournaments: ctCol };
     }
 
     // The first version kept a client's domains as plain names on the client
@@ -462,6 +466,7 @@ function setup(o) {
         const byId = new Map(clients.map(c => [c.clientId, c]));
         const links = (await linksCol.find({ ownerUid: req.csUid }).toArray()).filter(l => byId.has(l.clientId));
         const domains = (await domainsCol.find({ ownerUid: req.csUid }).toArray()).filter(d => byId.has(d.clientId));
+        const tours = (await ctCol.find({ ownerUid: req.csUid }).toArray()).filter(t => byId.has(t.clientId));
         const recent = links.slice().sort((a, b) => (b.createdAt || 0) - (a.createdAt || 0)).slice(0, 6);
         const domainsByClient = new Map();
         domains.forEach(d => { if (!domainsByClient.has(d.clientId)) domainsByClient.set(d.clientId, []); domainsByClient.get(d.clientId).push(d); });
@@ -475,7 +480,9 @@ function setup(o) {
                 clientMatches: links.length,
                 connectedDomains: domains.filter(d => d.status === 'connected').length,
                 pendingDomains: domains.filter(d => DOMAIN_PENDING.includes(d.status || 'dns_required')).length,
-                problemDomains: domains.filter(d => d.status === 'config_error' || d.status === 'failed').length
+                problemDomains: domains.filter(d => d.status === 'config_error' || d.status === 'failed').length,
+                tournaments: tours.length,
+                publishedTournaments: tours.filter(t => t.published !== false && (byId.get(t.clientId) || {}).active !== false).length
             },
             recentLinks: recent.map(l => linkSummary(l, byId.get(l.clientId), domainsByClient.get(l.clientId), info.get(l.matchId)))
         });
@@ -486,13 +493,15 @@ function setup(o) {
         const ids = docs.map(c => c.clientId);
         const links = await linksCol.find({ ownerUid: req.csUid, clientId: { $in: ids } }, { projection: { clientId: 1, enabled: 1, updatedAt: 1, createdAt: 1, code: 1 } }).toArray();
         const domains = await domainsCol.find({ ownerUid: req.csUid, clientId: { $in: ids } }).toArray();
+        const tourList = await ctCol.find({ ownerUid: req.csUid, clientId: { $in: ids } }, { projection: { clientId: 1, updatedAt: 1 } }).toArray();
         const out = docs.map(c => {
             const mine = links.filter(l => l.clientId === c.clientId);
             const doms = domains.filter(d => d.clientId === c.clientId);
-            const last = Math.max(c.updatedAt || 0, ...mine.map(l => l.updatedAt || l.createdAt || 0));
+            const tcount = tourList.filter(t => t.clientId === c.clientId).length;
+            const last = Math.max(c.updatedAt || 0, ...mine.map(l => l.updatedAt || l.createdAt || 0), ...tourList.filter(t => t.clientId === c.clientId).map(t => t.updatedAt || 0));
             return {
                 ...clientSummary(c),
-                stats: { matches: mine.length, active: c.active === false ? 0 : mine.filter(l => l.enabled !== false).length, lastActivityAt: last },
+                stats: { matches: mine.length, active: c.active === false ? 0 : mine.filter(l => l.enabled !== false).length, tournaments: tcount, lastActivityAt: last },
                 domains: doms.map(domainSummary),
                 primaryHost: primaryHost(doms)
             };
@@ -540,6 +549,7 @@ function setup(o) {
         if (!existing) return res.status(404).json({ success: false, error: 'Client not found' });
         const r = await readClientBody(req.body, existing);
         if (r.error) return res.status(400).json({ success: false, error: r.error });
+        if (r.set.slug && r.set.slug !== existing.slug) r.set.previousSlugs = [...(existing.previousSlugs || []), existing.slug].slice(-20);
         const update = { $set: { ...r.set, updatedAt: Date.now() } };
         if (Object.keys(r.unset).length) update.$unset = r.unset;
         await clientsCol.updateOne({ clientId: existing.clientId }, update);
@@ -567,6 +577,7 @@ function setup(o) {
         await clientsCol.updateOne({ clientId: existing.clientId }, { $set: { archived: true, archivedAt: Date.now(), formerDomains: doms.map(d => d.hostname) } });
         await linksCol.updateMany({ clientId: existing.clientId }, { $set: { enabled: false, updatedAt: Date.now() } });
         await domainsCol.deleteMany({ clientId: existing.clientId });
+        await ctCol.deleteMany({ clientId: existing.clientId });
         await refreshHosts();
         res.json({ success: true });
     }));
@@ -625,6 +636,15 @@ function setup(o) {
         const roomId = D.safeMatchId(str(m.roomId, 100)) || null;
         const label = str(m.label, 120);
         const now = Date.now();
+        // a match of a tournament that belongs to a client is that client's:
+        // giving it to another client would show two brandings for one match
+        const rec = D.matchRecords() ? await D.matchRecords().findOne({ ownerUid: uid, matchId }, { projection: { leagueKey: 1 } }) : null;
+        const homeKey = (rec && rec.leagueKey) || leagueKey;
+        const owningTournament = await ctCol.findOne({ ownerUid: uid, leagueKey: homeKey });
+        if (owningTournament && owningTournament.clientId !== client.clientId) {
+            const other = await clientsCol.findOne({ clientId: owningTournament.clientId, archived: { $ne: true } }, { projection: { displayName: 1, name: 1 } });
+            if (other) return { error: `This match is part of a tournament that belongs to ${other.displayName || other.name} — give the whole tournament to this client instead (Tournament Pages)`, code: 'TOURNAMENT_CLIENT' };
+        }
         const existing = await linksCol.findOne({ ownerUid: uid, matchId });
         if (existing) {
             const set = { leagueKey, updatedAt: now };
@@ -652,7 +672,7 @@ function setup(o) {
         if (!client) return res.status(404).json({ success: false, error: 'Pick a client first' });
         // a single link from the panel moves the match when asked to (the panel asks first)
         const r = await assignMatch(req.csUid, client, b, b.move !== false);
-        if (r.error) return res.status(400).json({ success: false, error: r.error });
+        if (r.error) return res.status(r.code === 'TOURNAMENT_CLIENT' ? 409 : 400).json({ success: false, code: r.code, error: r.error });
         if (r.outcome === 'conflict') return res.status(409).json({ success: false, code: 'OTHER_CLIENT', error: 'This match already belongs to another client' });
         const info = await matchInfoFor(req.csUid, [r.link.matchId]);
         res.json({ success: true, outcome: r.outcome, link: linkSummary(r.link, client, await domainsOf(client.clientId), info.get(r.link.matchId)) });
@@ -712,6 +732,229 @@ function setup(o) {
         res.json({ success: true });
     }));
 
+    /* ============================ tournament pages ============================ */
+    // A client's page for one of the account's EXISTING tournaments: a
+    // pointer (clientTournaments) plus how the client wants it to look — the
+    // tournament, its matches, points table and statistics are the very same
+    // records the AllSportsLive tournament page reads; nothing is copied, and
+    // nothing here changes the tournament itself.
+    const T_IMAGE_KINDS = ['logo', 'cover', 'sponsor', 'sponsorBanner'];
+    const T_IMAGE_MAX = { logo: 700 * 1024, cover: 900 * 1024, sponsor: 700 * 1024, sponsorBanner: 900 * 1024 };
+    const leagueOf = (ownerUid, leagueKey) => D.leagues() ? D.leagues().findOne({ ownerUid, leagueKey }) : null;
+    const isCricketLeague = (l) => !l.sport || /cricket/i.test(String(l.sport));
+    function tImageUrl(ct, kind) {
+        const img = ct.images && ct.images[kind];
+        return img && img.data ? `/api/public/client-tournament-image/${encodeURIComponent(ct.code)}/${kind}?v=${img.v || 1}` : '';
+    }
+    async function uniqueTSlug(clientId, base, exceptCode) {
+        let sl = slugify(base), n = 1;
+        while (await ctCol.findOne({ clientId, slug: sl, ...(exceptCode ? { code: { $ne: exceptCode } } : {}) }, { projection: { _id: 1 } })) { n++; sl = `${slugify(base).slice(0, 38)}-${n}`; }
+        return sl;
+    }
+    // Played / live / completed / upcoming of one tournament, from its records.
+    async function tournamentStats(ownerUid, leagueKey, league, hidden) {
+        const col = D.matchRecords();
+        const hide = new Set(hidden || []);
+        const rows = (col ? await col.find({ ownerUid, leagueKey }, { projection: { matchId: 1, roomId: 1, upcoming: 1, winningTeam: 1, matchResultText: 1, abandoned: 1, importSource: 1, scoreA: 1, scoreB: 1, 'inningsArchive.no': 1 } }).toArray() : []).filter(r => !hide.has(r.matchId));
+        const done = new Set(rows.filter(finished).map(r => r.matchId));
+        const doneRooms = new Set(rows.filter(finished).map(r => r.roomId).filter(Boolean));
+        const live = ((league && league.liveMatches) || []).filter(lm => lm && !(lm.matchId && done.has(lm.matchId)) && !(lm.roomId && doneRooms.has(lm.roomId)));
+        const liveIds = new Set(live.map(lm => lm.matchId).filter(Boolean));
+        return {
+            matches: rows.filter(r => r.upcoming !== true || liveIds.has(r.matchId)).length,
+            completed: done.size,
+            live: live.length,
+            upcoming: rows.filter(r => r.upcoming === true && !liveIds.has(r.matchId)).length,
+            total: rows.length
+        };
+    }
+    function tournamentStatus(stats, league) {
+        if (stats.live) return 'live';
+        if (league && league.completed) return 'completed';
+        if (stats.matches) return 'ongoing';
+        return 'upcoming';
+    }
+    function tournamentUrls(ct, client, domains) {
+        const host = primaryHost(domains);
+        return {
+            path: `/client/${client.slug}/tournament/${ct.slug}`,
+            hubPath: `/client/${client.slug}/tournaments`,
+            primary: host ? `https://${host}/tournament/${ct.slug}` : '',
+            hubPrimary: host ? `https://${host}/` : ''
+        };
+    }
+    function tournamentSummary(ct, client, league, stats, domains) {
+        const o = ct.overrides || {};
+        const info = (league && league.info) || {};
+        return {
+            code: ct.code, clientId: ct.clientId, leagueKey: ct.leagueKey, slug: ct.slug, published: ct.published !== false,
+            name: o.displayName || (league && league.displayName) || ct.leagueKey,
+            originalName: (league && league.displayName) || ct.leagueKey,
+            season: str(info.season, 40), found: !!league,
+            overrides: { displayName: o.displayName || '', description: o.description || '', headerText: o.headerText || '', footerText: o.footerText || '', colors: o.colors || {} },
+            images: Object.fromEntries(T_IMAGE_KINDS.map(k => [k, tImageUrl(ct, k)])),
+            hiddenMatches: ct.hiddenMatches || [],
+            stats: stats || null,
+            status: stats ? tournamentStatus(stats, league) : '',
+            urls: client ? tournamentUrls(ct, client, domains) : null,
+            createdAt: ct.createdAt, updatedAt: ct.updatedAt
+        };
+    }
+    async function ownTournament(req) {
+        const code = String(req.params.code || '');
+        if (!CODE_RE.test(code)) return null;
+        return ctCol.findOne({ code, ownerUid: req.csUid });
+    }
+    async function summariesFor(uid, cts) {
+        const out = [];
+        const clientsById = new Map();
+        for (const ct of cts) {
+            if (!clientsById.has(ct.clientId)) clientsById.set(ct.clientId, { c: await clientsCol.findOne({ clientId: ct.clientId }), d: await domainsOf(ct.clientId) });
+            const cd = clientsById.get(ct.clientId);
+            const league = await leagueOf(uid, ct.leagueKey);
+            out.push(tournamentSummary(ct, cd.c, league, await tournamentStats(uid, ct.leagueKey, league), cd.d));
+        }
+        return out;
+    }
+
+    // The account's tournaments to pick from, each with the client it already belongs to.
+    app.get('/api/client-scorecards/tournaments', requireCreator, safely('Client tournament list', async (req, res) => {
+        const leagues = D.leagues() ? await D.leagues().find({ ownerUid: req.csUid }, { projection: { leagueKey: 1, displayName: 1, sport: 1, updatedAt: 1, liveMatches: 1, completed: 1, 'info.season': 1, 'info.shortName': 1 } }).toArray() : [];
+        const single = D.SINGLE_MATCHES_LEAGUE_KEY();
+        const list = leagues.filter(l => l.leagueKey && l.leagueKey !== single && isCricketLeague(l));
+        const cts = await ctCol.find({ ownerUid: req.csUid }).toArray();
+        const names = new Map((await clientsCol.find({ clientId: { $in: [...new Set(cts.map(c => c.clientId))] } }, { projection: { clientId: 1, displayName: 1, name: 1 } }).toArray()).map(c => [c.clientId, c.displayName || c.name]));
+        const out = [];
+        for (const l of list) {
+            const st = await tournamentStats(req.csUid, l.leagueKey, l);
+            const ct = cts.find(c => c.leagueKey === l.leagueKey);
+            out.push({ leagueKey: l.leagueKey, name: l.displayName || l.leagueKey, season: str(l.info && l.info.season, 40), status: tournamentStatus(st, l), stats: st, updatedAt: l.updatedAt || 0,
+                page: ct ? { code: ct.code, clientId: ct.clientId, clientName: names.get(ct.clientId) || '' } : null });
+        }
+        out.sort((a, b) => (b.updatedAt || 0) - (a.updatedAt || 0));
+        res.json({ success: true, tournaments: out });
+    }));
+
+    app.get('/api/clients/:clientId/tournaments', requireCreator, safely('Client tournament pages', async (req, res) => {
+        const client = await ownClient(req, req.params.clientId);
+        if (!client) return res.status(404).json({ success: false, error: 'Client not found' });
+        const cts = await ctCol.find({ ownerUid: req.csUid, clientId: client.clientId }).sort({ updatedAt: -1 }).toArray();
+        res.json({ success: true, tournaments: await summariesFor(req.csUid, cts) });
+    }));
+
+    // GENERATE TOURNAMENT PAGE: an existing tournament under this client.
+    // A tournament belongs to one client; its matches with another client's
+    // own links are listed (code MATCH_CONFLICTS) and moved only when asked.
+    app.post('/api/clients/:clientId/tournaments', json, requireCreator, safely('Client tournament create', async (req, res) => {
+        const client = await ownClient(req, req.params.clientId);
+        if (!client) return res.status(404).json({ success: false, error: 'Client not found' });
+        const b = req.body || {};
+        const leagueKey = str(b.leagueKey, 120).toLowerCase();
+        const league = leagueKey ? await leagueOf(req.csUid, leagueKey) : null;
+        if (!league || leagueKey === D.SINGLE_MATCHES_LEAGUE_KEY()) return res.status(404).json({ success: false, error: 'That tournament was not found on this account' });
+        const now = Date.now();
+        const existing = await ctCol.findOne({ ownerUid: req.csUid, leagueKey });
+        if (existing && existing.clientId === client.clientId) {
+            const [sum] = await summariesFor(req.csUid, [existing]);
+            return res.json({ success: true, outcome: 'kept', tournament: sum });
+        }
+        if (existing && !b.move) {
+            const other = await clientsCol.findOne({ clientId: existing.clientId, archived: { $ne: true } }, { projection: { displayName: 1, name: 1 } });
+            if (other) return res.status(409).json({ success: false, code: 'OTHER_CLIENT', clientName: other.displayName || other.name, error: `This tournament's page belongs to ${other.displayName || other.name}` });
+        }
+        // its matches given to OTHER clients one by one
+        const ids = D.matchRecords() ? (await D.matchRecords().find({ ownerUid: req.csUid, leagueKey }, { projection: { matchId: 1 } }).toArray()).map(r => r.matchId) : [];
+        const others = (await linksCol.find({ ownerUid: req.csUid, matchId: { $in: ids }, clientId: { $ne: client.clientId } }).toArray());
+        const otherNames = new Map((await clientsCol.find({ clientId: { $in: [...new Set(others.map(l => l.clientId))] }, archived: { $ne: true } }, { projection: { clientId: 1, displayName: 1, name: 1 } }).toArray()).map(c => [c.clientId, c.displayName || c.name]));
+        const conflicts = others.filter(l => otherNames.has(l.clientId));
+        if (conflicts.length && !b.move) {
+            return res.status(409).json({ success: false, code: 'MATCH_CONFLICTS', conflicts: conflicts.map(l => ({ matchId: l.matchId, label: l.label || '', clientName: otherNames.get(l.clientId) })), error: `${conflicts.length} match${conflicts.length === 1 ? '' : 'es'} of this tournament belong${conflicts.length === 1 ? 's' : ''} to another client` });
+        }
+        for (const l of conflicts) {
+            await linksCol.updateOne({ _id: l._id }, { $set: { clientId: client.clientId, code: newCode(10), enabled: true, updatedAt: now, previousCodes: [...(l.previousCodes || []), l.code].slice(-20) } });
+        }
+        let ct;
+        if (existing) {
+            const slug = await uniqueTSlug(client.clientId, existing.slug || league.displayName || leagueKey, existing.code);
+            await ctCol.updateOne({ _id: existing._id }, { $set: { clientId: client.clientId, code: newCode(10), slug, published: true, updatedAt: now, previousCodes: [...(existing.previousCodes || []), existing.code].slice(-20) } });
+            ct = await ctCol.findOne({ _id: existing._id });
+        } else {
+            ct = { code: newCode(10), ownerUid: req.csUid, clientId: client.clientId, leagueKey, slug: await uniqueTSlug(client.clientId, league.displayName || leagueKey), published: true, hiddenMatches: [], overrides: {}, images: {}, createdAt: now, updatedAt: now };
+            await ctCol.insertOne(ct);
+            ct = await ctCol.findOne({ code: ct.code });
+        }
+        const [sum] = await summariesFor(req.csUid, [ct]);
+        res.json({ success: true, outcome: existing ? 'moved' : 'created', movedMatches: conflicts.length, tournament: sum });
+    }));
+
+    // Publish / hide, its own address, which matches show, and how it looks.
+    app.put('/api/client-tournaments/:code', json, requireCreator, safely('Client tournament update', async (req, res) => {
+        const ct = await ownTournament(req);
+        if (!ct) return res.status(404).json({ success: false, error: 'Tournament page not found' });
+        const b = req.body || {}, set = { updatedAt: Date.now() }, unset = {};
+        if (typeof b.published === 'boolean') set.published = b.published;
+        if (Array.isArray(b.hiddenMatches)) set.hiddenMatches = [...new Set(b.hiddenMatches.map(x => str(x, 100)).filter(x => MATCH_ID_RE.test(x)))].slice(0, 2000);
+        if (b.slug) {
+            const sl = slugify(b.slug);
+            if (!SLUG_RE.test(sl)) return res.status(400).json({ success: false, error: 'The page name may use letters, numbers and dashes' });
+            if (await ctCol.findOne({ clientId: ct.clientId, slug: sl, code: { $ne: ct.code } }, { projection: { _id: 1 } })) return res.status(400).json({ success: false, error: `"${sl}" is already used by another tournament of this client` });
+            if (sl !== ct.slug) { set.slug = sl; set.previousSlugs = [...(ct.previousSlugs || []), ct.slug].slice(-20); }
+        }
+        if (b.overrides && typeof b.overrides === 'object') {
+            const o = b.overrides, cur = ct.overrides || {}, next = { ...cur };
+            if (o.displayName !== undefined) next.displayName = str(o.displayName, 120);
+            if (o.description !== undefined) next.description = String(o.description == null ? '' : o.description).replace(/[\u0000-\u0008\u000b-\u001f\u007f]/g, ' ').trim().slice(0, 1200);
+            if (o.headerText !== undefined) next.headerText = str(o.headerText, 200);
+            if (o.footerText !== undefined) next.footerText = str(o.footerText, 200);
+            if (o.colors !== undefined) {
+                const col = {};
+                for (const k of ['primary', 'secondary', 'accent']) {
+                    const v = String((o.colors && o.colors[k]) || '').trim();
+                    if (v && !COLOR_RE.test(v)) return res.status(400).json({ success: false, error: `The ${k} colour must look like #1a2b3c` });
+                    if (v) col[k] = v;
+                }
+                next.colors = col;
+            }
+            set.overrides = next;
+        }
+        if (b.images && typeof b.images === 'object') {
+            for (const kind of T_IMAGE_KINDS) {
+                if (!Object.prototype.hasOwnProperty.call(b.images, kind)) continue;
+                const v = b.images[kind];
+                if (v === null || v === '') { unset[`images.${kind}`] = ''; continue; }
+                const m = IMAGE_MIME.exec(String(v));
+                if (!m) return res.status(400).json({ success: false, error: `The ${kind === 'sponsorBanner' ? 'sponsor banner' : kind} must be a PNG, JPG, WebP or GIF picture` });
+                const data = m[2].replace(/\s+/g, '');
+                const bytes = Buffer.from(data, 'base64').length;
+                if (!bytes || bytes > T_IMAGE_MAX[kind]) return res.status(400).json({ success: false, error: `That picture is too large (max ${Math.round(T_IMAGE_MAX[kind] / 1024)} KB) — use a smaller one` });
+                const prevV = (ct.images && ct.images[kind] && ct.images[kind].v) || 0;
+                set[`images.${kind}`] = { mime: m[1], data, bytes, v: prevV + 1 };
+            }
+        }
+        const update = { $set: set };
+        if (Object.keys(unset).length) update.$unset = unset;
+        await ctCol.updateOne({ _id: ct._id }, update);
+        tournamentCache.clear();
+        const [sum] = await summariesFor(req.csUid, [await ctCol.findOne({ _id: ct._id })]);
+        res.json({ success: true, tournament: sum });
+    }));
+    // Takes the client off the tournament: only the pointer goes.
+    app.delete('/api/client-tournaments/:code', requireCreator, safely('Client tournament remove', async (req, res) => {
+        const ct = await ownTournament(req);
+        if (!ct) return res.status(404).json({ success: false, error: 'Tournament page not found' });
+        await ctCol.deleteOne({ _id: ct._id });
+        res.json({ success: true });
+    }));
+    // The tournament's matches, for "which matches show" (hide / show one).
+    app.get('/api/client-tournaments/:code/matches', requireCreator, safely('Client tournament matches', async (req, res) => {
+        const ct = await ownTournament(req);
+        if (!ct) return res.status(404).json({ success: false, error: 'Tournament page not found' });
+        const ids = D.matchRecords() ? (await D.matchRecords().find({ ownerUid: req.csUid, leagueKey: ct.leagueKey }, { projection: { matchId: 1, savedAt: 1 } }).sort({ savedAt: 1 }).toArray()).map(r => r.matchId) : [];
+        const info = await matchInfoFor(req.csUid, ids);
+        const hidden = new Set(ct.hiddenMatches || []);
+        res.json({ success: true, matches: ids.map(id => ({ ...(info.get(id) || { matchId: id }), hidden: hidden.has(id) })) });
+    }));
+
     /* ------------------------------ preview ------------------------------ */
     // A short-lived, signed address for the panel's preview: the REAL page,
     // with this client's branding, on one of the account's matches (the one
@@ -756,6 +999,13 @@ function setup(o) {
         const info = await matchInfoFor(req.csUid, [m.matchId]);
         res.json({ success: true, url: `/client-preview/${token}`, matchId: m.matchId, match: info.get(m.matchId) || null });
     }));
+    // a tournament page's preview (published or not), for the panel's editor
+    app.post('/api/client-scorecards/tournament-preview', json, requireCreator, safely('Client tournament preview', async (req, res) => {
+        const code = String((req.body || {}).code || '');
+        const ct = CODE_RE.test(code) ? await ctCol.findOne({ code, ownerUid: req.csUid }) : null;
+        if (!ct) return res.status(404).json({ success: false, error: 'Tournament page not found' });
+        res.json({ success: true, url: `/client-preview/${signPreview({ c: ct.clientId, u: req.csUid, t: ct.code, e: Date.now() + PREVIEW_TTL_MS })}` });
+    }));
     async function resolvePreview(token) {
         if (!enabled()) return null;
         const p = readPreview(token);
@@ -765,6 +1015,10 @@ function setup(o) {
         await ready;
         const client = await clientsCol.findOne({ clientId: p.c, ownerUid: p.u, archived: { $ne: true } });
         if (!client) return null;
+        if (p.t) {
+            const ct = await ctCol.findOne({ code: p.t, ownerUid: p.u, clientId: p.c });
+            return ct ? { client, ct } : null;
+        }
         return { client, link: { code: '', ownerUid: p.u, matchId: p.m, leagueKey: p.l, roomId: p.r, label: '' } };
     }
 
@@ -1066,12 +1320,15 @@ function setup(o) {
     });
 
     /* ----------------------------- the page ----------------------------- */
-    const pagePath = path.join(rootDir, 'cricket-scorecard.html');
-    let pageCache = { mtime: 0, html: '' };
-    function basePage() {
-        const st = fs.statSync(pagePath);
-        if (st.mtimeMs !== pageCache.mtime) pageCache = { mtime: st.mtimeMs, html: fs.readFileSync(pagePath, 'utf8') };
-        return pageCache.html;
+    const pageCache = new Map(); // file -> { mtime, html }
+    function basePage(file) {
+        const fp = path.join(rootDir, file);
+        const st = fs.statSync(fp);
+        const hit = pageCache.get(file);
+        if (hit && hit.mtime === st.mtimeMs) return hit.html;
+        const html = fs.readFileSync(fp, 'utf8');
+        pageCache.set(file, { mtime: st.mtimeMs, html });
+        return html;
     }
     function replaceOnce(html, find, repl) {
         if (find instanceof RegExp) return html.replace(find, () => repl);
@@ -1201,6 +1458,16 @@ function setup(o) {
   .cs-spon img{ display:block; height:30px; max-width:150px; object-fit:contain; }
   .cs-band:not(.has-sponsor) .cs-spon, footer.cs-foot:not(.has-sponsor) .cs-spon{ display:none; }
   @media (max-width:640px){ .cs-band{ padding:0 14px; margin-top:14px; } .cs-band .cs-cap{ padding:12px 14px; } .cs-band .cs-tour{ font-size:15px; } }
+  .cs-band .cs-crumbs{ display:flex; align-items:center; justify-content:space-between; gap:8px 12px; flex-wrap:wrap; padding:10px 18px; border-bottom:1px solid var(--border); font-size:12.5px; color:var(--text-dim); }
+  .cs-band.has-crumbs:not(.has-banner):not(.has-cap) .cs-crumbs{ border-bottom:0; }
+  .cs-band .cs-crumbs nav{ display:flex; align-items:center; gap:7px; min-width:0; flex-wrap:wrap; }
+  .cs-band .cs-crumbs nav a{ color:var(--text-dim); text-decoration:none; font-weight:650; }
+  .cs-band .cs-crumbs nav a:hover{ color:var(--text); }
+  .cs-band .cs-crumbs .sep{ opacity:.45; }
+  .cs-band .cs-crumbs nav b{ color:var(--text); font-weight:700; overflow-wrap:anywhere; }
+  .cs-band .cs-crumbs .cs-back{ display:inline-flex; align-items:center; gap:6px; height:30px; padding:0 13px; border-radius:99px; background:var(--accent-soft); color:var(--accent); font-weight:700; text-decoration:none; white-space:nowrap; transition:filter .15s; }
+  .cs-band .cs-crumbs .cs-back:hover{ filter:brightness(1.1); }
+  @media (max-width:640px){ .cs-band .cs-crumbs{ padding:10px 14px; } }
   /* the footer: the same slim, full-width bar as the website's own, in the client's name and colours */
   footer.cs-foot{ position:relative; z-index:1; display:block; width:100%; max-width:none; margin:28px 0 0; padding:0; color:var(--text); background:color-mix(in srgb, var(--panel) 88%, transparent); border-top:1px solid var(--border); backdrop-filter:blur(14px); -webkit-backdrop-filter:blur(14px); font:500 12.5px/1.3 Inter, -apple-system, BlinkMacSystemFont, "Segoe UI", system-ui, sans-serif; }
   footer.cs-foot::before{ content:""; position:absolute; left:0; right:0; top:-1px; height:2px; background:linear-gradient(90deg, transparent, var(--cs-p) 20%, var(--cs-a) 80%, transparent); }
@@ -1231,6 +1498,78 @@ function setup(o) {
   }
   @media print{ footer.cs-foot{ display:none; } }`;
     }
+
+    // The client's tournaments page: the same tokens, bar and footer as the
+    // scorecard pages, and one card per tournament.
+    const HUB_CSS = `
+  :root{ --bg:#0b0e14; --bg-soft:#0f131b; --panel:#121722; --panel-2:#171f30; --border:#232c40; --text:#eef1f6; --text-dim:#8791a3; --text-faint:#576174;
+    --accent:#22c55e; --accent-soft:rgba(34,197,94,.14); --live:#ef4444; --radius-lg:16px; --shadow:0 8px 30px rgba(0,0,0,.35), 0 1px 3px rgba(0,0,0,.25); --card-top-light:rgba(255,255,255,.07);
+    --font-display:'Sora', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif; }
+  :root[data-theme="light"]{ --bg:#f4f6f8; --bg-soft:#eef1f4; --panel:#ffffff; --panel-2:#f6f8fa; --border:#e3e7ec; --text:#12161f; --text-dim:#5c6474; --text-faint:#99a1b0; --live:#d92b2b;
+    --shadow:0 10px 34px rgba(20,25,40,.10), 0 2px 6px rgba(20,25,40,.05); --card-top-light:rgba(255,255,255,.75); }
+  *{ box-sizing:border-box; }
+  body{ margin:0; min-height:100vh; display:flex; flex-direction:column; color:var(--text); font:500 14px/1.45 Inter, -apple-system, BlinkMacSystemFont, 'Segoe UI', system-ui, sans-serif; -webkit-font-smoothing:antialiased;
+    background:radial-gradient(80% 50% at 0% 0%, color-mix(in srgb, var(--cs-p) 18%, transparent), transparent 65%), radial-gradient(70% 45% at 100% 0%, color-mix(in srgb, var(--cs-a) 14%, transparent), transparent 60%), var(--bg); background-attachment:fixed; }
+  #brandbar{ position:sticky; top:0; z-index:40; display:flex; align-items:center; justify-content:space-between; gap:12px; padding:10px 18px; background:color-mix(in srgb, var(--panel) 88%, transparent); backdrop-filter:blur(10px); -webkit-backdrop-filter:blur(10px); border-bottom:1px solid var(--border); }
+  #brand-id{ display:flex; align-items:center; gap:10px; min-width:0; }
+  #brand-text{ display:flex; flex-direction:column; line-height:1.15; min-width:0; }
+  #brand-text .name{ font-family:var(--font-display); font-weight:800; font-size:15px; letter-spacing:.2px; }
+  #brand-text .tag{ font-size:10.5px; color:var(--text-dim); font-weight:600; letter-spacing:.3px; }
+  #brand-actions{ display:flex; align-items:center; gap:8px; flex:none; }
+  .visit-btn{ display:flex; align-items:center; gap:6px; padding:7px 13px; border-radius:99px; background:var(--accent-soft); color:var(--accent); font-weight:700; font-size:12.5px; text-decoration:none; white-space:nowrap; }
+  .icon-btn{ width:36px; height:36px; border-radius:10px; border:1px solid var(--border); background:var(--panel-2); color:var(--text); cursor:pointer; font-size:15px; }
+  @media (max-width:640px){ .visit-btn{ display:none; } #brandbar{ padding:10px 14px; } }
+  #wrap{ width:100%; max-width:1440px; margin:0 auto; padding:22px 24px 10px; flex:1; }
+  @media (max-width:640px){ #wrap{ padding:18px 14px 8px; } }
+  .hub-head h1{ margin:0; font-family:var(--font-display); font-size:clamp(24px, 3.2vw, 32px); letter-spacing:-.02em; }
+  .hub-head p{ margin:6px 0 18px; color:var(--text-dim); }
+  .hub-grid{ display:grid; grid-template-columns:repeat(auto-fill, minmax(300px, 1fr)); gap:16px; }
+  .ht{ position:relative; display:flex; flex-direction:column; overflow:hidden; border-radius:var(--radius-lg); border:1px solid var(--border); background:color-mix(in srgb, var(--panel) 93%, transparent); box-shadow:var(--shadow), inset 0 1px 0 var(--card-top-light); color:inherit; text-decoration:none; transition:transform .18s ease, border-color .18s ease; }
+  .ht:hover{ transform:translateY(-2px); border-color:color-mix(in srgb, var(--cs-p) 45%, var(--border)); }
+  .ht-cover{ position:relative; aspect-ratio:16/7; background:linear-gradient(135deg, var(--cs-p), color-mix(in srgb, var(--cs-p) 45%, #000)); overflow:hidden; }
+  .ht-cover img{ width:100%; height:100%; object-fit:cover; display:block; }
+  .ht-cover::after{ content:""; position:absolute; inset:0; background:linear-gradient(180deg, transparent 45%, rgba(0,0,0,.35)); }
+  .ht-pill{ position:absolute; top:10px; left:10px; z-index:1; display:inline-flex; align-items:center; gap:6px; padding:4px 10px; border-radius:99px; font-size:11.5px; font-weight:800; letter-spacing:.03em; background:rgba(255,255,255,.92); color:#12161f; }
+  .ht-pill i{ width:7px; height:7px; border-radius:50%; background:currentColor; }
+  .ht-pill.live{ background:var(--live); color:#fff; } .ht-pill.live i{ animation:htPulse 1.6s ease-in-out infinite; }
+  @keyframes htPulse{ 50%{ opacity:.35; } } @media (prefers-reduced-motion:reduce){ .ht-pill.live i{ animation:none; } }
+  .ht-body{ position:relative; padding:14px 16px 16px; display:flex; flex-direction:column; gap:6px; }
+  .ht-logo{ position:absolute; top:-26px; right:14px; width:52px; height:52px; border-radius:14px; background:#fff; object-fit:contain; box-shadow:0 4px 14px rgba(0,0,0,.25); border:2px solid var(--panel); }
+  .ht-name{ font-family:var(--font-display); font-weight:800; font-size:17px; letter-spacing:-.01em; padding-right:58px; line-height:1.25; }
+  .ht-meta{ color:var(--text-dim); font-size:12.5px; }
+  .ht-stats{ display:flex; gap:14px; margin-top:6px; font-size:12.5px; color:var(--text-dim); }
+  .ht-stats b{ color:var(--text); font-weight:800; }
+  .ht-go{ margin-top:8px; font-weight:700; color:var(--accent); font-size:13px; }
+  .hub-empty{ padding:40px 20px; text-align:center; color:var(--text-dim); border:1px dashed var(--border); border-radius:var(--radius-lg); }`;
+    const HUB_SCRIPT = `(function(){
+  var cfg = window.__CLIENT_SCORECARD__ || {}, list = window.__HUB__ || [];
+  function esc(v){ return String(v == null ? '' : v).replace(/[&<>"']/g, function(c){ return { '&':'&amp;', '<':'&lt;', '>':'&gt;', '"':'&quot;', "'":'&#39;' }[c]; }); }
+  var LABEL = { live: 'Live', ongoing: 'Ongoing', completed: 'Completed', upcoming: 'Upcoming' };
+  function when(t){ var f = function(d){ if(!/^\\d{4}-\\d{2}-\\d{2}/.test(d || '')) return ''; var p = d.slice(0, 10).split('-'); return new Date(+p[0], +p[1] - 1, +p[2]).toLocaleDateString(undefined, { day: 'numeric', month: 'short', year: 'numeric' }); };
+    var a = f(t.start), b = f(t.end); return a && b ? a + ' – ' + b : (a || b); }
+  function card(t){
+    var meta = [t.season, when(t), t.venue].filter(Boolean).join(' · ');
+    return '<a class="ht" href="' + esc(cfg.tbase + t.slug) + '">'
+      + '<div class="ht-cover">' + (t.cover ? '<img src="' + esc(t.cover) + '" alt="" loading="lazy">' : '') + '<span class="ht-pill ' + esc(t.status) + '"><i></i>' + esc(LABEL[t.status] || '') + '</span></div>'
+      + '<div class="ht-body">' + (t.logo ? '<img class="ht-logo" src="' + esc(t.logo) + '" alt="">' : '')
+      + '<div class="ht-name">' + esc(t.name) + '</div>' + (meta ? '<div class="ht-meta">' + esc(meta) + '</div>' : '')
+      + '<div class="ht-stats"><span><b>' + (t.stats.matches || 0) + '</b> played</span>' + (t.stats.live ? '<span><b>' + t.stats.live + '</b> live</span>' : '') + (t.stats.upcoming ? '<span><b>' + t.stats.upcoming + '</b> upcoming</span>' : '') + '</div>'
+      + '<div class="ht-go">Open tournament \\u2192</div></div></a>';
+  }
+  var order = { live: 0, ongoing: 1, upcoming: 2, completed: 3 };
+  function draw(){
+    var el = document.getElementById('hub-list'); if(!el) return;
+    var l = list.slice().sort(function(a, b){ return (order[a.status] - order[b.status]); });
+    el.innerHTML = l.length ? l.map(card).join('') : '<div class="hub-empty">No tournaments yet — they appear here once published.</div>';
+  }
+  draw();
+  setInterval(function(){
+    if(document.hidden || !cfg.api) return;
+    fetch(cfg.api, { cache: 'no-store' }).then(function(r){ return r.json(); }).then(function(d){ if(d && d.success){ list = d.tournaments || []; draw(); } }).catch(function(){});
+  }, 30000);
+  var tg = document.getElementById('theme-toggle');
+  if(tg) tg.addEventListener('click', function(){ var t = document.documentElement.getAttribute('data-theme') === 'light' ? 'dark' : 'light'; document.documentElement.setAttribute('data-theme', t); try{ localStorage.setItem('allsportslive-scorecard-theme', t); }catch(e){} });
+})();`;
 
     // The panel's live preview: the real page takes branding from the panel
     // (same site only) and repaints at once — nothing is saved by this.
@@ -1268,7 +1607,7 @@ function setup(o) {
     var head = same(b.headerText, [name, b.fullName, b.shortName, tour]) ? '' : b.headerText;
     var foot = same(b.footerText, [name, b.fullName, b.shortName]) ? '' : b.footerText;
     var mono = initials(name, b.shortName);
-    var nm = q('#brand-text .name'); if(nm) nm.innerHTML = '<span class="name-prefix">Scorecard by </span>' + esc(name);
+    var nm = q('#brand-text .name'); if(nm){ var pre = (q('#brand-text .name .name-prefix') || {}).textContent || ''; nm.innerHTML = '<span class="name-prefix">' + esc(pre) + '</span>' + esc(name); }
     set(q('#brand-text .tag'), b.tag || tour || head || 'Live match scorecard');
     root.classList.toggle('cs-has-logo', !!b.logo);
     src(q('#brand-id .cs-logo'), b.logo); src(q('footer.cs-foot .cs-me img'), b.logo);
@@ -1292,133 +1631,269 @@ function setup(o) {
       var links = q('footer.cs-foot .cs-links'); if(links) links.innerHTML = chips(b.website, b.contact);
       var cp = q('footer.cs-foot .cs-foot-text'); if(cp){ if(foot) cp.textContent = foot; else cp.innerHTML = '\\u00a9 ' + new Date().getFullYear() + ' <b>' + esc(name) + '</b>. All rights reserved.'; }
     }
+    // a tournament page: its name, logo, about and cover
+    var tn = q('#tourney-name'); if(tn && tour) tn.textContent = tour;
+    var tl = q('#tourney-hero img.th-logo'); if(tl && b.tLogo) tl.src = b.tLogo;
+    var ab = q('#tourney-extra .th-about'); if(ab && b.description) ab.textContent = b.description;
+    var cv = q('#tourney-hero .tcover-media img'); if(cv && b.cover) cv.src = b.cover;
     if(window.__CLIENT_SCORECARD__ && window.__CLIENT_SCORECARD__.brand) window.__CLIENT_SCORECARD__.brand.name = name;
-    document.title = document.title.replace(/ — [^—]*$/, '') + ' — ' + name;
+    document.title = (tour && q('#tourney-name') ? tour : document.title.replace(/ — [^—]*$/, '')) + ' — ' + name;
   });
   try{ window.parent.postMessage({ type: 'asl-cs-ready' }, location.origin); }catch(e){}
 })();`;
 
-    // The scorecard page in the client's branding. Everything AllSportsLive
-    // puts on the page for a visitor to see is swapped or taken out here; the
-    // page's own code reads brand.name for the few bits it draws itself.
-    async function brandedPage(req, opts) {
-        const { link, client, match, preview, api } = opts;
+    /* ---------------------- the client's look, on every page ---------------------- */
+    // What a page shows of the client — and, on a tournament's pages, of that
+    // tournament (its name, logo, cover, sponsor, its own header / footer line
+    // and colours, where they are set; the client's otherwise).
+    function brandModel(client, ct, league) {
         const s = clientSummary(client);
-        const name = s.displayName || s.name;
-        const st = s.style;
+        const m = { ...s, fullName: s.name, name: s.displayName || s.name, colors: { ...s.colors } };
+        if (ct) {
+            const o = ct.overrides || {};
+            m.tournamentName = o.displayName || (league && league.displayName) || s.tournamentName || '';
+            if (o.headerText) m.headerText = o.headerText;
+            if (o.footerText) m.footerText = o.footerText;
+            const col = o.colors || {};
+            ['primary', 'secondary', 'accent'].forEach(k => { if (COLOR_RE.test(col[k] || '')) m.colors[k] = col[k]; });
+            m.sponsorUrl = tImageUrl(ct, 'sponsor') || s.sponsorUrl;
+            m.coverUrl = tImageUrl(ct, 'cover');
+            m.bannerUrl = m.coverUrl || s.bannerUrl;
+            m.tLogoUrl = tImageUrl(ct, 'logo');
+            m.sponsorBannerUrl = tImageUrl(ct, 'sponsorBanner');
+            m.description = o.description || '';
+        }
+        m.headerText = meaningful(m.headerText, [m.name, s.name, s.shortName, m.tournamentName]) ? m.headerText : '';
+        m.footerText = meaningful(m.footerText, [m.name, s.name, s.shortName]) ? m.footerText : '';
+        m.mono = initials(m.name, s.shortName);
+        return m;
+    }
+    // the addresses of a client's pages, on the domain the visitor came in on
+    function pageBase(req, client, ct) {
+        const onHost = !!clientIdForHost(req);
+        const root = onHost ? '' : `/client/${client.slug}`;
+        return { onHost, hub: onHost ? '/' : `${root}/tournaments`, t: ct ? `${root}/tournament/${ct.slug}` : '' };
+    }
+    function brandInner(m, prefix, tag) {
+        return `<img class="cs-logo"${m.logoUrl ? ` src="${esc(m.logoUrl)}"` : ''} width="36" height="36" alt="${esc(m.name)}">
+    <span class="cs-mono" aria-hidden="true">${esc(m.mono)}</span>
+    <div id="brand-text">
+      <span class="name"><span class="name-prefix">${esc(prefix || '')}</span>${esc(m.name)}</span>
+      <span class="tag">${esc(tag || m.tournamentName || m.headerText || 'Live match scorecard')}</span>
+    </div>`;
+    }
+    // The card under the brand bar: a banner (always whole), the tournament,
+    // a header line, the sponsor — and on a tournament's match, the way back.
+    function bandHtml(m, o) {
+        o = o || {};
+        const banner = o.banner === undefined ? m.bannerUrl : o.banner;
+        const showCap = !!(m.tournamentName || m.headerText || m.sponsorUrl);
+        const on = !!(banner || m.headerText || o.crumbs || o.force);
+        const cls = ['cs-band', on ? 'on' : '', banner ? 'has-banner' : '', showCap ? 'has-cap' : '', m.sponsorUrl ? 'has-sponsor' : '', o.crumbs ? 'has-crumbs' : ''].filter(Boolean).join(' ');
+        const sponsor = `<span class="cs-spon"><span>Sponsored by</span><span class="cs-spon-logo"><img${m.sponsorUrl ? ` src="${esc(m.sponsorUrl)}"` : ''} alt="Sponsor"></span></span>`;
+        return `<section class="${cls}" aria-label="${esc(m.tournamentName || m.name)}"><div class="cs-card">
+  ${o.crumbs ? `<div class="cs-crumbs">${o.crumbs}</div>` : ''}
+  <div class="cs-ban"><span class="cs-ban-bg"${banner ? ` style="background-image:url('${esc(banner)}')"` : ''}></span><img${banner ? ` src="${esc(banner)}"` : ''} alt="${esc(m.tournamentName || m.name)}"></div>
+  <div class="cs-cap"><div class="cs-id"><span class="cs-bar" aria-hidden="true"></span><div class="cs-tt"><b class="cs-tour">${esc(m.tournamentName)}</b><span class="cs-htext">${esc(m.headerText)}</span></div></div>${sponsor}</div>
+</div></section>\n`;
+    }
+    function footerHtml(m) {
+        const year = new Date().getFullYear();
+        return `<footer class="cs-foot${m.sponsorUrl ? ' has-sponsor' : ''}" role="contentinfo"><div class="cs-row">
+  <a class="cs-me"${m.website ? ` href="${esc(m.website)}" target="_blank" rel="noopener"` : ''}><img${m.logoUrl ? ` src="${esc(m.logoUrl)}"` : ''} alt="" width="26" height="26"><span class="cs-mini" aria-hidden="true">${esc(m.mono)}</span><b>${esc(m.name)}</b><em>${esc(m.tournamentName || 'Live cricket scorecard')}</em></a>
+  <nav class="cs-links" aria-label="Contact">${contactChips(m.website, m.contact)}</nav>
+  <span class="cs-spon"><span>Sponsored by</span><span class="cs-spon-logo"><img${m.sponsorUrl ? ` src="${esc(m.sponsorUrl)}"` : ''} alt="Sponsor"></span></span>
+  <small class="cs-copy cs-foot-text">${m.footerText ? esc(m.footerText) : `© ${year} <b>${esc(m.name)}</b>. All rights reserved.`}</small>
+</div></footer>
+<script>${STICK_SCRIPT}</script>`;
+    }
+    // <head>: the page's own data + robots / canonical / social preview + the client's colours
+    function headHtml(req, m, o) {
         const base = absBase(req);
-        const logo = s.logoUrl;
+        const st = m.style;
+        const htmlClasses = [`cs-bg-${st.background}`, `cs-hd-${st.header}`, `cs-logo-${st.logoPosition}`, m.logoUrl ? 'cs-has-logo' : ''].filter(Boolean);
+        const ogImage = o.ogImage ? (/^https?:\/\//.test(o.ogImage) ? o.ogImage : base + o.ogImage) : '';
+        return [
+            `<script>window.__CLIENT_SCORECARD__=${jsonForScript(o.config)};document.documentElement.classList.add(${htmlClasses.map(c => JSON.stringify(c)).join(',')});</script>`,
+            `<meta name="robots" content="${o.indexable ? 'index,follow' : 'noindex,nofollow'}">`,
+            o.canonical ? `<link rel="canonical" href="${esc(o.canonical)}">` : '',
+            `<meta property="og:type" content="website">`,
+            `<meta property="og:title" content="${esc(o.title)}">`,
+            `<meta property="og:description" content="${esc(o.desc)}">`,
+            o.canonical ? `<meta property="og:url" content="${esc(o.canonical)}">` : '',
+            `<meta property="og:site_name" content="${esc(m.name)}">`,
+            ogImage ? `<meta property="og:image" content="${esc(ogImage)}">` : '',
+            ogImage ? `<meta property="og:image:alt" content="${esc(m.tournamentName || m.name)}">` : '',
+            `<meta name="twitter:card" content="${o.largeImage ? 'summary_large_image' : 'summary'}">`,
+            `<meta name="twitter:title" content="${esc(o.title)}">`,
+            `<meta name="twitter:description" content="${esc(o.desc)}">`,
+            ogImage ? `<meta name="twitter:image" content="${esc(ogImage)}">` : '',
+            `<meta name="theme-color" content="${esc(m.colors.primary)}">`,
+            m.logoUrl ? `<link rel="icon" href="${esc(m.logoUrl)}">` : `<link rel="icon" href="data:,">`,
+            `<style id="cs-brand">${brandCss(m)}${m.logoUrl ? `\n  html:root:root{ --cs-logo:url("${esc(m.logoUrl)}"); }` : ''}\n  #brand-id{ color:inherit; text-decoration:none; }\n</style>`,
+            o.preview ? `<script>${LIVE_SCRIPT}</script>` : ''
+        ].filter(Boolean).join('\n');
+    }
+    const brandConfig = (m) => ({ name: m.name, website: m.website || '', tournament: m.tournamentName || '' });
+    async function seoFor(req, client, path) {
+        const domains = await domainsOf(client.clientId);
+        const primary = primaryHost(domains);
         const host = hostOf(req);
         const onClientHost = !!clientIdForHost(req);
-        const domains = preview ? [] : await domainsOf(client.clientId);
-        const primary = primaryHost(domains);
+        return {
+            canonical: primary ? `https://${primary}${path}` : `${absBase(req)}${onClientHost ? path : `/client/${client.slug}${path}`}`,
+            indexable: onClientHost && !!(client.seo && client.seo.indexable) && primary === host
+        };
+    }
+
+    // A match scorecard in the client's branding — one shared on its own
+    // (opts.link), or one of a client tournament's matches (opts.ct: with the
+    // tournament's look and the way back to it).
+    async function brandedPage(req, opts) {
+        const { link, client, match, preview, api, ct, league } = opts;
+        const m = brandModel(client, ct, league);
+        const b = pageBase(req, client, ct);
         const teams = match && match.teamA && match.teamB
             ? `${(match.teamA.name || match.teamA.short || 'Team A')} vs ${(match.teamB.name || match.teamB.short || 'Team B')}`
             : (link.label || '');
-        const title = teams ? `${teams} — ${name}` : `Live Scorecard — ${name}`;
-        const tour = s.tournamentName || '';
+        const title = teams ? `${teams} — ${ct ? m.tournamentName + ' — ' : ''}${m.name}` : `Live Scorecard — ${m.name}`;
+        const tour = m.tournamentName || '';
         let status = 'Live cricket scorecard';
         if (match && finished(match)) status = str(match.matchResultText || match.resultText || 'Final scorecard', 120);
         else if (match && notStarted(match)) status = `Upcoming${fixtureWhen(match) ? ' · ' + fixtureWhen(match) : ''}`;
         else if (match) status = `LIVE · ${scoreText(match.scoreA)}${match.scoreB && (match.scoreB.runs || match.scoreB.wickets) ? ' · ' + scoreText(match.scoreB) : ''}`;
-        const desc = `${tour ? tour + ' · ' : ''}${status} — ${name}`;
-        const ogImage = s.bannerUrl || s.logoUrl;
-        const canonical = !preview && link.code
-            ? (primary ? `https://${primary}/match/${link.code}` : `${base}/client/${client.slug}/match/${link.code}`)
-            : '';
-        const indexable = !preview && onClientHost && s.seo.indexable && primary === host;
-        const htmlClasses = [`cs-bg-${st.background}`, `cs-hd-${st.header}`, `cs-logo-${st.logoPosition}`, logo ? 'cs-has-logo' : ''].filter(Boolean);
-
-        const config = {
-            code: link.code || '',
-            matchId: link.matchId,
-            api,
-            preview: !!preview,
-            brand: { name, website: s.website || '', tournament: tour }
-        };
-        const head = [
-            `<script>window.__CLIENT_SCORECARD__=${jsonForScript(config)};document.documentElement.classList.add(${htmlClasses.map(c => JSON.stringify(c)).join(',')});</script>`,
-            `<meta name="robots" content="${indexable ? 'index,follow' : 'noindex,nofollow'}">`,
-            canonical ? `<link rel="canonical" href="${esc(canonical)}">` : '',
-            `<meta property="og:type" content="website">`,
-            `<meta property="og:title" content="${esc(title)}">`,
-            `<meta property="og:description" content="${esc(desc)}">`,
-            canonical ? `<meta property="og:url" content="${esc(canonical)}">` : '',
-            `<meta property="og:site_name" content="${esc(name)}">`,
-            ogImage ? `<meta property="og:image" content="${esc(base + ogImage)}">` : '',
-            ogImage ? `<meta property="og:image:alt" content="${esc(name)}">` : '',
-            `<meta name="twitter:card" content="${s.bannerUrl ? 'summary_large_image' : 'summary'}">`,
-            `<meta name="twitter:title" content="${esc(title)}">`,
-            `<meta name="twitter:description" content="${esc(desc)}">`,
-            ogImage ? `<meta name="twitter:image" content="${esc(base + ogImage)}">` : '',
-            `<meta name="theme-color" content="${esc(s.colors.primary)}">`,
-            logo ? `<link rel="icon" href="${esc(logo)}">` : `<link rel="icon" href="data:,">`,
-            `<style id="cs-brand">${brandCss(client)}${logo ? `\n  html:root:root{ --cs-logo:url("${esc(logo)}"); }` : ''}\n</style>`,
-            preview ? `<script>${LIVE_SCRIPT}</script>` : ''
-        ].filter(Boolean).join('\n');
-
-        const headerText = meaningful(s.headerText, [name, s.name, s.shortName, tour]) ? s.headerText : '';
-        const footerText = meaningful(s.footerText, [name, s.name, s.shortName]) ? s.footerText : '';
-        const brandTag = esc(tour || headerText || 'Live match scorecard');
-        const mono = esc(initials(name, s.shortName));
-        const brandOpen = s.website ? `<a id="brand-id" href="${esc(s.website)}" target="_blank" rel="noopener">` : `<a id="brand-id">`;
-        const brandBlock = `${brandOpen}
-    <img class="cs-logo"${logo ? ` src="${esc(logo)}"` : ''} width="36" height="36" alt="${esc(name)}">
-    <span class="cs-mono" aria-hidden="true">${mono}</span>
-    <div id="brand-text">
-      <span class="name"><span class="name-prefix">Scorecard by </span>${esc(name)}</span>
-      <span class="tag">${brandTag}</span>
-    </div>
+        const desc = `${tour ? tour + ' · ' : ''}${status} — ${m.name}`;
+        const seo = preview ? { canonical: '', indexable: false } : await seoFor(req, client, ct ? `/tournament/${ct.slug}/match/${link.matchId}` : `/match/${link.code}`);
+        const config = { code: link.code || '', matchId: link.matchId, api, preview: !!preview, brand: brandConfig(m) };
+        if (ct) config.tournament = { code: ct.code, name: tour, base: b.t, hub: b.hub, api: `/api/public/client-tournament/${opts.ref || ct.code}` };
+        const head = headHtml(req, m, { config, title, desc, canonical: seo.canonical, indexable: seo.indexable, ogImage: m.bannerUrl || m.logoUrl, largeImage: !!m.bannerUrl, preview });
+        const brandHref = ct ? ` href="${esc(b.hub)}"` : (m.website ? ` href="${esc(m.website)}" target="_blank" rel="noopener"` : '');
+        const brandBlock = `<a id="brand-id"${brandHref}>
+    ${brandInner(m, 'Scorecard by ')}
   </a>`;
-        const visit = s.website ? `<a class="visit-btn" href="${esc(s.website)}" target="_blank" rel="noopener">Visit Website ↗</a>` : '';
-        // the tournament card: only when there is a banner or a header line to show
-        const bandOn = !!(s.bannerUrl || headerText);
-        const capOn = !!(tour || headerText || s.sponsorUrl);
-        const bandCls = ['cs-band', bandOn ? 'on' : '', s.bannerUrl ? 'has-banner' : '', capOn ? 'has-cap' : '', s.sponsorUrl ? 'has-sponsor' : ''].filter(Boolean).join(' ');
-        const sponsor = `<span class="cs-spon"><span>Sponsored by</span><span class="cs-spon-logo"><img${s.sponsorUrl ? ` src="${esc(s.sponsorUrl)}"` : ''} alt="Sponsor"></span></span>`;
-        const band = `<section class="${bandCls}" aria-label="${esc(tour || name)}"><div class="cs-card">
-  <div class="cs-ban"><span class="cs-ban-bg"${s.bannerUrl ? ` style="background-image:url('${esc(s.bannerUrl)}')"` : ''}></span><img${s.bannerUrl ? ` src="${esc(s.bannerUrl)}"` : ''} alt="${esc(tour || name)}"></div>
-  <div class="cs-cap"><div class="cs-id"><span class="cs-bar" aria-hidden="true"></span><div class="cs-tt"><b class="cs-tour">${esc(tour)}</b><span class="cs-htext">${esc(headerText)}</span></div></div>${sponsor}</div>
-</div></section>\n`;
-        const year = new Date().getFullYear();
-        const footer = `<footer class="cs-foot${s.sponsorUrl ? ' has-sponsor' : ''}" role="contentinfo"><div class="cs-row">
-  <a class="cs-me"${s.website ? ` href="${esc(s.website)}" target="_blank" rel="noopener"` : ''}><img${logo ? ` src="${esc(logo)}"` : ''} alt="" width="26" height="26"><span class="cs-mini" aria-hidden="true">${mono}</span><b>${esc(name)}</b><em>${esc(tour || 'Live cricket scorecard')}</em></a>
-  <nav class="cs-links" aria-label="Contact">${contactChips(s.website, s.contact)}</nav>
-  ${sponsor}
-  <small class="cs-copy cs-foot-text">${footerText ? esc(footerText) : `© ${year} <b>${esc(name)}</b>. All rights reserved.`}</small>
-</div></footer>
-<script>${STICK_SCRIPT}</script>`;
-
-        let html = basePage();
+        const visit = m.website ? `<a class="visit-btn" href="${esc(m.website)}" target="_blank" rel="noopener">Visit Website ↗</a>` : '';
+        const crumbs = ct ? `<nav aria-label="You are here"><a href="${esc(b.hub)}">${esc(m.name)}</a><span class="sep">›</span><a href="${esc(b.t)}">${esc(tour)}</a><span class="sep">›</span><b>${esc(teams || 'Match')}</b></nav><a class="cs-back" href="${esc(b.t)}">← Back to tournament</a>` : '';
+        let html = basePage('cricket-scorecard.html');
         html = replaceOnce(html, /<title>[\s\S]*?<\/title>/, `<title>${esc(title)}</title>`);
         html = replaceOnce(html, /<meta name="description" content="[^"]*">/, `<meta name="description" content="${esc(desc)}">`);
         html = replaceOnce(html, '<meta charset="UTF-8">', `<meta charset="UTF-8">\n${head}`);
         html = replaceOnce(html, /<a id="brand-id"[\s\S]*?<\/a>/, brandBlock);
         html = replaceOnce(html, /<a class="visit-btn"[^>]*>[\s\S]*?<\/a>/, visit);
-        html = replaceOnce(html, '<div id="wrap"', `${band}<div id="wrap"`);
-        html = replaceOnce(html, /<footer class="asl-foot" data-asl-footer><\/footer>/, footer);
+        html = replaceOnce(html, '<div id="wrap"', `${bandHtml(m, { crumbs })}<div id="wrap"`);
+        html = replaceOnce(html, /<footer class="asl-foot" data-asl-footer><\/footer>/, footerHtml(m));
         html = replaceOnce(html, /<script src="\/asl-footer\.js[^"]*"[^>]*><\/script>/, '');
-        html = html.replace(/aria-label="AllSportsLive"/g, `aria-label="${esc(name)}"`);
-        return { html, indexable };
+        html = html.replace(/aria-label="AllSportsLive"/g, `aria-label="${esc(m.name)}"`);
+        return { html, indexable: seo.indexable };
     }
 
-    function notAvailable(res, status) {
-        res.status(status || 404).set('Cache-Control', 'no-store').set('X-Robots-Tag', 'noindex').type('html').send(`<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex"><title>Scorecard not available</title>
+    // A client's tournament page: the AllSportsLive tournament page itself
+    // (score-tournament.html — same sections, same data, same live refresh),
+    // in the client's branding, reading /api/public/client-tournament/<code>.
+    async function tournamentPage(req, opts) {
+        const { client, ct, league, preview, ref } = opts;
+        const m = brandModel(client, ct, league);
+        const b = pageBase(req, client, ct);
+        const tname = m.tournamentName;
+        const title = `${tname} — ${m.name}`;
+        const desc = `${tname}: fixtures, live scores, results, points table and player statistics — ${m.name}`;
+        const seo = preview ? { canonical: '', indexable: false } : await seoFor(req, client, `/tournament/${ct.slug}`);
+        const th = league && league.thumb && /^https:\/\//.test(league.thumb.url || '') ? league.thumb.url : '';
+        const ogImage = m.coverUrl || th || m.tLogoUrl || m.logoUrl;
+        const config = { code: ct.code, api: `/api/public/client-tournament/${ref || ct.code}`, preview: !!preview, brand: brandConfig(m),
+            tournament: { code: ct.code, name: tname, base: b.t, hub: b.hub, api: `/api/public/client-tournament/${ref || ct.code}` } };
+        const head = headHtml(req, m, { config, title, desc, canonical: seo.canonical, indexable: seo.indexable, ogImage, largeImage: !!(m.coverUrl || th), preview });
+        const brandBlock = `<a id="brand-id" href="${esc(b.hub)}">
+    ${brandInner(m, '')}
+  </a>`;
+        let html = basePage('score-tournament.html');
+        html = replaceOnce(html, /<title>[\s\S]*?<\/title>/, `<title>${esc(title)}</title>`);
+        html = replaceOnce(html, /<meta name="description" content="[^"]*">/, `<meta name="description" content="${esc(desc)}">`);
+        html = replaceOnce(html, '<meta charset="UTF-8">', `<meta charset="UTF-8">\n${head}`);
+        html = replaceOnce(html, /<div id="brand-id">[\s\S]*?<div id="brand-text">[\s\S]*?<\/div>\s*<\/div>/, brandBlock);
+        // under the cover: the tournament's own line and sponsor (the cover is the picture)
+        html = replaceOnce(html, '<div id="wrap">', `${bandHtml(m, { banner: m.sponsorBannerUrl || '' })}<div id="wrap">`);
+        html = replaceOnce(html, /<footer class="asl-foot" data-asl-footer><\/footer>/, footerHtml(m));
+        html = replaceOnce(html, /<script src="\/asl-footer\.js[^"]*"[^>]*><\/script>/, '');
+        return { html, indexable: seo.indexable };
+    }
+
+    // The client's tournaments, on one page (the client domain's home page).
+    async function hubData(client) {
+        const cts = await ctCol.find({ clientId: client.clientId, published: { $ne: false } }).sort({ updatedAt: -1 }).toArray();
+        const out = [];
+        for (const ct of cts) {
+            const league = await leagueOf(ct.ownerUid, ct.leagueKey);
+            if (!league) continue;
+            const st = await tournamentStats(ct.ownerUid, ct.leagueKey, league, ct.hiddenMatches);
+            const info = league.info || {};
+            const th = league.thumb && /^https:\/\//.test(league.thumb.url || '') ? league.thumb.url : '';
+            const logo = tImageUrl(ct, 'logo') || (/^https:\/\//.test(info.logoUrl || '') ? info.logoUrl : '');
+            out.push({ slug: ct.slug, name: (ct.overrides && ct.overrides.displayName) || league.displayName || ct.leagueKey, season: str(info.season, 40),
+                start: str(info.startDate, 20), end: str(info.endDate, 20), venue: str([info.venue, info.city].filter(Boolean).join(', '), 80),
+                status: tournamentStatus(st, league), stats: st, cover: tImageUrl(ct, 'cover') || th, logo });
+        }
+        return out;
+    }
+    async function hubPage(req, client) {
+        const m = brandModel(client);
+        const b = pageBase(req, client);
+        const list = await hubData(client);
+        const seo = await seoFor(req, client, '/tournaments');
+        const title = `Tournaments — ${m.name}`;
+        const desc = `Live scores, fixtures, results and points tables of ${m.name}'s cricket tournaments.`;
+        const config = { hub: true, api: `/api/public/client-hub/${client.clientId}`, tbase: b.onHost ? '/tournament/' : `/client/${client.slug}/tournament/`, brand: brandConfig(m) };
+        const head = headHtml(req, m, { config, title, desc, canonical: seo.canonical, indexable: seo.indexable, ogImage: m.bannerUrl || m.logoUrl, largeImage: !!m.bannerUrl });
+        return `<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+${head}
+<title>${esc(title)}</title>
+<meta name="description" content="${esc(desc)}">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+<link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Sora:wght@600;700;800&family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+<script>(function(){ var t = null; try{ t = localStorage.getItem('allsportslive-scorecard-theme'); }catch(e){} if(t !== 'light' && t !== 'dark') t = (window.matchMedia && matchMedia('(prefers-color-scheme: light)').matches) ? 'light' : 'dark'; document.documentElement.setAttribute('data-theme', t); })();</script>
+<style>${HUB_CSS}</style>
+</head>
+<body>
+<div id="brandbar">
+  <a id="brand-id" href="${esc(b.hub)}">
+    ${brandInner(m, '', 'Tournaments & live scores')}
+  </a>
+  <div id="brand-actions">${m.website ? `<a class="visit-btn" href="${esc(m.website)}" target="_blank" rel="noopener">Visit Website ↗</a>` : ''}<button class="icon-btn" id="theme-toggle" type="button" aria-label="Light or dark">◐</button></div>
+</div>
+${bandHtml({ ...m, tournamentName: '' }, { banner: m.bannerUrl })}
+<main id="wrap">
+  <div class="hub-head"><h1>Tournaments</h1><p>Live scores, fixtures, results and points tables.</p></div>
+  <div id="hub-list" class="hub-grid"></div>
+</main>
+${footerHtml({ ...m, tournamentName: '' })}
+<script>window.__HUB__=${jsonForScript(list)};</script>
+<script>${HUB_SCRIPT}</script>
+</body>
+</html>`;
+    }
+
+    function notAvailable(res, status, what) {
+        res.status(status || 404).set('Cache-Control', 'no-store').set('X-Robots-Tag', 'noindex').type('html').send(`<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex"><title>Not available</title>
 <style>body{margin:0;min-height:100vh;display:grid;place-items:center;background:#0b1020;color:#e8eef6;font:500 15px/1.5 system-ui,-apple-system,"Segoe UI",sans-serif;padding:24px}main{max-width:420px;text-align:center}h1{font-size:20px;margin:0 0 8px}p{color:#9aa6b8;margin:0}</style></head>
-<body><main><h1>This scorecard is not available</h1><p>The link may have been switched off or replaced. Please ask the organiser for the current link.</p></main></body></html>`);
+<body><main><h1>This ${what || 'scorecard'} is not available</h1><p>The link may have been switched off or replaced. Please ask the organiser for the current link.</p></main></body></html>`);
     }
+    const sendPage = (res, page, noStore) => {
+        res.set('Cache-Control', noStore ? 'no-store' : 'no-cache, no-store, must-revalidate');
+        if (!page.indexable) res.set('X-Robots-Tag', 'noindex');
+        res.type('html').send(page.html);
+    };
 
-    async function servePage(req, res, code, slug, canonicalPath) {
+    async function servePage(req, res, code, slug) {
         try {
             const r = await resolveLink(code);
             if (!r || !hostAllows(req, r.client)) return notAvailable(res);
             // an older /client/<name>/ in front of a valid code: the code decides — send it to the current name
             if (slug !== undefined && slug !== r.client.slug) return res.redirect(302, `/client/${r.client.slug}/match/${r.link.code}`);
             const match = await linkedRecord(r.link).catch(() => null);
-            const page = await brandedPage(req, { link: r.link, client: r.client, match, api: `/api/public/client/${r.link.code}` });
-            res.set('Cache-Control', 'no-cache, no-store, must-revalidate');
-            if (!page.indexable) res.set('X-Robots-Tag', 'noindex');
-            res.type('html').send(page.html);
+            sendPage(res, await brandedPage(req, { link: r.link, client: r.client, match, api: `/api/public/client/${r.link.code}` }));
         } catch (err) {
             console.log('Client scorecard page error:', err);
             notAvailable(res, 500);
@@ -1436,18 +1911,184 @@ function setup(o) {
         try {
             const r = await resolvePreview(req.params.token);
             if (!r || clientIdForHost(req)) return notAvailable(res);
+            if (r.ct) {
+                const league = await leagueOf(r.ct.ownerUid, r.ct.leagueKey);
+                if (!league) return notAvailable(res, 404, 'tournament');
+                return sendPage(res, await tournamentPage(req, { client: r.client, ct: r.ct, league, preview: true, ref: req.params.token }), true);
+            }
             const match = await linkedRecord(r.link).catch(() => null);
-            const page = await brandedPage(req, { link: r.link, client: r.client, match, preview: true, api: `/api/public/client-preview/${req.params.token}` });
-            res.set('Cache-Control', 'no-store').set('X-Robots-Tag', 'noindex').type('html').send(page.html);
+            sendPage(res, await brandedPage(req, { link: r.link, client: r.client, match, preview: true, api: `/api/public/client-preview/${req.params.token}` }), true);
         } catch (err) {
             console.log('Client preview page error:', err);
             notAvailable(res, 500);
         }
     });
 
+    /* --------------------------- tournament: public --------------------------- */
+    const tournamentCache = new Map(); // code -> { expiresAt, payload }
+    // A live client tournament page by its code (or a signed preview of one):
+    // { ct, client, league } — or null when it is not (or no longer) public.
+    async function resolveTournamentRef(ref, req) {
+        if (!enabled()) return null;
+        await D.whenReady();
+        if (!collections()) return null;
+        await ready;
+        let ct = null, client = null, preview = false;
+        if (String(ref || '').includes('.')) {
+            const r = await resolvePreview(ref);
+            if (!r || !r.ct || clientIdForHost(req)) return null;
+            ({ ct, client } = r); preview = true;
+        } else {
+            if (!CODE_RE.test(String(ref || ''))) return null;
+            ct = await ctCol.findOne({ code: String(ref) });
+            if (!ct || ct.published === false) return null;
+            client = await clientsCol.findOne({ clientId: ct.clientId, archived: { $ne: true } });
+            if (!client || client.active === false) return null;
+            if (!hostAllows(req, client)) return null;
+        }
+        const league = await leagueOf(ct.ownerUid, ct.leagueKey);
+        if (!league) return null;
+        return { ct, client, league, preview };
+    }
+    function lighten(hex, amt) {
+        const [r, g, b] = hexToRgb(hex).map(v => Math.round(v + (255 - v) * amt));
+        return '#' + [r, g, b].map(v => v.toString(16).padStart(2, '0')).join('');
+    }
+    async function tournamentPayload(r) {
+        const key = `${r.ct.code}|${r.ct.updatedAt || 0}|${r.client.updatedAt || 0}`;
+        const hit = tournamentCache.get(key);
+        if (hit && hit.expiresAt > Date.now()) return hit.payload;
+        const raw = await D.buildPublicTournamentPayload(r.league);
+        const m = brandModel(r.client, r.ct, r.league);
+        const out = { ...raw, displayName: m.tournamentName, info: { ...(raw.info || {}) }, client: { name: m.name } };
+        if (m.tLogoUrl) out.info.logoUrl = m.tLogoUrl;
+        if (m.description) out.info.description = m.description;
+        const hidden = new Set(r.ct.hiddenMatches || []);
+        if (hidden.size) out.matches = (raw.matches || []).filter(x => !hidden.has(x.matchId));
+        // the page takes its colours from its picture: the client's colours instead
+        const P = m.colors.primary, A = COLOR_RE.test(m.colors.accent || '') ? m.colors.accent : lighten(P, 0.35);
+        const base = raw.thumb ? { ...raw.thumb } : { url: '', x: 50, y: 50 };
+        out.thumb = m.coverUrl ? { url: m.coverUrl, x: 50, y: 50, w: null, h: null, palette: [P, A] } : { ...base, palette: [P, A] };
+        if (tournamentCache.size > 500) tournamentCache.clear();
+        tournamentCache.set(key, { payload: out, expiresAt: Date.now() + 4000 });
+        return out;
+    }
+    const tFound = (res) => res.status(404).json({ success: false, error: 'Tournament not found' });
+    app.get('/api/public/client-tournament/:ref', safely('Client tournament data', async (req, res) => {
+        const r = await resolveTournamentRef(req.params.ref, req);
+        if (!r) return tFound(res);
+        res.set('Cache-Control', 'no-store');
+        res.json(await tournamentPayload(r));
+    }));
+    // the same player / clip / highlights routes as the AllSportsLive page, for this tournament
+    const viaHandler = (name) => safely(`Client tournament ${name}`, async (req, res) => {
+        const r = await resolveTournamentRef(req.params.ref, req);
+        if (!r) return tFound(res);
+        const h = D.publicTournamentHandlers()[name];
+        if (!h) return res.status(503).json({ success: false, error: 'Not available' });
+        req.csTournamentDoc = r.league;
+        req.params.token = `client-${r.ct.code}`;
+        return h(req, res);
+    });
+    app.get('/api/public/client-tournament/:ref/players', viaHandler('players'));
+    app.get('/api/public/client-tournament/:ref/player-clips', viaHandler('playerClips'));
+    app.post('/api/public/client-tournament/:ref/highlights/compile', json, viaHandler('compile'));
+    app.post('/api/public/client-tournament/:ref/highlights/compile-all-players', json, viaHandler('compileAllPlayers'));
+    // one of its matches: only a (visible) match of this very tournament
+    async function tournamentMatchRef(r, matchId) {
+        if (!MATCH_ID_RE.test(String(matchId || '')) || (r.ct.hiddenMatches || []).includes(matchId)) return null;
+        const col = D.matchRecords();
+        const rec = col ? await col.findOne({ ownerUid: r.ct.ownerUid, leagueKey: r.ct.leagueKey, matchId }, { projection: { matchId: 1, roomId: 1, teamA: 1, teamB: 1 } }) : null;
+        const live = ((r.league.liveMatches) || []).find(lm => lm && lm.matchId === matchId);
+        if (!rec && !live) return null;
+        const t = rec && rec.teamA && rec.teamB ? `${rec.teamA.name || rec.teamA.short || 'Team A'} vs ${rec.teamB.name || rec.teamB.short || 'Team B'}` : '';
+        return { code: '', ownerUid: r.ct.ownerUid, matchId, leagueKey: r.ct.leagueKey, roomId: (rec && rec.roomId) || (live && live.roomId) || null, label: t };
+    }
+    app.get('/api/public/client-tournament/:ref/m/:matchId/match', safely('Client tournament match', async (req, res) => {
+        const r = await resolveTournamentRef(req.params.ref, req);
+        const link = r && await tournamentMatchRef(r, req.params.matchId);
+        if (!link) return notFoundJson(res);
+        await sendMatch(res, link);
+    }));
+    app.get('/api/public/client-tournament/:ref/m/:matchId/balls', safely('Client tournament balls', async (req, res) => {
+        const r = await resolveTournamentRef(req.params.ref, req);
+        const link = r && await tournamentMatchRef(r, req.params.matchId);
+        if (!link) return notFoundJson(res);
+        await sendBalls(res, link);
+    }));
+    app.get('/api/public/client-tournament-image/:code/:kind', async (req, res) => {
+        if (!enabled() || !T_IMAGE_KINDS.includes(req.params.kind) || !CODE_RE.test(String(req.params.code || ''))) return res.status(404).end();
+        await D.whenReady();
+        if (!collections()) return res.status(404).end();
+        const ct = await ctCol.findOne({ code: String(req.params.code) }, { projection: { [`images.${req.params.kind}`]: 1 } });
+        const img = ct && ct.images && ct.images[req.params.kind];
+        if (!img || !img.data) return res.status(404).end();
+        res.set('Content-Type', img.mime).set('Cache-Control', 'public, max-age=86400').set('X-Content-Type-Options', 'nosniff');
+        res.send(Buffer.from(img.data, 'base64'));
+    });
+    app.get('/api/public/client-hub/:clientId', safely('Client hub', async (req, res) => {
+        await D.whenReady();
+        if (!enabled() || !collections()) return res.status(404).json({ success: false });
+        await ready;
+        const client = await clientsCol.findOne({ clientId: String(req.params.clientId), archived: { $ne: true } });
+        if (!client || client.active === false || !hostAllows(req, client)) return res.status(404).json({ success: false, error: 'Not found' });
+        res.set('Cache-Control', 'no-store').json({ success: true, tournaments: await hubData(client) });
+    }));
+
+    // the pages — by the client's name on allsportslivestreams.com, or bare on its own domain
+    async function clientBySlug(slug) {
+        await D.whenReady();
+        if (!enabled() || !collections()) return null;
+        await ready;
+        const sl = lower(slug);
+        return (await clientsCol.findOne({ slug: sl, archived: { $ne: true } })) || (await clientsCol.findOne({ previousSlugs: sl, archived: { $ne: true } }));
+    }
+    async function tournamentBySlug(client, tslug) {
+        const sl = lower(tslug);
+        return (await ctCol.findOne({ clientId: client.clientId, slug: sl })) || (await ctCol.findOne({ clientId: client.clientId, previousSlugs: sl }));
+    }
+    // GET a client page: kind 'hub' | 'tournament' | 'match'
+    async function serveClientPage(req, res, client, kind, tslug, matchId) {
+        try {
+            if (!client || client.active === false || !hostAllows(req, client)) return notAvailable(res, 404, kind === 'match' ? 'scorecard' : 'page');
+            const b = pageBase(req, client);
+            const root = b.onHost ? '' : `/client/${client.slug}`;
+            if (!b.onHost && req.params.cslug && lower(req.params.cslug) !== client.slug) return res.redirect(302, req.originalUrl.replace(/^\/client\/[^/]+/, `/client/${client.slug}`));
+            if (kind === 'hub') {
+                const list = await hubData(client);
+                if (!list.length && b.onHost) return client.website ? res.redirect(302, client.website) : notAvailable(res, 404, 'page');
+                res.set('Cache-Control', 'no-cache, no-store, must-revalidate');
+                const seo = await seoFor(req, client, '/tournaments');
+                if (!seo.indexable) res.set('X-Robots-Tag', 'noindex');
+                return res.type('html').send(await hubPage(req, client));
+            }
+            const ct = await tournamentBySlug(client, tslug);
+            if (!ct || ct.published === false) return notAvailable(res, 404, kind === 'match' ? 'scorecard' : 'tournament');
+            if (ct.slug !== lower(tslug)) return res.redirect(302, `${root}/tournament/${ct.slug}${kind === 'match' ? `/match/${encodeURIComponent(matchId)}` : ''}`);
+            const league = await leagueOf(ct.ownerUid, ct.leagueKey);
+            if (!league) return notAvailable(res, 404, 'tournament');
+            if (kind === 'tournament') return sendPage(res, await tournamentPage(req, { client, ct, league }));
+            const r = { ct, client, league };
+            const link = await tournamentMatchRef(r, matchId);
+            if (!link) return notAvailable(res);
+            const match = await linkedRecord(link).catch(() => null);
+            sendPage(res, await brandedPage(req, { link, client, match, ct, league, api: `/api/public/client-tournament/${ct.code}/m/${encodeURIComponent(matchId)}` }));
+        } catch (err) {
+            console.log('Client page error:', err);
+            notAvailable(res, 500, 'page');
+        }
+    }
+    app.get('/client/:cslug/tournaments', async (req, res, next) => { if (!enabled()) return next(); serveClientPage(req, res, await clientBySlug(req.params.cslug), 'hub'); });
+    app.get('/client/:cslug/tournament/:tslug', async (req, res, next) => { if (!enabled()) return next(); serveClientPage(req, res, await clientBySlug(req.params.cslug), 'tournament', req.params.tslug); });
+    app.get('/client/:cslug/tournament/:tslug/match/:matchId', async (req, res, next) => { if (!enabled()) return next(); serveClientPage(req, res, await clientBySlug(req.params.cslug), 'match', req.params.tslug, req.params.matchId); });
+    const hostClient = async (req) => { const id = clientIdForHost(req); return id ? clientsCol.findOne({ clientId: id, archived: { $ne: true } }) : null; };
+    app.get('/tournaments', async (req, res, next) => { if (!enabled() || !clientIdForHost(req)) return next(); serveClientPage(req, res, await hostClient(req), 'hub'); });
+    app.get('/tournament/:tslug', async (req, res, next) => { if (!enabled() || !clientIdForHost(req)) return next(); serveClientPage(req, res, await hostClient(req), 'tournament', req.params.tslug); });
+    app.get('/tournament/:tslug/match/:matchId', async (req, res, next) => { if (!enabled() || !clientIdForHost(req)) return next(); serveClientPage(req, res, await hostClient(req), 'match', req.params.tslug, req.params.matchId); });
+
     /* --------------------- the guard on a client's domain --------------------- */
-    // What a client scorecard needs, and nothing else.
-    const OPEN_PREFIXES = ['/socket.io/', '/api/public/client/', '/api/public/client-image/', '/api/scorecard-viewers/', '/api/stats/player/', '/api/highlights/compile', '/.well-known/asl-client-domain/'];
+    // What a client's pages need, and nothing else.
+    const OPEN_PREFIXES = ['/socket.io/', '/api/public/client/', '/api/public/client-image/', '/api/public/client-tournament/', '/api/public/client-tournament-image/', '/api/public/client-hub/', '/api/scorecard-viewers/', '/api/stats/player/', '/api/highlights/compile', '/.well-known/asl-client-domain/'];
     const GET_PREFIXES = ['/api/clips/'];
     const STATIC_EXT = /\.(?:js|css|png|jpe?g|webp|gif|svg|woff2?|ttf|otf)$/i;
     async function hostGuard(req, res, next) {
@@ -1456,6 +2097,7 @@ function setup(o) {
         if (!clientId) return next();
         const p = req.path;
         if (/^\/(?:match|m)\/[^/]+\/?$/.test(p)) return next();
+        if (/^\/tournaments\/?$/.test(p) || /^\/tournament\/[^/]+(?:\/match\/[^/]+)?\/?$/.test(p)) return next();
         if (OPEN_PREFIXES.some(x => p.startsWith(x))) return next();
         if ((req.method === 'GET' || req.method === 'HEAD') && GET_PREFIXES.some(x => p.startsWith(x))) return next();
         if ((req.method === 'GET' || req.method === 'HEAD') && STATIC_EXT.test(p) && !p.includes('..')) return next();
@@ -1466,13 +2108,14 @@ function setup(o) {
                     const host = hostOf(req);
                     const d = domainsCol ? await domainsCol.findOne({ hostname: host }) : null;
                     const open = !!(c && c.seo && c.seo.indexable && c.active !== false && d && d.status === 'connected');
-                    return res.type('text').set('Cache-Control', 'public, max-age=3600').send(open ? 'User-agent: *\nAllow: /match/\nDisallow: /api/\nDisallow: /m/\n' : 'User-agent: *\nDisallow: /\n');
+                    return res.type('text').set('Cache-Control', 'public, max-age=3600').send(open ? 'User-agent: *\nAllow: /match/\nAllow: /tournament/\nAllow: /tournaments\nDisallow: /api/\nDisallow: /m/\n' : 'User-agent: *\nDisallow: /\n');
                 }
                 if (c && p === '/favicon.ico') { const u = imageUrl(c, 'logo'); return u ? res.redirect(302, u) : res.status(404).end(); }
-                if (c && c.website) return res.redirect(302, c.website);
+                // the home page: the client's tournaments (else its own website)
+                if (c) return serveClientPage(req, res, c, 'hub');
             } catch (e) { /* fall through */ }
         }
-        return notAvailable(res);
+        return notAvailable(res, 404, 'page');
     }
 
     return { hostGuard, _refreshHosts: refreshHosts };

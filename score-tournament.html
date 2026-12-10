@@ -1451,6 +1451,11 @@ let ownerLocks = null, ownerLocksAt = 0;
 async function showOwnerLockCodes(){
   await authReady;
   if(!isOwner) return;
+  if(clientSC()){
+    // (the owner's own Team Performance PDF still works here — in the client's name)
+    try{ if(window.TeamReport) window.TeamReport.mountButtons(); }catch(e){ console.warn('[team-report] mount failed', e); }
+    return;
+  }
   showOwnerImportLink();
   // Owner-only TEAM PERFORMANCE PDF buttons on the Points Table (team-report block at the end of this file).
   try{ if(window.TeamReport) window.TeamReport.mountButtons(); }catch(e){ console.warn('[team-report] mount failed', e); }
@@ -1483,6 +1488,16 @@ async function showOwnerLockCodes(){
   }catch(e){ /* the page works without it */ }
 }
 function liveRoomCardHtml(roomId){
+  if(clientSC()){
+    // a client page opens the live match through its own match page
+    const lm = ((tournamentDataCache && tournamentDataCache.live && tournamentDataCache.live.matches) || []).find(x => x && x.roomId === roomId);
+    const href = lm && lm.matchId ? clientMatchHref(lm.matchId) : '';
+    return `<${href ? 'a' : 'div'} class="mcard featured"${href ? ` href="${escapeHtml(href)}"` : ''} data-room="${escapeHtml(roomId)}" aria-label="Live match in progress">
+    <div class="mc-top"><span class="mc-label"><span class="mc-label-t">Match in progress</span></span><span class="mc-status live"><span class="mc-dot"></span>Live</span></div>
+    <div class="mc-body"><div class="mc-foot"><div class="mc-foot-text"><div class="mc-result pending">Follow ball-by-ball updates</div></div>
+      ${href ? '<span class="mc-go" aria-hidden="true"><span class="mc-go-label">Watch Live</span><span class="mc-go-arrow">→</span></span>' : ''}</div></div>
+  </${href ? 'a' : 'div'}>`;
+  }
   return `<a class="mcard featured" href="/cricket-scorecard?room=${encodeURIComponent(roomId)}" data-room="${escapeHtml(roomId)}" aria-label="Live match in progress. Watch live">
     <div class="mc-top"><span class="mc-label"><span class="mc-label-t">Match in progress</span></span><span class="mc-status live"><span class="mc-dot"></span>Live</span></div>
     <div class="mc-body"><div class="mc-foot"><div class="mc-foot-text"><div class="mc-result pending">Follow ball-by-ball updates</div></div>
@@ -1649,12 +1664,28 @@ function formDotsHtml(seq){
   return seq.map(r => `<span class="form-dot ${r==='W'?'win':r==='L'?'loss':'tie'}" title="${r==='W'?'Won':r==='L'?'Lost':'Tied'}">${r}</span>`).join('');
 }
 
+/* 🏷️ CLIENT TOURNAMENT PAGE — this same page, in a client's branding.
+   A client's tournament link (client-scorecards.js) serves THIS file with
+   window.__CLIENT_SCORECARD__ set: where the tournament's data comes from
+   (/api/public/client-tournament/<code> — the very same tournament data, with
+   the client's presentation on top) and where its matches open (the client's
+   own match pages). Absent — every normal AllSportsLive link — nothing below
+   changes at all. */
+function clientSC(){ return (typeof window !== 'undefined' && window.__CLIENT_SCORECARD__) || null; }
+function brandName(){ const c = clientSC(); return (c && c.brand && c.brand.name) || 'AllSportsLive'; }
+function portalUrl(token){ const c = clientSC(); return c ? c.api : `/api/public/tournament/${encodeURIComponent(token)}`; }
+function tApiBase(){ const c = clientSC(); return c ? c.api : `${clipApiBase()}/api/public/tournament/${encodeURIComponent(tournamentTokenCache)}`; }
+// a client page's own pictures (its logo / cover) are served by the site itself
+function clientImgOk(u){ return !!clientSC() && /^\/api\/public\/client-(?:tournament-)?image\/[A-Za-z0-9]+\/[A-Za-z]+(?:\?v=\d+)?$/.test(String(u || '')); }
+function clientMatchHref(matchId){ const c = clientSC(); return `${c.tournament.base}/match/${encodeURIComponent(matchId)}`; }
+
 function pathParts(){ return location.pathname.split('/').filter(Boolean); } // ['score','tournament',token,'match'?,matchId?]
 
 async function init(){
   const parts = pathParts();
-  const token = decodeURIComponent(parts[2] || '');
-  const matchId = parts[3] === 'match' ? decodeURIComponent(parts[4] || '') : null;
+  const cs = clientSC();
+  const token = cs ? cs.code : decodeURIComponent(parts[2] || '');
+  const matchId = !cs && parts[3] === 'match' ? decodeURIComponent(parts[4] || '') : null;
   if(!token){ showEmpty('No tournament specified.'); return; }
   try{
     if(matchId){
@@ -1668,7 +1699,7 @@ async function init(){
       ptNavigate(`/cricket-scorecard?token=${encodeURIComponent(token)}&match=${encodeURIComponent(matchId)}&history=1`, { replace: true });
       return;
     } else {
-      const res = await apiFetch(`/api/public/tournament/${encodeURIComponent(token)}`);
+      const res = await apiFetch(portalUrl(token));
       const data = await res.json();
       if(data && data.success){ portalSig = portalSignature(data); renderPortal(data, token); showOwnerLockCodes(); startPortalRefresh(token); }
       else if(data && data.movedTo){
@@ -1700,7 +1731,7 @@ async function refreshPortal(token){
   if(document.hidden || refreshPortal.busy) return;
   refreshPortal.busy = true;
   try{
-    const res = await apiFetch(`/api/public/tournament/${encodeURIComponent(token)}`, { cache: 'no-store' });
+    const res = await apiFetch(portalUrl(token), { cache: 'no-store' });
     const data = await res.json();
     if(!(data && data.success)) return;
     const sig = portalSignature(data);
@@ -1728,7 +1759,7 @@ function startPortalRefresh(token){
    dates, venue, organiser, about and the teams taking part. */
 function safeLogo(u){
   const s = String(u || '');
-  return (/^https:\/\/[^\s"'<>]+$/i.test(s) || /^data:image\/(png|jpe?g|webp|gif);base64,[A-Za-z0-9+/=]+$/i.test(s)) ? s : '';
+  return (/^https:\/\/[^\s"'<>]+$/i.test(s) || /^data:image\/(png|jpe?g|webp|gif);base64,[A-Za-z0-9+/=]+$/i.test(s) || clientImgOk(s)) ? s : '';
 }
 function infoDate(d){
   const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(d || '');
@@ -1832,7 +1863,7 @@ function applyTournamentLook(data, token){
 let coverMedia = null;
 const coverArt = (who) => typeof tournamentArt === 'function' ? tournamentArt(who, { bare: true }) : document.createElement('div');
 function coverMediaFor(data, token){
-  const th = data.thumb && /^https:\/\/[^\s"'<>]+$/i.test(data.thumb.url || '') ? data.thumb : null;
+  const th = data.thumb && (/^https:\/\/[^\s"'<>]+$/i.test(data.thumb.url || '') || clientImgOk(data.thumb.url)) ? data.thumb : null;
   const pct = (v) => { const n = Number(v); return Number.isFinite(n) ? Math.min(100, Math.max(0, n)) : 50; };
   const who = { token, name: data.displayName, sport: data.sport, info: data.info };
   const key = th ? `img|${th.url}|${pct(th.x)}|${pct(th.y)}` : `art|${JSON.stringify(who)}`;
@@ -1875,7 +1906,7 @@ function renderPortal(data, token, opts){
   const quiet = !!(opts && opts.quiet);
   document.getElementById('loading-state').style.display='none';
   const c = document.getElementById('content'); c.style.display='';
-  document.title = `${data.displayName} — All Sports Live`;
+  document.title = `${data.displayName} — ${clientSC() ? brandName() : 'All Sports Live'}`;
   // Stashed so the leaderboard clip icons (wired further below) can look
   // up this tournament's own match list + token without re-fetching the
   // portal payload — ppProfile() (Player Highlights) reads these.
@@ -1983,7 +2014,7 @@ function renderPortal(data, token, opts){
   // same match correctly. A card goes to the live room whenever the match is
   // unfinished and its room is known; only a genuinely finished match uses
   // the saved snapshot.
-  const matchHref = (m) => (!m.winningTeam && m.roomId)
+  const matchHref = (m) => clientSC() ? clientMatchHref(m.matchId) : (!m.winningTeam && m.roomId)
     ? `/cricket-scorecard?room=${encodeURIComponent(m.roomId)}`
     : `/cricket-scorecard?token=${encodeURIComponent(token)}&match=${encodeURIComponent(m.matchId)}&history=1`;
 
@@ -2180,7 +2211,7 @@ function showToast(msg){
    ============================================================ */
 async function fetchTournamentPlayerClips(name){
   try{
-    const res = await apiFetch(`${clipApiBase()}/api/public/tournament/${encodeURIComponent(tournamentTokenCache)}/player-clips?name=${encodeURIComponent(name)}`);
+    const res = await apiFetch(`${tApiBase()}/player-clips?name=${encodeURIComponent(name)}`);
     if(!res.ok) return null;
     return await res.json();
   } catch(err){ console.warn('Tournament player-clips fetch failed', err); return null; }
@@ -2247,7 +2278,7 @@ async function startPlayerCompile(name, category, triggerEl, progressWrap){
   const filename = `${safeFilePart(name)}_${suffixes[category] || 'Highlights'}${choice.format === '9:16' ? '_Reels' : ''}`;
   triggerEl.disabled = true;
   try{
-    const res = await apiFetch(`${clipApiBase()}/api/public/tournament/${encodeURIComponent(tournamentTokenCache)}/highlights/compile`, {
+    const res = await apiFetch(`${tApiBase()}/highlights/compile`, {
       method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify({ name, category, format: choice.format, wheel: choice.wheel })
     });
     const data = await res.json();
@@ -2673,7 +2704,7 @@ async function ppDownload(type, matchKey){
   const filename = `${safeFilePart(mine.name)}_${scope}_${T.file}${choice.format === '9:16' ? '_Reels' : ''}`;
   mine.busy = true; ppUpdateBar();
   try{
-    const res = await apiFetch(`${clipApiBase()}/api/public/tournament/${encodeURIComponent(tournamentTokenCache)}/highlights/compile`, {
+    const res = await apiFetch(`${tApiBase()}/highlights/compile`, {
       method: 'POST', headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ name: mine.name, category: T.cat, ...(matchKey ? { match: matchKey } : {}), format: choice.format, wheel: choice.wheel })
     });
@@ -2809,7 +2840,7 @@ async function openPlayersModal(){
   body.innerHTML = '<div class="empty-state">Loading…</div>';
   document.getElementById('players-modal-backdrop').classList.add('open');
   try{
-    const res = await apiFetch(`${clipApiBase()}/api/public/tournament/${encodeURIComponent(tournamentTokenCache)}/players`);
+    const res = await apiFetch(`${tApiBase()}/players`);
     const data = await res.json();
     if(!data.success || !data.players.length){
       body.innerHTML = '<div class="empty-state">No highlights available for this tournament yet.</div>';
@@ -2828,11 +2859,11 @@ async function openPlayersModal(){
       const btn = e.currentTarget;
       btn.disabled = true;
       try{
-        const res2 = await apiFetch(`${clipApiBase()}/api/public/tournament/${encodeURIComponent(tournamentTokenCache)}/highlights/compile-all-players`, { method:'POST' });
+        const res2 = await apiFetch(`${tApiBase()}/highlights/compile-all-players`, { method:'POST' });
         const data2 = await res2.json();
         if(!data2.success) throw new Error(data2.error || 'Could not start compilation');
         if(data2.empty){ showToast(data2.message || 'No highlights available for this tournament yet.'); btn.disabled = false; return; }
-        pollCompileJob(data2.jobId, 'AllSportsLive_Tournament_Player_Highlights', zipProgress, [btn]);
+        pollCompileJob(data2.jobId, `${clientSC() ? (brandName().replace(/[^A-Za-z0-9]+/g, '') || 'Tournament') : 'AllSportsLive'}_Tournament_Player_Highlights`, zipProgress, [btn]);
       } catch(err){ showToast(err.message || 'Could not start compilation'); btn.disabled = false; }
     });
 
@@ -3150,7 +3181,7 @@ async function build(jsPDF, data, opts) {
   var generatedStr = generated.toLocaleDateString('en-GB', { day: 'numeric', month: 'long', year: 'numeric' });
 
   var doc = new jsPDF({ unit: 'mm', format: 'a4', orientation: 'portrait', compress: true });
-  doc.setProperties({ title: clean(tName + ' - ' + teamName(me) + ' Team Performance Report'), subject: 'Team Performance Report', author: 'AllSportsLive', creator: 'AllSportsLive' });
+  doc.setProperties({ title: clean(tName + ' - ' + teamName(me) + ' Team Performance Report'), subject: 'Team Performance Report', author: brandName(), creator: brandName() });
   var y = TOP;
 
   /* ---- primitives ---- */
@@ -3348,7 +3379,7 @@ async function build(jsPDF, data, opts) {
   rect(L, sy, CW, sh, WHITE); doc.setDrawColor.apply(doc, RULE); doc.setLineWidth(0.3); doc.roundedRect(L, sy, CW, sh, 2, 2, 'S');
   text('EXECUTIVE SUMMARY', L + 5, sy + 7, { size: 8, bold: true, color: DIM });
   text(sm.join('\n'), L + 5, sy + 13, { size: 9.5 });
-  text('Prepared ' + generatedStr + ' from the scorecards recorded on AllSportsLive.', L, 266, { size: 8, color: FAINT });
+  text('Prepared ' + generatedStr + ' from the scorecards recorded on ' + brandName() + '.', L, 266, { size: 8, color: FAINT });
 
   /* ============================ TEAM OVERVIEW ============================ */
   await tick(); progress(14, 'Team overview\u2026');
@@ -3619,7 +3650,7 @@ async function build(jsPDF, data, opts) {
 
   heading('Data coverage and methodology');
   subhead('Where the figures come from');
-  paragraph('Every number in this report is read from the tournament record loaded on the AllSportsLive tournament page: each match\u2019s teams, saved scoreboard (runs, wickets, overs), result, and the batting and bowling cards. Nothing was estimated, and no stored statistic was changed. Only completed matches with a recorded result are included' + (excluded.live || excluded.abandoned ? ' (' + (excluded.live ? excluded.live + ' in-progress' : '') + (excluded.live && excluded.abandoned ? ' and ' : '') + (excluded.abandoned ? excluded.abandoned + ' abandoned' : '') + ' match' + (excluded.live + excluded.abandoned === 1 ? '' : 'es') + ' left out)' : '') + '.', 8.8);
+  paragraph('Every number in this report is read from the tournament record loaded on the ' + brandName() + ' tournament page: each match\u2019s teams, saved scoreboard (runs, wickets, overs), result, and the batting and bowling cards. Nothing was estimated, and no stored statistic was changed. Only completed matches with a recorded result are included' + (excluded.live || excluded.abandoned ? ' (' + (excluded.live ? excluded.live + ' in-progress' : '') + (excluded.live && excluded.abandoned ? ' and ' : '') + (excluded.abandoned ? excluded.abandoned + ' abandoned' : '') + ' match' + (excluded.live + excluded.abandoned === 1 ? '' : 'es') + ' left out)' : '') + '.', 8.8);
   subhead('Definitions');
   [
     'Batting average = runs \u00F7 (innings - not outs); shown as ' + DASH + ' when the player was never dismissed.',
@@ -3644,7 +3675,7 @@ async function build(jsPDF, data, opts) {
       line(L, 16, R, 16, accent, 0.5);
     }
     line(L, 285, R, 285, RULE, 0.25);
-    text('AllSportsLive', L, 290, { size: 7.5, bold: true, color: FAINT });
+    text(brandName(), L, 290, { size: 7.5, bold: true, color: FAINT });
     text('Page ' + pg + ' of ' + total, R, 290, { size: 7.5, color: FAINT, align: 'right' });
   }
   progress(100, 'Done');

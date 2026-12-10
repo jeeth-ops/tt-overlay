@@ -8826,10 +8826,12 @@ function renderBottom(s){
 
 /* ---------- Tournament Hub: leaders + match history (fed via REST, needs ?token=) ---------- */
 async function loadTournamentHub(){
+  // 🏷️ a client tournament's match: the tournament's own (client) data and match pages
+  const csT = clientSC() && clientSC().tournament;
   const token = getTournamentToken();
-  if(!token) return; // no public tournament context on this link — hub stays hidden
+  if(!token && !csT) return; // no public tournament context on this link — hub stays hidden
   try{
-    const res = await apiFetch(`${clipApiBase()}/api/public/tournament/${encodeURIComponent(token)}`);
+    const res = await apiFetch(csT ? csT.api : `${clipApiBase()}/api/public/tournament/${encodeURIComponent(token)}`);
     if(!res.ok) return;
     const data = await res.json();
     if(!data || !data.success) return;
@@ -8865,7 +8867,8 @@ async function loadTournamentHub(){
           // batting/bowling clip icons, same Match Highlights card, just
           // fed from a one-shot snapshot (history=1) instead of a live
           // socket room. See loadMatchSnapshot().
-          if(mid) ptNavigate(`${location.pathname}?token=${encodeURIComponent(token)}&match=${encodeURIComponent(mid)}&history=1`, { x: e.clientX, y: e.clientY });
+          if(mid && csT) ptNavigate(`${csT.base}/match/${encodeURIComponent(mid)}`, { x: e.clientX, y: e.clientY });
+          else if(mid) ptNavigate(`${location.pathname}?token=${encodeURIComponent(token)}&match=${encodeURIComponent(mid)}&history=1`, { x: e.clientX, y: e.clientY });
         });
       });
     }
