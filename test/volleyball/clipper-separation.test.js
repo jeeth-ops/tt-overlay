@@ -241,7 +241,9 @@ const ffmpegIn = (dir) => { const r = spawnSync('pgrep', ['-f', `ffmpeg.*${dir.r
     ok('no file of the Volleyball Clipper has a Cricket Clipper file’s name except package.json (its build refuses a cricket folder)', shared.join() === 'package.json', shared);
     const crSrv = read(path.join(CR, 'server.js')), vbSrv = read(path.join(VB, 'volleyball-clipper-server.js'));
     ok('the Cricket Clipper is the last working version: v5.2, no volleyball code at all', /HELPER_VERSION = '5\.2'/.test(crSrv) && !/volleyball/i.test(crSrv) && !fs.existsSync(path.join(CR, 'volleyballOrganizer.js')));
-    const gitSame = spawnSync('git', ['diff', '--quiet', 'fdfa426', '--', 'clipper-helper/server.js', 'clipper-helper/package.json', 'clipper-helper/fmp4.js', 'clipper-helper/clipOrganizer.js', 'clipper-helper/clipper-launch.vbs', 'clipper-helper/install-clipper-launcher.bat', 'clipper-helper/uninstall-clipper-launcher.bat', 'clipper-helper/CLIPPER-LAUNCHER-README.txt', 'clipper-launcher.zip'], { cwd: REPO });
+    // (clipper-helper/server.js has had cricket work of its own since — the
+    // ball-by-ball archive — never anything volleyball: the check above)
+    const gitSame = spawnSync('git', ['diff', '--quiet', 'fdfa426', '--', 'clipper-helper/package.json', 'clipper-helper/fmp4.js', 'clipper-helper/clipOrganizer.js', 'clipper-helper/clipper-launch.vbs', 'clipper-helper/install-clipper-launcher.bat', 'clipper-helper/uninstall-clipper-launcher.bat', 'clipper-helper/CLIPPER-LAUNCHER-README.txt', 'clipper-launcher.zip'], { cwd: REPO });
     ok('…byte for byte the files from before the volleyball work (git), and its launcher zip unchanged', gitSame.status === 0 || gitSame.error, gitSame.status);
     // the Cricket Panel has had its own cricket work since (match PDF, clip identity) — never anything volleyball
     ok('…and the Cricket Panel has no volleyball code (no Volleyball Clipper, no asl-vb-clipper://)', !/volleyball|asl-vb-clipper|vb-clipper/i.test(read(path.join(REPO, 'cricket-panel.html'))));
