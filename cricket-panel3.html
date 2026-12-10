@@ -11933,6 +11933,8 @@ function bcgPrepare(mode, kind){
 }
 
 // ---------- commands: one at a time, answered by the server ----------
+// when a command with no answer is sent again, sent on a fresh connection, given up on
+var BCG_RETRY_MS = [3000, 6500, 14000];
 function bcgSend(cmd, viaToast, after){
   const c = bcgInit();
   const socket = bcgSocket();
@@ -11951,6 +11953,7 @@ function bcgSend(cmd, viaToast, after){
     if(r && r.state) bcgApply(r.state);
     if(c.pending !== token) return;     // (an answer after its time-out: the state above is all it brings)
     clearTimeout(token.timer);
+    token.retries.forEach(clearTimeout);
     c.pending = null;
     let err = '';
     if(!r) err = 'No answer from the server — check the connection and try again.';
@@ -11961,9 +11964,24 @@ function bcgSend(cmd, viaToast, after){
     bcgRender();
     if(!err && after) after();
   };
-  token.timer = setTimeout(() => done(null), 8000);
-  socket.emit('cricketGraphic', { ...cmd, reqId: Date.now().toString(36) + Math.random().toString(36).slice(2, 8),
-    from: BCG_FROM, matchKey: String(state.tournamentMatchId || currentMatchId() || '') }, done);
+  const payload = { ...cmd, reqId: Date.now().toString(36) + Math.random().toString(36).slice(2, 8),
+    from: BCG_FROM, matchKey: String(state.tournamentMatchId || currentMatchId() || '') };
+  const send = () => { const s = bcgSocket(); if(s) s.emit('cricketGraphic', payload, done); };
+  // No answer yet → the same command again (the server answers a repeat as it
+  // did the first, never runs it twice). Still nothing → the connection went
+  // dead without saying so (it still reads "connected" for up to 20 s): a
+  // fresh one, and the command goes as soon as it is up.
+  token.retries = [
+    setTimeout(() => { if(c.pending === token) send(); }, BCG_RETRY_MS[0]),
+    setTimeout(() => {
+      if(c.pending !== token) return;
+      const s = bcgSocket();
+      try { if(s && s.connected && s.io && s.io.engine) s.io.engine.close(); } catch(e){}
+      send();
+    }, BCG_RETRY_MS[1])
+  ];
+  token.timer = setTimeout(() => done(null), BCG_RETRY_MS[2]);
+  send();
   return true;
 }
 function bcgStart(mode, viaToast, kind){
@@ -12009,7 +12027,7 @@ function bcgApplyPrefs(p){
 function bcgWireSocket(s){
   const c = bcgInit();
   c.seq = -Infinity; c.g = null; c.pseq = -Infinity; c.prefs = { ...BCG_PREF_DEFAULTS };
-  if(c.pending){ clearTimeout(c.pending.timer); c.pending = null; }
+  if(c.pending){ clearTimeout(c.pending.timer); (c.pending.retries || []).forEach(clearTimeout); c.pending = null; }
   s.on('cricketGraphicState', bcgApply);
   s.on('cricketGraphicPrefs', bcgApplyPrefs);
   s.on('connect', bcgRender);

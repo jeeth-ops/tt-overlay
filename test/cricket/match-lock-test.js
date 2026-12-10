@@ -62,8 +62,9 @@ function makeServer(){
   const store = lockStore();
   const api = new Function('app', 'io', 'crypto', 'safeMatchId', 'requireAuthorizedCreator', 'requireOwner', 'ownerUidFrom', 'matchRecordsCollection', 'logAuditAction', 'STORE',
     'let matchLocksCollection = STORE; let matchLockSecret = "test-secret-for-match-locks-0123456789"; const whenMongoReady = async () => {};\n' + LOCK_BLOCK +
-    '\nreturn { cacheMatchLock, genMatchLockCode, normMatchLockCode, matchLockHmac, getMatchLock, matchLockForRecord, lockTokenMatches, lockTargetRoomId, MATCH_LOCKED_EVENTS, matchLockCache, decryptLockCode, matchLockTries,' +
-    ' dbDown: (on) => { matchLocksCollection = on ? { findOne: async () => { throw new Error("db down"); } } : STORE; } };')(
+    '\nreturn { cacheMatchLock, genMatchLockCode, normMatchLockCode, matchLockHmac, getMatchLock, matchLockForEvent, matchLockForRecord, lockTokenMatches, lockTargetRoomId, MATCH_LOCKED_EVENTS, matchLockCache, decryptLockCode, matchLockTries,' +
+    ' dbDown: (on) => { matchLocksCollection = on ? { findOne: async () => { throw new Error("db down"); } } : STORE; },' +
+    ' setLocks: (c) => { matchLocksCollection = c || STORE; } };')(
     app, io, crypto, new Function('return ' + H.grab('safeMatchId'))(), requireAuthorizedCreator, requireOwner, ownerUidFrom, records,
     async (...a) => audits.push(a), store);
 
@@ -89,8 +90,8 @@ function makeServer(){
     const sock = { data: {}, h: {}, mw: [], out: [], delivered: [],
       on(ev, fn){ this.h[ev] = fn; }, use(fn){ this.mw.push(fn); }, emit(ev, d){ this.out.push({ ev, d }); } };
     const query = { room, lockToken };
-    new Function('socket', 'query', 'cleanQueryRoom', 'cleanQueryUid', 'clientId', 'safeMatchId', 'getMatchLock', 'lockTokenMatches', 'lockTargetRoomId', 'MATCH_LOCKED_EVENTS', 'matchLocksCollection', 'mongoInitDone', 'whenMongoReady', SOCKET_GATE)(
-      sock, query, room, '', 'cid', new Function('return ' + H.grab('safeMatchId'))(), api.getMatchLock, api.lockTokenMatches, api.lockTargetRoomId, api.MATCH_LOCKED_EVENTS, store, true, async () => {});
+    new Function('socket', 'query', 'cleanQueryRoom', 'cleanQueryUid', 'clientId', 'safeMatchId', 'getMatchLock', 'matchLockForEvent', 'lockTokenMatches', 'lockTargetRoomId', 'MATCH_LOCKED_EVENTS', 'matchLocksCollection', 'mongoInitDone', 'whenMongoReady', SOCKET_GATE)(
+      sock, query, room, '', 'cid', new Function('return ' + H.grab('safeMatchId'))(), api.getMatchLock, api.matchLockForEvent, api.lockTokenMatches, api.lockTargetRoomId, api.MATCH_LOCKED_EVENTS, store, true, async () => {});
     // a client event: through the middleware, then "the handler" (recorded)
     sock.send = (ev, data) => new Promise((resolve) => {
       let acked = null;
@@ -196,6 +197,28 @@ async function serverSuite(){
   S.api.dbDown(true);
   eq('SERVER: database hiccup, nothing cached → scoring is not stopped', await sB.send('updateCricketScore', {}), 'delivered');
   S.api.dbDown(false);
+  // a slow database (a read taking seconds) never holds a panel's events up —
+  // a graphic tapped behind them used to come back "No answer from the server"
+  const sendWait = (sock, ev, data) => new Promise(resolve => { const t0 = Date.now();
+    sock.mw[0]([ev, data, (a) => resolve([a && a.locked ? 'locked' : a, Date.now() - t0])], () => resolve(['delivered', Date.now() - t0])); });
+  const sN = S.connectSocket({ room: 'R1' });                            // no key (sX has one by now)
+  let reads = 0;
+  const slowLocks = (ms) => ({ findOne: (q) => { reads++; return new Promise(r => setTimeout(() => r(S.store.findOne(q)), ms)); } });
+  S.api.matchLockCache.set('R1', { lock: await S.api.getMatchLock('R1'), at: Date.now() - 20000 });   // known, no longer fresh
+  S.api.setLocks(slowLocks(1500));
+  const slowAns = [await sendWait(sB, 'cricketGraphic', {}), await sendWait(sN, 'cricketGraphic', {}), await sendWait(sB, 'updateCricketScore', {})];
+  eq('SERVER: database slow, the lock known → each event at once on the last known answer (holder through, no key still refused)',
+    [slowAns.map(a => a[0]), slowAns.every(a => a[1] < 300)], [['delivered', 'locked', 'delivered'], true]);
+  eq('…the fresh answer read once, meanwhile, for them all', reads, 1);
+  await sleep(1600);
+  eq('…and it lands in the cache (the next event is answered from it)', [(await sendWait(sN, 'updateCricketScore', {}))[0], reads], ['locked', 1]);
+  S.api.matchLockCache.clear(); reads = 0;
+  S.api.setLocks(slowLocks(4500));
+  const first = await sendWait(sN, 'updateCricketScore', {});
+  eq('SERVER: database slow, nothing known yet → waits 3 s at most, then scoring is not stopped (as when it is down)', [first[0], first[1] >= 2900 && first[1] < 3600], ['delivered', true]);
+  await sleep(1700);
+  eq('…once the read lands, the lock holds again', (await sendWait(sN, 'updateCricketScore', {}))[0], 'locked');
+  S.api.setLocks(null);
 
   console.log('\n=== REST: match record / delete / live-status ===');
   S.records.docs.push({ ownerUid: 'U1', leagueKey: 'cup', matchId: 'M2', roomId: 'R2', upcoming: true });

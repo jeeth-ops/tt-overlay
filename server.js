@@ -2678,11 +2678,42 @@ async function getMatchLock(roomId) {
     const c = matchLockCache.get(roomId);
     if (c && Date.now() - c.at < MATCH_LOCK_CACHE_MS) return c.lock;
     try {
-        const lock = await matchLocksCollection.findOne({ roomId });
-        cacheMatchLock(roomId, lock);
-        return lock || null;
+        return await readMatchLock(roomId);
     } catch (e) {
         return c ? c.lock : null;
+    }
+}
+// One read of a room's lock at a time, whoever asks; the answer goes in the cache.
+const matchLockReads = new Map(); // roomId -> the read in flight
+function readMatchLock(roomId) {
+    let p = matchLockReads.get(roomId);
+    if (!p) {
+        p = matchLocksCollection.findOne({ roomId }).then(lock => { cacheMatchLock(roomId, lock); return lock || null; });
+        p.catch(() => {}).then(() => matchLockReads.delete(roomId));
+        matchLockReads.set(roomId, p);
+    }
+    return p;
+}
+// The check in front of every scoring event of a socket. Those events wait
+// for it one after another, so a slow database (a read taking seconds, or
+// hanging while the driver reconnects) used to hold up everything a panel
+// sent behind it — a graphic tapped on air came back "No answer from the
+// server". Now: the last known answer at once, the fresh one read meanwhile
+// for the next event; a room never asked yet waits a few seconds at most.
+const MATCH_LOCK_FIRST_READ_MS = 3000;
+async function matchLockForEvent(roomId) {
+    if (!matchLocksCollection || !roomId) return null;
+    const c = matchLockCache.get(roomId);
+    if (c && Date.now() - c.at < MATCH_LOCK_CACHE_MS) return c.lock;
+    const read = readMatchLock(roomId);
+    if (c) { read.catch(() => {}); return c.lock; }
+    let timer = null;
+    try {
+        return await Promise.race([read, new Promise(resolve => { timer = setTimeout(() => resolve(null), MATCH_LOCK_FIRST_READ_MS); })]);
+    } catch (e) {
+        return null;
+    } finally {
+        clearTimeout(timer);
     }
 }
 async function matchLockForRecord(roomId, matchId) {
@@ -12598,6 +12629,27 @@ function bcgSet(room, state, g) {
     }
     io.to(room).emit('cricketGraphicState', bcgPublic(g));
 }
+// A panel that hears no answer sends the same command again (the same
+// reqId). It is answered as it was the first time, never run twice — a
+// time picked again would otherwise restart its clock, a stop would stop the
+// next graphic. Kept per room, for 2 minutes, the last 40.
+const BCG_REPLY_KEEP_MS = 120000;
+const bcgReplies = new Map(); // room -> Map(reqId -> { ok, error, stale, at })
+function bcgReplyOf(room, reqId) {
+    const m = reqId ? bcgReplies.get(room) : null;
+    const r = m ? m.get(reqId) : null;
+    return r && Date.now() - r.at < BCG_REPLY_KEEP_MS ? r : null;
+}
+function bcgRemember(room, reqId, r) {
+    if (!reqId) return;
+    let m = bcgReplies.get(room);
+    if (!m) {
+        if (bcgReplies.size > 2000) bcgReplies.clear();
+        bcgReplies.set(room, m = new Map());
+    }
+    m.set(reqId, { ok: !!r.ok, error: r.error || null, stale: !!r.stale, at: Date.now() });
+    if (m.size > 40) m.delete(m.keys().next().value);
+}
 
 // ================================================================
 // 🩹 FIX: MATCH SCORECARD ↔ TOURNAMENT SYNC
@@ -14067,7 +14119,7 @@ io.on('connection', async (socket) => {
             // locked match be scored without its key)
             await whenMongoReady();
             if (!matchLocksCollection) return true;
-            const lock = await getMatchLock(target);
+            const lock = await matchLockForEvent(target);
             return !lock || lockTokenMatches(lock, socket.data.lockTokens[target]);
         }).catch(() => true).then((allowed) => {
             if (allowed) { try { next(); } catch (e) { console.log('Match lock dispatch error:', e); } return; }
@@ -14344,6 +14396,9 @@ io.on('connection', async (socket) => {
             const targetId = data.room ? String(data.room).replace('room-', '') : (data.id || data.uid || matchIdForClient);
             if (targetId && targetId !== 'default') room = `room-${targetId}`;
             const state = await getRoomState(room);
+            const reqId = bcgStr(data.reqId, 64);
+            const again = bcgReplyOf(room, reqId);
+            if (again) return reply({ ok: again.ok, error: again.error, stale: again.stale, state: bcgPublic(state.cricketGraphic || bcgIdle()), prefs: bcgPrefsOf(state) });
             let r;
             if (data.action === 'prefs') {
                 const p = bcgApplyPrefs(bcgPrefsOf(state), state.cricketGraphic || null, data.prefs, Date.now());
@@ -14351,6 +14406,7 @@ io.on('connection', async (socket) => {
                 if (p.prefs) { state.cricketGraphicPrefs = p.prefs; io.to(room).emit('cricketGraphicPrefs', p.prefs); }
             } else r = bcgApplyCommand(state.cricketGraphic || null, data, Date.now());
             if (r.next) bcgSet(room, state, r.next);
+            bcgRemember(room, reqId, r);
             reply({ ok: r.ok, error: r.error || null, stale: !!r.stale, state: bcgPublic(state.cricketGraphic || bcgIdle()), prefs: bcgPrefsOf(state) });
         } catch (e) {
             console.log('Broadcast graphic error:', e && e.message);

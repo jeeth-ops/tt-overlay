@@ -50,7 +50,7 @@ function serverRules(){
   const emitted = [];
   const io = { to: (room) => ({ emit: (ev, d) => emitted.push({ room, ev, d }) }) };
   const api = new Function('io', src.slice(a, src.lastIndexOf('// ====', b)) +
-    '\nreturn { BCG_TIMING, BCG_PREF_DEFAULTS, bcgApplyCommand, bcgApplyPrefs, bcgEndsAt, bcgSet, bcgIdle, bcgPublic, bcgCleanData, bcgLogo, bcgTimers, bcgRotateNext };')(io);
+    '\nreturn { BCG_TIMING, BCG_PREF_DEFAULTS, bcgApplyCommand, bcgApplyPrefs, bcgEndsAt, bcgSet, bcgIdle, bcgPublic, bcgCleanData, bcgLogo, bcgTimers, bcgRotateNext, bcgReplyOf, bcgRemember };')(io);
   return { ...api, emitted };
 }
 async function rules(){
@@ -218,6 +218,15 @@ async function rules(){
   eq('…its time up, the server puts the next card on air and tells the room', [rr.cricketGraphic.gid !== soon.gid, rr.cricketGraphic.data.kind, rr.cricketGraphic.rotate.index, R.emitted.filter(e => e.room === 'room-ROT').length], [true, 'bowl', 1, 2]);
   R.bcgSet('room-ROT', rr, R.bcgApplyCommand(rr.cricketGraphic, { action: 'stop', rotId: soon.rotate.id }, Date.now()).next);
   eq('…stopped: off air, no timer left for the round', [rr.cricketGraphic.mode, 'room-ROT' in R.bcgTimers], ['none', false]);
+
+  // A COMMAND SENT AGAIN (the panel heard no answer): answered as the first time, never run twice
+  R.bcgRemember('room-RE', 'q1', { ok: true, next: {} });
+  R.bcgRemember('room-RE', 'q2', { ok: false, error: 'Another graphic is on air now', stale: true });
+  eq('a repeat (same reqId) gets the first answer; another room, another reqId or none → run as new',
+    [R.bcgReplyOf('room-RE', 'q1'), R.bcgReplyOf('room-RE', 'q2').error, R.bcgReplyOf('room-XX', 'q1'), R.bcgReplyOf('room-RE', 'q3'), R.bcgReplyOf('room-RE', '')].map(v => v && typeof v === 'object' ? [v.ok, v.error, v.stale] : v),
+    [[true, null, false], 'Another graphic is on air now', null, null, null]);
+  for(let i = 0; i < 45; i++) R.bcgRemember('room-RE', 'z' + i, { ok: true });
+  eq('…only the last 40 kept per room', [R.bcgReplyOf('room-RE', 'q1'), !!R.bcgReplyOf('room-RE', 'z5'), !!R.bcgReplyOf('room-RE', 'z44')], [null, true, true]);
 
   // THE SHARED CHOICES
   const P0 = { ...R.BCG_PREF_DEFAULTS, seq: 1 };
@@ -613,6 +622,33 @@ async function chain(){
     await P3.page.evaluate(() => { state.format = 'T20'; renderPanel(); });
     await P1.page.click('#bcg-inn button[data-v="live"]');
     await until(() => inn(P3), v => v[0][1] === 'true', 3000);
+
+    // —— NO ANSWER: a command lost on its way, or a connection gone dead
+    //    without saying so (it still reads "connected") — the panel sends it
+    //    again, then on a fresh connection; the server runs it once ——
+    const introOn = () => OV.page.evaluate(() => !!document.querySelector('#bcg .bcg-scene[data-mode="matchIntro"]:not([data-leaving])'));
+    await P1.page.evaluate(() => { const real = socket.emit.bind(socket); let lost = 0; socket.emit = function(ev, ...a){ if(ev === 'cricketGraphic' && !lost++) return socket; return real(ev, ...a); }; window.__realEmit = real; });
+    let tq = Date.now();
+    await P1.page.click('#bcg-intro-btn');
+    await until(() => btn(P1, 'bcg-intro-btn'), v => v.on, 8000);
+    const lostMs = Date.now() - tq;
+    eq('MATCH INTRO tapped, the command lost on its way → sent again by itself: on air, no error', [(await btn(P1, 'bcg-intro-btn')).on, await introOn(), await msg(P1), lostMs > 2500 && lostMs < 6000], [true, true, '', true]);
+    await P1.page.evaluate(() => { socket.emit = window.__realEmit; });
+    // a repeat of a command the server already ran: answered, not run again (the intro's clock stays)
+    const rq = Date.now().toString(36) + 'dup';
+    const first = await P1.page.evaluate((rq) => new Promise(r => socket.emit('cricketGraphic', { action: 'prefs', prefs: { introDur: 30 }, reqId: rq, from: 'Test' }, r)), rq);
+    await sleep(1200);
+    const again = await P1.page.evaluate((rq) => new Promise(r => socket.emit('cricketGraphic', { action: 'prefs', prefs: { introDur: 30 }, reqId: rq, from: 'Test' }, r)), rq);
+    eq('the same command arriving twice → the same answer, its 30 s not restarted by the copy', [first.ok, again.ok, again.state.intro.expiresAt === first.state.intro.expiresAt, again.prefs.seq === first.prefs.seq], [true, true, true, true]);
+    // the connection dead without knowing it: nothing this laptop sends arrives
+    await P1.page.evaluate(() => { const e = socket.io.engine; e.write = e.send = function(){}; });
+    tq = Date.now();
+    await P1.page.click('#bcg-intro-btn');
+    o = await until(async () => [await introOn(), (await btn(P1, 'bcg-intro-btn')).on], v => !v[0] && !v[1], 16000);
+    const deadMs = Date.now() - tq;
+    eq('MATCH INTRO tapped again on a dead connection → a fresh connection by itself, then off air; no error', [o, await msg(P1), deadMs > 6000 && deadMs < 13000, await P1.page.evaluate(() => socket.connected)], [[false, false], '', true, true]);
+    await P1.page.evaluate(() => bcgSetPref({ introDur: null }));
+    await until(() => P3.page.evaluate(() => bcgInit().prefs.introDur), v => v === null, 4000);
 
     // —— 🔁 ALL INNINGS · NON-STOP: every innings' batting card, then its bowling
     //    card, one after another, round again — until tapped again ——
