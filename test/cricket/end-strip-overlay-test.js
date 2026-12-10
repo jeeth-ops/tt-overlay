@@ -195,6 +195,17 @@ async function testMatch(){
   const i1 = { no: 1, team: 'A', runs: 350, wickets: 10, overs: '98.3' };
   O.render(T({ inningsNumber: 2, battingTeam: 'B', inningsArchive: [i1], score: { runs: 300, wickets: 10, overs: 80, balls: 0 } }));
   eq('Test, end of 2nd innings: the first-innings lead', breakText(O), { kicker: 'END OF 2ND INNINGS · ALL OUT', title: 'INNINGS BREAK', a: ['DYP lead by', '50', 'runs'], b: null });
+  // 📜 the follow-on (Law 14): a lead of 200 in a 5-day match (the default), 150 in a 3-day one
+  O.render(T({ inningsNumber: 2, battingTeam: 'B', inningsArchive: [i1], score: { runs: 140, wickets: 10, overs: 50, balls: 0 } }));
+  eq('Test, end of 2nd innings, lead 210 in a 5-day match: the follow-on is available', breakText(O).b, ['Follow-on', 'AVAILABLE', 'DYP may enforce · 200+ lead']);
+  O.render(T({ inningsNumber: 2, battingTeam: 'B', inningsArchive: [i1], score: { runs: 151, wickets: 10, overs: 50, balls: 0 } }));
+  eq('…lead 199: no follow-on', breakText(O).b, null);
+  O.render(T({ testDays: 3, inningsNumber: 2, battingTeam: 'B', inningsArchive: [i1], score: { runs: 190, wickets: 10, overs: 50, balls: 0 } }));
+  eq('…a 3-day match, lead 160: available at 150', breakText(O).b, ['Follow-on', 'AVAILABLE', 'DYP may enforce · 150+ lead']);
+  O.render(T({ testDays: 5, testDay1Lost: true, inningsNumber: 2, battingTeam: 'B', inningsArchive: [i1], score: { runs: 190, wickets: 10, overs: 50, balls: 0 } }));
+  eq('…a 5-day match with Day 1 lost counts as 4 days: available at 150', breakText(O).b, ['Follow-on', 'AVAILABLE', 'DYP may enforce · 150+ lead']);
+  O.render(T({ inningsNumber: 2, battingTeam: 'A', inningsArchive: [{ ...i1, team: 'B' }], score: { runs: 600, wickets: 10, overs: 150, balls: 0 } }));
+  eq('…the side batting 2nd ahead: no follow-on', breakText(O).b, null);
   const i2 = { no: 2, team: 'B', runs: 300, wickets: 10, overs: '80.0' };
   O.render(T({ inningsNumber: 3, battingTeam: 'A', inningsArchive: [i1, i2], declared: true, score: { runs: 200, wickets: 5, overs: 50, balls: 0 } }));
   eq('Test, 3rd innings declared: the 4th-innings target (lead + 1)', breakText(O), { kicker: 'END OF 3RD INNINGS · DECLARED', title: 'INNINGS BREAK', a: ['Target', '251', 'PSC to win'], b: null });

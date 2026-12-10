@@ -235,6 +235,32 @@ async function main(){
   S.E(`liveSelectedInnings = null; latestState = ${JSON.stringify({ ...m2.state, milestonesHit: {}, matchResultText: null, matchWinnerKey: null })}; render();`);
   eq('5 a Test still in play: its current innings is "· Live"', liveTabs().slice(-1), ['4th Innings · Live']);
 
+  console.log('\n=== 6. The follow-on (Law 14): A lead by 245, GEA follow on and lose by an innings ===');
+  sc.newTest('A');
+  sc.openInnings('A', 'Bowler One');
+  sc.balls(['6', '4'], 50); sc.declare();                       // 250/0 d
+  sc.openInnings('B', 'Bowler Two');
+  sc.balls(['1', '0'], 10); sc.wicket('B'); sc.declare();       // 5/1 d — 245 behind
+  const fo = P.E(`JSON.stringify([state.inningsNumber, state.battingTeam, state.followOn])`);
+  eq('6 panel: a 245 lead in a 5-day Test — the follow-on is enforced, GEA bat the 3rd innings', JSON.parse(fo), [3, 'B', { enforced: true, lead: 245, need: 200, days: 5, by: 'A', team: 'B' }]);
+  sc.openInnings('B', 'Bowler Three');
+  sc.balls(['1'], 6);                                            // 6/0, still 239 behind
+  const m6live = sc.snapshot();
+  S.E(`finalMatchData = null; liveSelectedInnings = null; latestState = ${JSON.stringify(m6live.state)}; render();`);
+  eq('6 live: the 3rd innings tab says (f/o)', liveTabs(), ['1st Innings', '2nd Innings', '3rd Innings (f/o) · Live']);
+  eq('6 live: the side following on trails, and says so', S.text('#lead-text'), 'GENERAL EDUCATION ACADEMY trail by 239 runs · following on');
+  sc.declare();                                                  // still behind after batting twice: an innings defeat
+  const m6 = sc.snapshot();
+  eq('6 panel: A win by an innings and 239; the 3rd innings archived as the follow-on',
+    [m6.rec.winningTeam, m6.state.matchResultText, m6.rec.inningsArchive.map(i => [i.no, i.team, !!i.followOn])],
+    ['A', 'A-I- WON BY AN INNINGS AND 239 RUNS', [[1, 'A', false], [2, 'B', false], [3, 'B', true]]]);
+  render(m6.rec, m6.state.ballLog);
+  eq('6 the finished match on the website: the 3rd innings tab says (f/o)', tabs(), ['1st Innings', '2nd Innings', '3rd Innings (f/o)']);
+  S.E(`finalMatchData = null; liveSelectedInnings = null; latestState = ${JSON.stringify(m2.state)}; render();`);
+  eq('6 a Test without a follow-on (A, B, A, B): no (f/o) anywhere', liveTabs().filter(t => /f\/o/.test(t)), []);
+  render(r1, m1.state.ballLog);
+  eq('6 side B in 1st and 3rd (not a follow-on): no (f/o)', tabs(), ['1st Innings', '2nd Innings', '3rd Innings']);
+
   eq('no scorecard script errors', realErrors(S.errors), []);
   console.log(`\n${pass} passed, ${fail} failed`);
   process.exit(fail ? 1 : 0);
