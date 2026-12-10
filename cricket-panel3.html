@@ -8533,6 +8533,14 @@ function snapshot(){
 function restoreHistorySnapshot(snap){
   const logoA = state.teamA && state.teamA.logoUrl;
   const logoB = state.teamB && state.teamB.logoUrl;
+  // ↩️ The revision only ever goes forward. A snapshot carries the revision
+  // it had when it was taken — older than the state being undone, which the
+  // server already holds. Undone states went out with LOWER revisions, so on
+  // a reconnect (or a refresh) the server's copy from before the Undo
+  // outranked this panel's and was taken back: the undone balls returned,
+  // and the next Undo then reached into the previous over. pushState()
+  // bumps it once more, so an undo is always newer than all sent before it.
+  const rev = Math.max(Number(state.localRev) || 0, Number(snap && snap.localRev) || 0);
   const next = {};
   Object.keys(snap || {}).forEach(k => {
     const v = snap[k];
@@ -8551,6 +8559,7 @@ function restoreHistorySnapshot(snap){
     } else next[k] = v;
   });
   state = next;
+  state.localRev = rev;
   if(state.teamA) state.teamA.logoUrl = logoA || '';
   if(state.teamB) state.teamB.logoUrl = logoB || '';
 }
@@ -9016,6 +9025,12 @@ function connect(){
     // Either this panel has nothing of its own (a genuine resume), or the
     // server genuinely is ahead (another device scored) — take its state.
     const lookingAt = [state.leagueName, state.matchMode].join('|');
+    // ↩️ Another device (or the server) really is ahead and its deliveries
+    // differ from this panel's: the Undo steps kept here were taken before
+    // them, so restoring one would jump past those balls — into an earlier
+    // over. They no longer describe this match: let them go.
+    const logSig = (s) => { const l = (s && Array.isArray(s.ballLog)) ? s.ballLog : []; return l.length + '|' + JSON.stringify(l.length ? l[l.length - 1] : null); };
+    if(history.length && 'ballLog' in serverState && logSig(serverState) !== logSig(state)){ history = []; saveHistoryLocal(); }
     state = mergeWithDefaults({ ...state, ...roomStateForThisPanel(serverState) });
     lastBroadcastState = snapshot();
     if([state.leagueName, state.matchMode].join('|') !== lookingAt) syncBrowsingControls();
