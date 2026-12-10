@@ -804,7 +804,13 @@ const io = new Server(server, {
     // Notice a dead connection (slow / dropped internet) in ~20s instead of ~45s,
     // so the overlay reconnects and re-syncs quickly.
     pingInterval: 10000,
-    pingTimeout: 10000
+    pingTimeout: 10000,
+    // One message from a panel may be big: the whole match on (re)connect,
+    // or a graphic that carries both crests and the tournament's. At the
+    // 1 MB default a bigger one does not fail alone — the server drops the
+    // whole connection, the panel connects again, sends it again, and is
+    // dropped again, over and over, for that one match.
+    maxHttpBufferSize: 8e6
 });
 
 // ⚡ LIVE SYNC (see live-sync.js) — the cricket state goes out as "what
@@ -14414,6 +14420,10 @@ io.on('connection', async (socket) => {
         }
     };
     socket.on('cricketGraphic', runGraphicCommand);
+    // a panel whose graphic has no answer yet asks if the line itself is up —
+    // answered at once, before any match lock or room — so it never drops a
+    // working connection for nothing
+    socket.on('bcgPing', (ack) => { if (typeof ack === 'function') ack(Date.now()); });
 
     // 🏏🪙 The toss's original pair of events, kept for any older panel: the
     // toss now goes through the same broadcast-graphics state as above (the
