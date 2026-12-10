@@ -96,7 +96,9 @@ function scorer(P){
     balls(list, times){ P.E(`for(let i = 0; i < ${times}; i++){ if(state.milestonesHit['match-result']) break; recordBall(${JSON.stringify(list)}[i % ${list.length}]); }`); },
     wicket(side){ P.E(`recordBall('W', { dismissalType: 'Bowled' }); if(!isInningsOver() && !state.milestonesHit['match-result']) state.striker = ${batter(side)};`); },
     ball(kind, opts){ P.E(`recordBall(${JSON.stringify(kind)}${opts ? ', ' + JSON.stringify(opts) : ''})`); },
-    declare(){ P.E(`state.declared = true; updateBallButtonsState(); document.getElementById('next-innings-btn').click();`); },
+    // (the follow-on, when it comes up, is enforced — picked in its popup, as the operator does)
+    declare(){ P.E(`state.declared = true; updateBallButtonsState(); document.getElementById('next-innings-btn').click();
+      if(document.getElementById('fo-overlay').classList.contains('show')) document.getElementById('fo-enforce').click();`); },
     snapshot(){ return JSON.parse(P.E(`JSON.stringify({ rec: buildMatchRecordForLeague(), state })`)); }
   };
 }

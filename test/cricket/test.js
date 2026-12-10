@@ -549,15 +549,18 @@ function secondInningsOver(days, r1, r2, answer){
     state.inningsArchive = [{ no:1, team:'A', runs:${r1}, wickets:10, overs:'100.0', extras: EMPTY_EXTRAS() }];
     state.inningsNumber = 2; state.battingTeam = 'B';
     state.score = { runs:${r2}, wickets:10, overs:60, balls:0 };
-    window.__asked = null; confirm = (m) => { window.__asked = m; return ${answer}; };
     updateBallButtonsState();
   `);
   E('document.getElementById("next-innings-btn").click()');
-  return { s: S(), asked: E('window.__asked') };
+  // 📜 the captain's choice is a popup of its own (two cards), never confirm()
+  const open = E('document.getElementById("fo-overlay").classList.contains("show")');
+  const asked = open ? E('document.getElementById("fo-modal").textContent.replace(/\\s+/g, " ")') : null;
+  if(open && answer !== undefined) E(`document.getElementById("${answer ? 'fo-enforce' : 'fo-normal'}").click()`);
+  return { s: S(), asked, open: E('document.getElementById("fo-overlay").classList.contains("show")') };
 }
 const endInnings = (runs) => { E(`state.score = { runs:${runs}, wickets:10, overs:50, balls:0 }; updateBallButtonsState(); document.getElementById("next-innings-btn").click();`); return S(); };
 let fo = secondInningsOver(5, 450, 240, true);
-ok('lead 210 in a 5-day match: the captain is asked', /FOLLOW-ON/.test(fo.asked || '') && /210/.test(fo.asked) && /5-day/.test(fo.asked), fo.asked);
+ok('lead 210 in a 5-day match: the captain is asked', /follow-on/i.test(fo.asked || '') && /210/.test(fo.asked) && /5-day/.test(fo.asked), fo.asked);
 same('follow-on enforced: innings 3 is the side that just batted', [fo.s.inningsNumber, fo.s.battingTeam, fo.s.target], [3, 'B', null]);
 ok('…the decision is recorded', fo.s.followOn && fo.s.followOn.enforced === true && fo.s.followOn.lead === 210 && fo.s.followOn.need === 200 && fo.s.followOn.by === 'A' && fo.s.followOn.team === 'B', JSON.stringify(fo.s.followOn));
 s = endInnings(150);
@@ -588,7 +591,25 @@ fo = secondInningsOver(1, 150, 76, true);
 same('1-day match, lead 74: not asked (75 needed)', [fo.asked, fo.s.battingTeam], [null, 'A']);
 fo = secondInningsOver(5, 200, 450, true);
 same('the side batting 2nd ahead: no follow-on (only the side batting first has it)', [fo.asked, fo.s.battingTeam], [null, 'A']);
-E('confirm = () => true');
+// the popup itself: what each choice does, in words, and nothing moves until one is picked
+fo = secondInningsOver(5, 450, 240);
+const L = (k) => E(`teamLabel('${k}')`);
+const card = (id) => E(`document.getElementById('${id}').textContent.replace(/\\s+/g, ' ')`);
+same('the follow-on popup opens; innings 2 stays over, nothing started, no Undo step yet', [fo.open, fo.s.inningsNumber, fo.s.battingTeam, E('history.length')], [true, 2, 'B', 0]);
+ok('…"Enforce" says the side that just batted bats again now, behind, and who bowls', card('fo-enforce').includes(`${L('B')} bat again right now, 210 behind`) && /Bats now/.test(card('fo-enforce')) && /Bowls/.test(card('fo-enforce')), card('fo-enforce'));
+ok('…and what follows: under 210 → an innings win; 210 or more → the leaders bat last', card('fo-enforce').includes('under 210') && card('fo-enforce').includes(`${L('A')} win by an innings`) && card('fo-enforce').includes(`${L('A')} bat last`), card('fo-enforce'));
+ok('…"No follow-on" says the leaders bat their 2nd innings now and the other side bats last', card('fo-normal').includes(`${L('A')} bat their 2nd innings now, 210 ahead`) && card('fo-normal').includes(`${L('B')} bat last`), card('fo-normal'));
+ok('…both 1st-innings scores and the lead are shown', /450/.test(fo.asked) && /240/.test(fo.asked) && /\+210/.test(fo.asked) && /200 needed/.test(fo.asked), fo.asked);
+E('document.getElementById("fo-back").click()');
+s = S();
+same('"Not yet": the popup closes and the match is exactly as it was', [E('document.getElementById("fo-overlay").classList.contains("show")'), s.inningsNumber, s.battingTeam, s.followOn, E('history.length')], [false, 2, 'B', null, 0]);
+E('document.getElementById("next-innings-btn").click()');
+E('document.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }))');
+same('Esc closes it too, nothing started', [E('document.getElementById("fo-overlay").classList.contains("show")'), S().inningsNumber], [false, 2]);
+E('document.getElementById("next-innings-btn").click()');
+E('state.score.runs = 300');                                       // another device changed the score while it was open
+E('document.getElementById("fo-enforce").click()');
+same('the score changed while it was open: nothing is started on the old numbers', [S().inningsNumber, S().battingTeam, E('history.length')], [2, 'B', 0]);
 
 head('TEST MATCH — 4th innings target');
 newMatch('Test');
