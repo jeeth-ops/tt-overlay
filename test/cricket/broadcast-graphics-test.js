@@ -650,6 +650,56 @@ async function chain(){
     await P1.page.evaluate(() => bcgSetPref({ introDur: null }));
     await until(() => P3.page.evaluate(() => bcgInit().prefs.introDur), v => v === null, 4000);
 
+    // —— a line that is up, but no answer to the graphic, ever: the panel
+    //    checks the line, finds it up, and never drops it (dropping it cut the
+    //    panel off again and again — "connecting, disconnecting" — for one match) ——
+    const drops = (P) => P.page.evaluate(() => window.__drops || 0);
+    await P1.page.evaluate(() => { window.__drops = 0; socket.on('disconnect', () => { window.__drops++; }); });
+    await P1.page.evaluate(() => { const real = socket.emit.bind(socket); window.__realEmit = real; socket.emit = function(ev, ...a){ return ev === 'cricketGraphic' ? socket : real(ev, ...a); }; });
+    const sid0 = await P1.page.evaluate(() => socket.id);
+    tq = Date.now();
+    await P1.page.click('#bcg-intro-btn');
+    await until(() => P1.page.evaluate(() => !!bcgInit().pending), v => !v, 17000);
+    const noAnsMs = Date.now() - tq;
+    eq('MATCH INTRO tapped, the line up but no answer ever → the connection is never dropped; after 14 s it says so; nothing on air',
+      [await drops(P1), await P1.page.evaluate(() => socket.id) === sid0, await msg(P1), (await btn(P1, 'bcg-intro-btn')).on, await introOn(), noAnsMs > 13000 && noAnsMs < 16500],
+      [0, true, 'The server did not answer this graphic (the connection is up) — try again.', false, false, true]);
+    await P1.page.evaluate(() => { socket.emit = window.__realEmit; });
+    // —— tapped while the line is coming back: the command waits for it, no "Not connected" ——
+    await P1.page.evaluate(() => socket.io.engine.close());
+    await until(() => P1.page.evaluate(() => socket.connected), v => !v, 3000);
+    const waitMsg = await P1.page.evaluate(() => { document.getElementById('bcg-intro-btn').click(); return document.getElementById('bcg-msg').textContent; });
+    o = await until(async () => [await introOn(), (await btn(P1, 'bcg-intro-btn')).on], v => v[0] && v[1], 12000);
+    eq('MATCH INTRO tapped while the line is coming back → "reconnecting", then on air the moment it is back; no error',
+      [waitMsg, o, await msg(P1), await drops(P1)], ['Reconnecting to the server — the graphic goes as soon as the line is back.', [true, true], '', 1]);
+    await P1.page.click('#bcg-intro-btn');
+    await until(introOn, v => !v, 6000);
+    // —— one message over 1 MB (a long match whole, on connect; a graphic with
+    //    big crests): taken, answered — the connection stays (at the old 1 MB
+    //    limit the server dropped the whole connection for it) ——
+    const big = await P1.page.evaluate(() => new Promise(r => { setTimeout(() => r(false), 8000); socket.emit('cricketGraphic', { action: 'prefs', prefs: { cardDur: bcgInit().prefs.cardDur }, reqId: 'big' + Date.now(), from: 'Test', pad: 'x'.repeat(1500000) }, (a) => r(!!(a && a.ok))); }));
+    await sleep(1500);
+    eq('a 1.5 MB message → answered; the connection stays', [big, await drops(P1), await P1.page.evaluate(() => socket.connected)], [true, 1, true]);
+    // the whole match over 1 MB, sent again on every connect: one drop, not a loop
+    const keep = await P1.page.evaluate(() => {
+      const keep = window.__keep = { a: state.teamA.logoUrl, b: state.teamB.logoUrl, log: state.ballLog };
+      const crest = (n) => 'data:image/png;base64,' + 'A'.repeat(n);
+      state.teamA.logoUrl = crest(390000); state.teamB.logoUrl = crest(390000);
+      state.ballLog = (keep.log || []).concat(Array.from({ length: 900 }, (_, i) => ({ innings: 9, over: '0.' + i, ballType: 'DOT', runs: 0, note: 'x'.repeat(400) })));
+      pushState(true, true);
+      return JSON.stringify(state).length;
+    });
+    await sleep(800);
+    await P1.page.evaluate(() => socket.io.engine.close());
+    await sleep(6000);
+    eq(`the whole match ${(keep / 1e6).toFixed(1)} MB, sent whole on reconnect → the connection stays (one drop — the one made here)`, [keep > 1100000, await drops(P1), await P1.page.evaluate(() => socket.connected)], [true, 2, true]);
+    await P1.page.click('#bcg-toss-btn');
+    eq('…and a graphic with those 390 KB crests goes on air', (await until(() => btn(P1, 'bcg-toss-btn'), v => v.on, 6000)).on, true);
+    await P1.page.click('#bcg-toss-btn');
+    await until(() => btn(P1, 'bcg-toss-btn'), v => !v.on, 6000);
+    await P1.page.evaluate(() => { const k = window.__keep; state.teamA.logoUrl = k.a; state.teamB.logoUrl = k.b; state.ballLog = k.log; pushState(true, true); });
+    await sleep(800);
+
     // —— 🔁 ALL INNINGS · NON-STOP: every innings' batting card, then its bowling
     //    card, one after another, round again — until tapped again ——
     const segOn = (P, id) => P.page.evaluate((id) => (document.querySelector(`#${id} [aria-checked="true"]`) || {}).dataset?.v || null, id);
