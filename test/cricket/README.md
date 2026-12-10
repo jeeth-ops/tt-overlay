@@ -113,6 +113,14 @@ NODE_PATH=$(npm root -g) node test/cricket/publish-freeze-test.js  # 🧊 the ow
                                                   # every ball is stored while overlays / LED / scorecard / tournament + match APIs stand still, two
                                                   # accounts and several matches, graphics, clips, Firestore, a second server on the same database still
                                                   # ON, OFF → the latest whole state once per page that moved (no replay), then patches as always
+NODE_PATH=$(npm root -g) node test/cricket/publish-freeze-full-match-test.js  # 🧊 a WHOLE match scored while frozen, in Chromium (npm install
+                                                  # --no-save gsap): the real Cricket Panel 3 signed in, the real overlay / live scorecard / tournament
+                                                  # page open; over 1 normal, then frozen for the rest of innings 1, the innings break, the chase and the
+                                                  # saved result — panel connected, every ball stored, every public page and API still as before (also
+                                                  # reloaded); OFF → the finished match everywhere without a reload, the website word for word what a
+                                                  # control match (same balls, never frozen) shows: scorecard, ball by ball, points table, leaderboards;
+                                                  # and nobody else is told: the panel's messages and events = the control's, no public page or answer
+                                                  # has a word of a freeze / the owner / the admin, a non-owner gets a plain "Access Denied"
 NODE_PATH=$(npm root -g) node test/cricket/overlay-idle-test.js  # 🧊 the overlay at rest as vMix draws it (Chromium without a GPU, npm install --no-save
                                                   # gsap): the score bar between balls, after a ball and a WICKET, the TOSS / PLAYING XI / MATCH INTRO /
                                                   # BAT + BOWL CARDS / a player card held on air — nothing animating, no style or layout work, no
