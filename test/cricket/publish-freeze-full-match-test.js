@@ -18,6 +18,10 @@
 //      points table, leaderboards, live list) are exactly what a CONTROL
 //      match — the same deliveries, in another tournament, scored with
 //      publishing never frozen — shows. No ball missing, none twice.
+//   4. nobody else is told: the scoring panel shows the operator exactly the
+//      messages the control panel did and is sent the same events, and no
+//      public page or public answer has a word of a freeze, the owner or
+//      the admin; anyone but the owner asking gets a plain "Access Denied"
 //
 //   node test/cricket/publish-freeze-full-match-test.js
 //   (needs playwright + a chromium, and gsap: npm install --no-save gsap)
@@ -62,6 +66,8 @@ const BALLS_TOTAL = INN1_OVER1.length + INN1_OVER2.length + INN2.length;
 const LIONS = ['Arav', 'Bhavin', 'Chirag', 'Dev', 'Eshan', 'Farhan', 'Gaurav', 'Harsh', 'Ishaan', 'Jay', 'Kunal'];
 const TIGERS = ['Lalit', 'Manav', 'Nikhil', 'Om', 'Pranav', 'Qadir', 'Rohan', 'Sahil', 'Tanmay', 'Uday', 'Varun'];
 const BOWLERS = { 1: [['Lalit', 'b1'], ['Manav', 'b2']], 2: [['Jay', 'a10'], ['Kunal', 'a11']] };
+// words that would tell someone publishing was stopped, or by whom
+const TELL = /freez|frozen|owner|admin|paused|band kiya|publishing (is )?(off|stopped)|stopped by/i;
 
 (async () => {
   const { port, mem } = await bootServer({ idTokens: { 'tok-owner': { uid: OWNER.uid, email: OWNER.email } }, users: F.EMAIL_OF });
@@ -99,6 +105,10 @@ const BOWLERS = { 1: [['Lalit', 'b1'], ['Manav', 'b2']], 2: [['Jay', 'a10'], ['K
       window.__drops = 0; window.__connects = 0;
       socket.on('disconnect', () => { window.__drops++; });
       socket.io.on('reconnect', () => { window.__connects++; });
+      // every message the operator is shown, and every event the panel is sent
+      window.__toasts = []; const shown = toast;
+      toast = function(m){ try { window.__toasts.push(String(m)); } catch(e){} return shown.apply(this, arguments); };
+      window.__pev = new Set(); socket.onAny((ev) => window.__pev.add(ev));
       state.matchMode = 'tournament'; state.leagueName = tour; state.matchLeague = tour;
       state.teamA.name = 'Lions XI'; state.teamA.short = 'LIO'; state.teamA.color = '#0b4ea2';
       state.teamB.name = 'Tigers XI'; state.teamB.short = 'TIG'; state.teamB.color = '#c8102e';
@@ -196,7 +206,7 @@ const BOWLERS = { 1: [['Lalit', 'b1'], ['Manav', 'b2']], 2: [['Jay', 'a10'], ['K
     table: ((v.tournament && v.tournament.pointsTable) || []).map(t => [t.team || t.name, t.played, t.won, t.lost, t.points]) } : v;
 
   async function newTournament(name){
-    const r = await request(port, 'POST', `/api/league/${encodeURIComponent(name)}/info?uid=${WORK.uid}`, { create: true, info: { season: '2026', shortName: 'FZ' } });
+    const r = await request(port, 'POST', `/api/league/${encodeURIComponent(name)}/info?uid=${WORK.uid}`, { create: true, info: { season: '2026', shortName: 'MC' } });
     return r.json && r.json.token;
   }
   const record = (tmid) => mem.collection('matchRecords').findOne({ matchId: tmid });
@@ -207,7 +217,7 @@ const BOWLERS = { 1: [['Lalit', 'b1'], ['Manav', 'b2']], 2: [['Jay', 'a10'], ['K
   /* CONTROL: the same match, publishing never frozen                 */
   /* ================================================================ */
   console.log('\n=== control: the same match, publishing never frozen ===');
-  const TOUR_C = 'Control Full Cup', ROOM_C = 'CTLFULL1';
+  const TOUR_C = 'Azad Maidan Cup', ROOM_C = 'AZMFULL1';
   const TOKEN_C = await newTournament(TOUR_C);
   ok('control tournament created', !!TOKEN_C);
   const PC = await openPanel(ROOM_C, TOUR_C);
@@ -232,7 +242,7 @@ const BOWLERS = { 1: [['Lalit', 'b1'], ['Manav', 'b2']], 2: [['Jay', 'a10'], ['K
   /* FROZEN: over 1 normal, then the rest of the match frozen          */
   /* ================================================================ */
   console.log('\n=== 1. the first over, publishing normal ===');
-  const TOUR_F = 'Freeze Full Cup', ROOM_F = 'FRZFULL1';
+  const TOUR_F = 'Shivaji Park Cup', ROOM_F = 'SPKFULL1';
   const TOKEN_F = await newTournament(TOUR_F);
   ok('tournament created', !!TOKEN_F);
   const PF = await openPanel(ROOM_F, TOUR_F);
@@ -320,6 +330,26 @@ const BOWLERS = { 1: [['Lalit', 'b1'], ['Manav', 'b2']], 2: [['Jay', 'a10'], ['K
   ok('the control\'s overlay, once its innings-break card is done, shows the same final score', await until(async () => (await ovScore(pubC.OV)) === FINAL, 60000), await ovScore(pubC.OV));
   const after = await panelNow(PF);
   eq('the panel never reconnected', [after.connected, after.drops, after.reconnects], [true, 0, 0]);
+
+  console.log('\n=== 4. nobody else is told anything ===');
+  // The scorers (other accounts) and viewers see no word of a freeze, of the
+  // owner or of the admin: the panel shows exactly the messages and gets
+  // exactly the events the control panel did, and no public page or public
+  // answer carries any trace of it.
+  const panelSeen = (P, tour) => P.evaluate((tour) => ({ toasts: window.__toasts.map(t => t.split(tour).join('TOUR')), events: [...window.__pev].sort(),
+    words: [...new Set((document.body.innerText.match(/\b\w*(freez|frozen|owner|admin|paus|publish|resum)\w*\b/gi) || []).map(w => w.toLowerCase()))].sort() }), tour);
+  const seenF = await panelSeen(PF, TOUR_F), seenC = await panelSeen(PC, TOUR_C);
+  eq('the panel showed the operator no message the control panel did not', seenF.toasts.filter(t => !seenC.toasts.includes(t)), []);
+  ok('…none of its messages speaks of a freeze, the owner or the admin', !seenF.toasts.some(t => TELL.test(t)), seenF.toasts.filter(t => TELL.test(t)).join(' | '));
+  eq('the panel was sent no event the control panel was not', seenF.events.filter(e => !seenC.events.includes(e)), []);
+  eq('the panel\'s page reads the same words as the control\'s (freeze / owner / admin / paused / publish / resume)', seenF.words, seenC.words);
+  const pubTexts = { overlay: await pageText(pubF.OV), scorecard: await pageText(pubF.SC), tournament: await pageText(MP) };
+  eq('no public page says anything of it', Object.entries(pubTexts).filter(([, t]) => TELL.test(t)).map(([k, t]) => k + ': ' + (t.match(TELL) || [])[0]), []);
+  eq('no public answer carries anything of it (before, during, after)', [viewBefore, viewDuring, viewAfter].map(v => (JSON.stringify(v).match(/freez|frozen|publishGen|globalPublish/i) || [null])[0]), [null, null, null]);
+  const pubEv = await pubF.OV.evaluate(() => [...new Set(window.__ev)].sort());
+  ok('the overlay was sent no event about it', !pubEv.some(e => /freez|frozen|publish|owner|admin/i.test(e)), pubEv.join(','));
+  const asCreator = await request(port, 'GET', '/api/admin/publish-freeze', null, {});
+  eq('anyone but the owner asking for the switch: a plain "Access Denied", nothing more', [asCreator.status, asCreator.json], [403, { success: false, error: 'Access Denied' }]);
   ok('no page errors', errors.length === 0, errors.slice(0, 5).join(' | '));
 
   console.log(`\n${pass} passed, ${fail} failed`);

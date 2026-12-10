@@ -118,7 +118,9 @@ NODE_PATH=$(npm root -g) node test/cricket/publish-freeze-full-match-test.js  # 
                                                   # page open; over 1 normal, then frozen for the rest of innings 1, the innings break, the chase and the
                                                   # saved result — panel connected, every ball stored, every public page and API still as before (also
                                                   # reloaded); OFF → the finished match everywhere without a reload, the website word for word what a
-                                                  # control match (same balls, never frozen) shows: scorecard, ball by ball, points table, leaderboards
+                                                  # control match (same balls, never frozen) shows: scorecard, ball by ball, points table, leaderboards;
+                                                  # and nobody else is told: the panel's messages and events = the control's, no public page or answer
+                                                  # has a word of a freeze / the owner / the admin, a non-owner gets a plain "Access Denied"
 NODE_PATH=$(npm root -g) node test/cricket/overlay-idle-test.js  # 🧊 the overlay at rest as vMix draws it (Chromium without a GPU, npm install --no-save
                                                   # gsap): the score bar between balls, after a ball and a WICKET, the TOSS / PLAYING XI / MATCH INTRO /
                                                   # BAT + BOWL CARDS / a player card held on air — nothing animating, no style or layout work, no
