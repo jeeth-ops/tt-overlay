@@ -7277,6 +7277,14 @@ function setBreakItem(slot, item){
 // "Start Next Innings" — never claimed here). The "runs + 1" target only
 // genuinely applies to limited overs, where the very next innings IS
 // always the run chase.
+// 📜 Law 14.1: the 1st-innings lead that lets the side batting first make the
+// other follow on — by the match length set on the panel (5 days unless
+// set; one day less when Day 1 was lost without a ball, Law 14.3).
+function followOnLeadOf(s){
+  const d0 = Math.round(Number(s.testDays));
+  const d = Math.max(1, (d0 >= 1 && d0 <= 5 ? d0 : 5) - (s.testDay1Lost ? 1 : 0));
+  return d >= 5 ? 200 : d >= 3 ? 150 : d === 2 ? 100 : 75;
+}
 function renderBreakSeg(s, o){
   const batKey = s.battingTeam === 'B' ? 'B' : 'A', nextKey = batKey === 'A' ? 'B' : 'A';
   const inn = s.inningsNumber || 1, runs = s.score?.runs ?? 0;
@@ -7296,6 +7304,10 @@ function renderBreakSeg(s, o){
     else if(inn === 3 && lt && (lt.tied || lt.team === batKey)) a = { lbl: 'Target', val: lt.tied ? 1 : lt.amount + 1, unit: `${next} to win` };
     else if(lt && !lt.tied) a = { lbl: `${teamShortOf(s, lt.team)} lead by`, val: lt.amount, unit: `run${lt.amount === 1 ? '' : 's'}` };
     else a = { lbl: 'Scores', val: 'LEVEL', word: true, unit: '' };
+    // after the 2nd innings: the side batting first led by enough to make
+    // the other follow on — its captain's call, made at Start Next Innings
+    if(inn === 2 && lt && !lt.tied && lt.team !== batKey && lt.amount >= followOnLeadOf(s))
+      b = { lbl: 'Follow-on', val: 'AVAILABLE', word: true, unit: `${teamShortOf(s, lt.team)} may enforce · ${followOnLeadOf(s)}+ lead` };
   } else {
     const target = runs + 1;
     a = { lbl: 'Target', val: target, unit: o.oversLimit ? `${next} · ${o.oversLimit} over${o.oversLimit === 1 ? '' : 's'}` : `${next} to win` };

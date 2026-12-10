@@ -3539,6 +3539,20 @@
           <span>Super Over if the match is tied</span>
           <label class="switch"><input type="checkbox" id="ms-superover"><span class="slider"></span></label>
         </div>
+        <div class="ms-custom" id="ms-test-days-wrap" style="display:none">
+          <label for="ms-test-days">Match length <span class="ms-opt">Test — sets the follow-on lead (Law 14)</span></label>
+          <select id="ms-test-days">
+            <option value="5">5 days — follow-on at a 200-run lead</option>
+            <option value="4">4 days — follow-on at 150</option>
+            <option value="3">3 days — follow-on at 150</option>
+            <option value="2">2 days — follow-on at 100</option>
+            <option value="1">1 day — follow-on at 75</option>
+          </select>
+          <div class="ms-toggle" id="ms-day1-lost-row">
+            <span>No play at all on Day 1 <small class="ms-opt">— the follow-on counts the days left (Law 14.3)</small></span>
+            <label class="switch"><input type="checkbox" id="ms-day1-lost"><span class="slider"></span></label>
+          </div>
+        </div>
         <div class="ms-rules" id="ms-rules"></div>
       </section>
 
@@ -6925,6 +6939,32 @@ const FORMAT_RULES = {
   Custom:{ oversPerInnings: 20,       powerplayEnd: 6,    lastOverFrom: 20,   ballsPerOver: 6, maxWickets: 10, inningsCount: 2, freeHitOnNoBall: true,  superOverEnabled: true,  followOnDeficit: null }
 };
 
+/* 📜 THE FOLLOW-ON — Law 14 (MCC Laws of Cricket, 2017 Code; the ICC Test
+   Match Playing Conditions use the 5-day figure).
+     14.1 In a two-innings match the side batting first may require the other
+          side to follow their innings (bat again straight away) when it leads
+          on the first innings by at least
+            200 runs in a match of 5 days or more,
+            150 runs in a match of 3 or 4 days,
+            100 runs in a 2-day match,
+             75 runs in a 1-day match.
+     14.2 Its captain tells the other captain and the umpires; once told, the
+          decision cannot be changed.
+     14.3 If there is no play at all on the first day, 14.1 goes by the days
+          left from the first day of play (that day counts as a whole day).
+   The lead counts whole innings totals (penalty runs included). The side
+   that follows on bats the 3rd innings; after it, the side that has batted
+   twice is checked for an innings defeat before any 4th innings. */
+const TEST_DAYS_DEFAULT = 5;
+function followOnLeadFor(days){
+  const d = Math.round(Number(days)) || TEST_DAYS_DEFAULT;
+  return d >= 5 ? 200 : d >= 3 ? 150 : d === 2 ? 100 : 75;
+}
+// The days the follow-on is counted on: the match length set in Match Setup,
+// one less when Day 1 was lost entirely (Law 14.3).
+function testDaysScheduled(){ const d = Math.round(Number(state.testDays)); return d >= 1 && d <= 5 ? d : TEST_DAYS_DEFAULT; }
+function testDaysForFollowOn(){ return Math.max(1, testDaysScheduled() - (state.testDay1Lost ? 1 : 0)); }
+
 /* Super Over procedure. Defaults mirror the current ICC T20I
    playing conditions (one over per side, a maximum of six legal
    balls, the innings also ending on the SECOND wicket, and the
@@ -6950,6 +6990,7 @@ function matchRules(){
   const base = FORMAT_RULES[state.format] || FORMAT_RULES.T20;
   const resolved = { ...base };
   if(state.format === 'Custom' && state.customOvers) resolved.oversPerInnings = state.customOvers;
+  if(state.format === 'Test'){ resolved.testDays = testDaysForFollowOn(); resolved.followOnDeficit = followOnLeadFor(resolved.testDays); }
   if(state.customMaxWickets) resolved.maxWickets = state.customMaxWickets;
   if(typeof state.customSuperOverEnabled === 'boolean') resolved.superOverEnabled = state.customSuperOverEnabled;
   resolved.superOver = { ...SUPER_OVER_RULES_DEFAULT, ...(state.superOverRules || {}) };
@@ -8021,6 +8062,14 @@ function defaultState(){
     // declaration / target logic below.
     inningsNumber: 1,
     inningsArchive: [],
+    // 📜 Test only: the match length in days (1–5) — the follow-on lead
+    // depends on it (Law 14.1) — and whether Day 1 was lost without a ball
+    // (Law 14.3). followOn: the decision at the end of the 2nd innings when
+    // the side batting first led by enough — { enforced, lead, need, days,
+    // by, team } — else null.
+    testDays: TEST_DAYS_DEFAULT,
+    testDay1Lost: false,
+    followOn: null,
     // Test-only: current batting side has closed their innings early
     // (captain's declaration) rather than being bowled out or running out
     // of overs.
@@ -19940,6 +19989,8 @@ document.getElementById('next-innings-btn').addEventListener('click', () => {
     runs: state.score.runs, wickets: state.score.wickets,
     overs: fmtOvers(state.score.overs, state.score.balls),
     declared: !!state.declared,
+    // 📜 the 3rd innings of a side made to follow on (Law 14)
+    ...(state.inningsNumber === 3 && state.followOn && state.followOn.enforced ? { followOn: true } : {}),
     // Snapshot this innings' extras before the running counter gets reset
     // below — needed since, in a Test, the same team's key gets reused for
     // their 2nd innings and would otherwise mix the two innings' totals.
@@ -19961,12 +20012,21 @@ document.getElementById('next-innings-btn').addEventListener('click', () => {
     state.target = null;
   } else if(state.inningsNumber === 2){
     const inn1 = state.inningsArchive[0], inn2 = state.inningsArchive[1];
-    const deficit = inn1.runs - inn2.runs;
-    let followOn = false;
-    if(matchRules().followOnDeficit && deficit >= matchRules().followOnDeficit){
-      followOn = confirm(`${teamLabel(inn1.team)} lead by ${deficit} runs after the 1st innings — enforce the follow-on and send ${teamLabel(inn2.team)} straight back in?\n\nOK = enforce follow-on (${teamLabel(inn2.team)} bats again)\nCancel = ${teamLabel(inn1.team)} bats again instead`);
+    const lead = inn1.runs - inn2.runs;
+    const R = matchRules(), need = R.followOnDeficit;
+    let enforce = false;
+    state.followOn = null;
+    // 📜 Law 14.1: only the side that batted first, and only with the lead
+    // the match length asks for. The captain's choice (14.2) — asked here,
+    // recorded, and final for this innings (Undo takes the whole step back).
+    if(need && lead >= need){
+      enforce = confirm(`📜 FOLLOW-ON — ${teamLabel(inn1.team)} lead by ${lead} runs on the 1st innings.\n`
+        + `${need} is enough in a ${R.testDays}-day match (Law 14), so ${teamLabel(inn1.team)}'s captain may make ${teamLabel(inn2.team)} follow on.\n\n`
+        + `OK = ENFORCE THE FOLLOW-ON: ${teamLabel(inn2.team)} bat again now, ${lead} behind\n`
+        + `Cancel = no follow-on: ${teamLabel(inn1.team)} bat their 2nd innings`);
+      state.followOn = { enforced: !!enforce, lead, need, days: R.testDays, by: inn1.team, team: inn2.team };
     }
-    nextTeam = followOn ? inn2.team : inn1.team;
+    nextTeam = enforce ? inn2.team : inn1.team;
     state.target = null;
   } else if(state.inningsNumber === 3){
     // The side that just finished has now batted twice — check for an
@@ -20051,10 +20111,14 @@ document.getElementById('next-innings-btn').addEventListener('click', () => {
     toast(`ℹ️ ${carriedPenalty} penalty run${carriedPenalty === 1 ? '' : 's'} carried into ${teamLabel(nextTeam)}'s innings (Law 18.11)`);
   }
 
-  const subText = isTest ? `Innings ${state.inningsNumber}${state.target ? ' — Target: ' + state.target : ''}` : `Target: ${state.target}`;
+  const fo = isTest && state.inningsNumber === 3 && state.followOn;
+  const subText = fo && fo.enforced ? `${teamLabel(fo.team)} follow on — ${fo.lead} behind`
+    : isTest ? `Innings ${state.inningsNumber}${state.target ? ' — Target: ' + state.target : ''}` : `Target: ${state.target}`;
   fireEvent('INNINGS_BREAK', 'INNINGS BREAK', subText, 4000);
   pushState(true, true);
-  toast(isTest
+  toast(fo && fo.enforced ? `📜 Follow-on enforced — ${teamLabel(fo.team)} bat again, ${fo.lead} behind (innings 3)`
+    : fo ? `📜 No follow-on — ${teamLabel(fo.by)} bat again, ${fo.lead} ahead (innings 3)`
+    : isTest
     ? `Innings ${state.inningsNumber} started (${teamLabel(nextTeam)} batting)${state.target ? ' — target ' + state.target : ''}`
     : `2nd innings started — target ${state.target}`);
 });
@@ -20066,6 +20130,19 @@ document.getElementById('next-innings-btn').addEventListener('click', () => {
    so every downstream graphic and record behaves exactly as if
    the side had been bowled out, just tagged "DECLARED" instead.
    ============================================================ */
+// 📜 Test match length + Day 1 lost — the follow-on lead (Law 14).
+['ms-test-days', 'ms-day1-lost'].forEach(id => {
+  const el = document.getElementById(id);
+  if(!el) return;
+  el.addEventListener('change', () => {
+    if(id === 'ms-test-days') state.testDays = Math.min(5, Math.max(1, Number(el.value) || TEST_DAYS_DEFAULT));
+    else state.testDay1Lost = !!el.checked;
+    if(testDaysScheduled() < 2) state.testDay1Lost = false;
+    saveLocal(); pushState(true);
+    if(typeof renderMatchSetup === 'function') renderMatchSetup();
+    toast(`📜 ${testDaysForFollowOn()}-day follow-on: a ${followOnLeadFor(testDaysForFollowOn())}-run lead (Law 14)`);
+  });
+});
 document.getElementById('declare-btn').addEventListener('click', () => {
   if(state.format !== 'Test') return;
   if(isInningsOver()){ toast('This innings is already over'); return; }
@@ -21749,13 +21826,20 @@ function renderMatchSetup(){
   if(!wk.options.length) wk.innerHTML = [10, 9, 8, 7, 6, 5, 4, 3, 2, 1].map(n => `<option value="${n}">${n === 10 ? '10 (all out)' : n}</option>`).join('');
   wk.value = String(state.customMaxWickets || 10);
   const R = matchRules();
+  const tdw = document.getElementById('ms-test-days-wrap');
+  if(tdw){
+    tdw.style.display = state.format === 'Test' ? '' : 'none';
+    const tds = document.getElementById('ms-test-days'); if(tds && document.activeElement !== tds) tds.value = String(testDaysScheduled());
+    const d1 = document.getElementById('ms-day1-lost'); if(d1) d1.checked = !!state.testDay1Lost;
+    const d1r = document.getElementById('ms-day1-lost-row'); if(d1r) d1r.hidden = testDaysScheduled() < 2;
+  }
   const so = document.getElementById('ms-so-row');
   so.hidden = state.format === 'Test';
   document.getElementById('ms-superover').checked = !!R.superOverEnabled;
   document.getElementById('ms-impact').checked = !!state.impactPlayerEnabled;
   const msWagon = document.getElementById('ms-wagon'); if(msWagon) msWagon.checked = wwOn();
   const rules = state.format === 'Test'
-    ? ['2 innings each', 'No over limit', `Follow-on ${R.followOnDeficit || 200}`, 'No free hit']
+    ? [`${testDaysScheduled()}-day match`, '2 innings each', 'No over limit', `Follow-on ${R.followOnDeficit || 200}${state.testDay1Lost ? ' (Day 1 lost)' : ''}`, 'No free hit']
     : [`${R.oversPerInnings} overs`, `${R.ballsPerOver}-ball overs`, `${R.maxWickets} wickets`, ...(R.freeHitOnNoBall ? ['Free hit'] : []), R.superOverEnabled ? 'Super Over on' : 'No Super Over'];
   document.getElementById('ms-rules').innerHTML = rules.map(r => `<span>${escapeHtmlPanel(r)}</span>`).join('');
   // 3 · teams
@@ -24143,7 +24227,7 @@ document.addEventListener('keydown', (e) => {
 <script src="/cricket-remote-host.js?v=1"></script>
 <!-- 🟢 WHATSAPP MATCH SHARE — beside Phone Remote: a match card (two real QR codes) + a WhatsApp message
      with the match, scorecard and website links, made from this match (cricket-share.js) -->
-<script src="/cricket-share.js?v=2"></script>
+<script src="/cricket-share.js?v=3"></script>
 <!-- 🏷️ CLIENT SCORECARD — beside WhatsApp Match Share: this match's scorecard in a client's own branding (client-scorecard-panel.js) -->
 <script src="/client-scorecard-panel.js?v=1"></script>
 <script src="/cricket-motion.js?v=2" defer data-cm-tick="disp-overs,disp-crr,disp-rrr,disp-partnership,disp-balls-left,disp-bowler-overs,disp-bowler-maidens,disp-bowler-runs,disp-bowler-wkts,lc-striker-fig,lc-nonstriker-fig,lc-bowler-fig,lc-thisover-runs"></script>

@@ -69,6 +69,14 @@ function decodeAll(buf){
     const yA = Math.max(0, Math.floor(Math.min(...ys)) - 24), yB = Math.min(h, Math.ceil(Math.max(...ys)) + 24);
     for(let y = yA; y < yB; y++) for(let x = x0; x < x1; x++){ const i = (y * W + x) * 4; data[i] = data[i + 1] = data[i + 2] = 255; }
   }
+  // jsQR can miss both codes on a busy full-width strip that it reads one by
+  // one: then each half is read by itself
+  if(found.length < 2) for(const [xa, xb] of [[0, W >> 1], [W >> 1, W]]){
+    const w = xb - xa, part = new Uint8ClampedArray(w * h * 4);
+    for(let y = 0; y < h; y++) for(let x = 0; x < w; x++){ const si = ((y0 + y) * W + xa + x) * 4, di = (y * w + x) * 4; part[di] = png.data[si]; part[di + 1] = png.data[si + 1]; part[di + 2] = png.data[si + 2]; part[di + 3] = 255; }
+    const r = jsQR(part, w, h);
+    if(r && !found.some(f => f.text === r.data)) found.push({ x: xa + r.location.topLeftCorner.x, text: r.data });
+  }
   return { size: [W, H], codes: found.sort((a, b) => a.x - b.x).map(f => f.text) };
 }
 
@@ -264,6 +272,59 @@ function decodeAll(buf){
     const dB = decodeAll(await cardPng(pb));
     ok(dB.codes[0] === B.links.match && dB.codes[1] === B.links.scorecard, '…the card\'s first code is then the MATCH CENTRE (the match\'s own page)', JSON.stringify(dB));
     ok(/Parel SC/i.test(await viewer(B.links.match, /Parel SC/i)), 'a viewer of the single match link lands on this match');
+
+    // ---- B2. a Test into Day 3: every day's video link in the message (cricket-panel keeps day links) ----
+    if(file === 'cricket-panel'){
+      const D1 = 'https://www.youtube.com/watch?v=Day1aaaaaa1', D2 = 'https://youtu.be/Day2bbbbbb2', D3 = 'https://www.youtube.com/live/Day3cccccc3';
+      const testDays = async (urls, day) => {
+        await pb.evaluate(([u, d]) => { state.format = 'Test'; state.streamUrl = u[0]; state.streamMoreDays = [u[1] || '', u[2] || '', u[3] || '']; state.dayLabel = d; saveLocal(); pushState(true); window.__matchShare.refresh(); }, [urls, day]);
+        await sleep(900);
+        await pb.waitForFunction(() => { const m = window.__matchShare; return m.checks && m.file && !document.getElementById('msx-busy').classList.contains('on'); }, null, { timeout: 15000 });
+        await sleep(300);
+        return pb.evaluate(() => ({ links: window.__matchShare.links, msg: document.getElementById('msx-msg').value, blockers: window.__matchShare.blockers(),
+          chips: document.getElementById('msx-req').textContent, rows: [...document.querySelectorAll('#msx-links .msx-link .lt b')].map(b => b.textContent) }));
+      };
+      await pb.click('#msx-reset');
+      let T = await testDays([D1, D2, D3], 'DAY 3');
+      ok([[1, D1], [2, D2], [3, D3]].every(([d, u]) => T.msg.includes(`▶️ *WATCH LIVE — DAY ${d}:*\n${u}`)), 'a Test into Day 3: the message has the Day 1, Day 2 and Day 3 links, each under its own WATCH LIVE — DAY n', T.msg);
+      ok(T.msg.indexOf(D1) < T.msg.indexOf(D2) && T.msg.indexOf(D2) < T.msg.indexOf(D3) && T.msg.indexOf(D3) < T.msg.indexOf(T.links.scorecard) && !/WATCH LIVE:\*/.test(T.msg), '…in day order, before the scorecard link', T.msg);
+      ok(/Day 1 video link/.test(T.chips) && /Day 2 video link/.test(T.chips) && /Day 3 video link/.test(T.chips) && T.blockers.length === 0, '…each day\'s link is a compulsory link of the message', T.chips);
+      ok(['Day 1', 'Day 2', 'Day 3'].every(d => T.rows.some(r => r.startsWith(d + ' video link'))), '…and has its own row (with Copy) in the Links section', JSON.stringify(T.rows));
+      const dT3 = decodeAll(await cardPng(pb));
+      ok(T.links.video === D3 && dT3.codes[0] === D3, '…the card\'s WATCH LIVE QR is the day on air (Day 3)', JSON.stringify([T.links.video, dT3]));
+      // a day's link taken out of the message: sharing waits until it is put back
+      await pb.evaluate((u) => { const t = document.getElementById('msx-msg'); t.value = t.value.replace(u, ''); t.dispatchEvent(new Event('input', { bubbles: true })); }, D2);
+      await sleep(150);
+      let st2 = await pb.evaluate(() => ({ b: window.__matchShare.blockers(), chips: document.getElementById('msx-req').innerHTML }));
+      ok(st2.b.some(x => /compulsory link/.test(x)) && /class="no">✕ Day 2 video link/.test(st2.chips), 'Day 2\'s link removed from the message → sharing blocked, Day 2 marked missing', JSON.stringify(st2));
+      await pb.click('#msx-restore'); await sleep(150);
+      st2 = await pb.evaluate(() => ({ b: window.__matchShare.blockers(), msg: document.getElementById('msx-msg').value }));
+      ok(st2.b.length === 0 && st2.msg.includes(`▶️ *WATCH LIVE — DAY 2:*\n${D2}`), 'Put the links back → Day 2\'s link is back with its heading', st2.msg);
+      await pb.evaluate(() => { window.__opened = null; window.open = (u) => { window.__opened = u; return {}; }; });
+      await Promise.all([pb.waitForEvent('download', { timeout: 8000 }), pb.click('#msx-wa')]);
+      const waT = decodeURIComponent(((await pb.evaluate(() => window.__opened)) || '').split('?text=')[1] || '');
+      ok([D1, D2, D3].every(u => waT.includes(u)), 'Open WhatsApp: the message carries all three day links', waT);
+      // the day on air moves back to Day 2: the message still has every day, the QR is Day 2
+      await pb.click('#msx-reset');
+      T = await testDays([D1, D2, D3], 'Day 2 · Session 1');
+      ok([D1, D2, D3].every(u => T.msg.includes(u)) && T.links.video === D2, 'day on air = Day 2: still every day\'s link in the message; the card\'s QR is Day 2', T.links.video);
+      // an edited message: a day's link changed in Match Setup is changed in it too
+      await pb.evaluate(() => { const t = document.getElementById('msx-msg'); t.value = '🔥 DAY 3 TODAY!\n\n' + t.value; t.dispatchEvent(new Event('input', { bubbles: true })); });
+      const D3b = 'https://youtu.be/Day3dddddd3';
+      T = await testDays([D1, D2, D3b], 'DAY 3');
+      ok(T.msg.startsWith('🔥 DAY 3 TODAY!') && T.msg.includes(D3b) && !T.msg.includes(D3) && T.msg.includes(D1) && T.msg.includes(D2) && T.blockers.length === 0, 'an edited message keeps its words; Day 3\'s link changed in Match Setup is changed in it, the other days stay', T.msg);
+      // only Day 1 so far: a plain WATCH LIVE, as before
+      await pb.click('#msx-reset');
+      T = await testDays([D1], 'DAY 1');
+      ok(T.msg.includes('▶️ *WATCH LIVE:*\n' + D1) && !/DAY \d:\*/.test(T.msg) && T.links.video === D1, 'a Test with only the Day 1 link: one plain WATCH LIVE line', T.msg);
+      // a day without a link is left out (Day 2 empty, Day 3 there)
+      T = await testDays([D1, '', D3], 'DAY 3');
+      ok(T.msg.includes(`DAY 1:*\n${D1}`) && T.msg.includes(`DAY 3:*\n${D3}`) && !/DAY 2/.test(T.msg), 'a day with no link (Day 2) is left out; Day 1 and Day 3 are there', T.msg);
+      // the same link typed for two days: once, as DAY 1 & 2
+      T = await testDays([D1, D1, D3], 'DAY 3');
+      ok(T.msg.includes(`▶️ *WATCH LIVE — DAY 1 & 2:*\n${D1}`) && T.msg.split(D1).length === 2, 'the same link for Day 1 and Day 2: in the message once, as DAY 1 & 2', T.msg);
+      await pb.evaluate(() => { state.format = 'ODI'; state.streamUrl = ''; state.streamMoreDays = ['', '', '']; state.dayLabel = ''; saveLocal(); pushState(true); });
+    }
 
     // ---- C. a tournament match before Connect ----
     const pc = await panel(file, 'owner', tourSetup(TOUR, `${tag}-M13`, ['Delhi Capitals', 'Gujarat Titans', 'DC', 'GT'], { no: 13, stage: 'final' }, false));

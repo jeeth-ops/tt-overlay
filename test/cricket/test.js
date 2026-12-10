@@ -530,6 +530,66 @@ eq('innings 2 started', s.inningsNumber, 2);
 eq('no target after the 1st Test innings', s.target, null);
 eq('the other side bats', s.battingTeam, 'B');
 
+head('TEST MATCH — the follow-on (Law 14)');
+const same = (name, a, b) => eq(name, JSON.stringify(a), JSON.stringify(b));
+newMatch('Test');
+eq('a Test is 5 days unless set: follow-on at a 200-run lead', E('matchRules().followOnDeficit'), 200);
+[[4, 150], [3, 150], [2, 100], [1, 75]].forEach(([d, n]) => { E(`state.testDays = ${d}; state.testDay1Lost = false`); eq(`${d}-day match: follow-on at ${n} (Law 14.1)`, E('matchRules().followOnDeficit'), n); });
+E('state.testDays = 5; state.testDay1Lost = true');
+eq('5-day match, no play on Day 1: counted as 4 days → 150 (Law 14.3)', E('matchRules().followOnDeficit'), 150);
+E('state.testDays = 2; state.testDay1Lost = true');
+eq('2-day match, Day 1 lost: a 1-day match → 75', E('matchRules().followOnDeficit'), 75);
+newMatch('ODI');
+eq('no follow-on outside a Test', E('matchRules().followOnDeficit'), null);
+// the end of the 2nd innings: A made r1, B are all out for r2
+function secondInningsOver(days, r1, r2, answer){
+  newMatch('Test');
+  E(`
+    state.testDays = ${days};
+    state.inningsArchive = [{ no:1, team:'A', runs:${r1}, wickets:10, overs:'100.0', extras: EMPTY_EXTRAS() }];
+    state.inningsNumber = 2; state.battingTeam = 'B';
+    state.score = { runs:${r2}, wickets:10, overs:60, balls:0 };
+    window.__asked = null; confirm = (m) => { window.__asked = m; return ${answer}; };
+    updateBallButtonsState();
+  `);
+  E('document.getElementById("next-innings-btn").click()');
+  return { s: S(), asked: E('window.__asked') };
+}
+const endInnings = (runs) => { E(`state.score = { runs:${runs}, wickets:10, overs:50, balls:0 }; updateBallButtonsState(); document.getElementById("next-innings-btn").click();`); return S(); };
+let fo = secondInningsOver(5, 450, 240, true);
+ok('lead 210 in a 5-day match: the captain is asked', /FOLLOW-ON/.test(fo.asked || '') && /210/.test(fo.asked) && /5-day/.test(fo.asked), fo.asked);
+same('follow-on enforced: innings 3 is the side that just batted', [fo.s.inningsNumber, fo.s.battingTeam, fo.s.target], [3, 'B', null]);
+ok('…the decision is recorded', fo.s.followOn && fo.s.followOn.enforced === true && fo.s.followOn.lead === 210 && fo.s.followOn.need === 200 && fo.s.followOn.by === 'A' && fo.s.followOn.team === 'B', JSON.stringify(fo.s.followOn));
+s = endInnings(150);
+eq('…the side following on still behind after innings 3: an innings defeat', s.matchResultText, 'MI WON BY AN INNINGS AND 60 RUNS');
+same('…its 3rd innings is archived as the follow-on', [s.inningsArchive[2].team, s.inningsArchive[2].followOn], ['B', true]);
+fo = secondInningsOver(5, 450, 240, true);
+s = endInnings(300);
+same('follow-on side gets ahead (240 + 300 v 450): innings 4, the side that batted first chases 91', [s.inningsNumber, s.battingTeam, s.target], [4, 'A', 91]);
+same('…recomputeTarget agrees after a follow-on', [E('recomputeTarget()'), E('state.target')], [false, 91]);
+fo = secondInningsOver(5, 450, 240, true);
+E('restoreHistorySnapshot(history.pop())');
+s = S();
+same('Undo takes the follow-on back: innings 2 over, no decision', [s.inningsNumber, s.battingTeam, s.followOn], [2, 'B', null]);
+fo = secondInningsOver(5, 450, 240, false);
+same('follow-on not enforced: the side that batted first bats again', [fo.s.inningsNumber, fo.s.battingTeam], [3, 'A']);
+ok('…and that choice is recorded too', fo.s.followOn && fo.s.followOn.enforced === false && fo.s.followOn.lead === 210, JSON.stringify(fo.s.followOn));
+s = endInnings(100);
+same('…its 3rd innings is no follow-on; B chase 311', [s.inningsArchive[2].followOn, s.battingTeam, s.target], [undefined, 'B', 311]);
+fo = secondInningsOver(5, 450, 251, true);
+same('lead 199 in a 5-day match: not asked, A bat again', [fo.asked, fo.s.battingTeam, fo.s.followOn], [null, 'A', null]);
+fo = secondInningsOver(5, 450, 250, true);
+ok('a lead of exactly 200: "at least 200" — asked', fo.asked !== null && fo.s.battingTeam === 'B', fo.asked);
+fo = secondInningsOver(3, 300, 140, true);
+ok('3-day match, lead 160: asked (150 needed)', /150/.test(fo.asked || '') && fo.s.battingTeam === 'B', fo.asked);
+fo = secondInningsOver(2, 220, 115, true);
+ok('2-day match, lead 105: asked (100 needed)', /100/.test(fo.asked || '') && fo.s.battingTeam === 'B', fo.asked);
+fo = secondInningsOver(1, 150, 76, true);
+same('1-day match, lead 74: not asked (75 needed)', [fo.asked, fo.s.battingTeam], [null, 'A']);
+fo = secondInningsOver(5, 200, 450, true);
+same('the side batting 2nd ahead: no follow-on (only the side batting first has it)', [fo.asked, fo.s.battingTeam], [null, 'A']);
+E('confirm = () => true');
+
 head('TEST MATCH — 4th innings target');
 newMatch('Test');
 E(`

@@ -5235,11 +5235,19 @@ function superOverInningsNoOf(number, inningsIndex){ return 100 + (Math.max(1, n
 function liveInSuperOver(s){ return !!s && s.phase === 'SUPER_OVER'; }
 function resultLineOf(x){ return (x && (x.matchResultText || x.resultText)) || ''; }
 function _ord(n){ return n === 1 ? '1st' : n === 2 ? '2nd' : n === 3 ? '3rd' : n + 'th'; }
-// "2nd Innings — Lions" / "Super Over 1 — Tigers"
+// 📜 A side made to follow on (Law 14): a Test's 3rd innings batted by the
+// side that batted the 2nd. Read off who batted when, so a saved record
+// shows it as well as the live match.
+function isFollowOnInnings(s, n){
+  if(!s || s.format !== 'Test' || Number(n) !== 3) return false;
+  const t2 = battingTeamForInnings(s, 2), t3 = battingTeamForInnings(s, 3);
+  return (t2 === 'A' || t2 === 'B') && t2 === t3;
+}
+// "2nd Innings — Lions" / "Super Over 1 — Tigers" / "3rd Innings — Lions (f/o)"
 function inningsHeadLabel(s, n){
   const team = teamObj(s, battingTeamForInnings(s, n)) || {};
   const name = team.name || team.short || '';
-  return (isSuperOverInnings(n) ? `Super Over ${superOverNoOfInnings(n)}` : `${_ord(n)} Innings`) + (name ? ' — ' + name : '');
+  return (isSuperOverInnings(n) ? `Super Over ${superOverNoOfInnings(n)}` : `${_ord(n)} Innings`) + (name ? ' — ' + name : '') + (isFollowOnInnings(s, n) ? ' (f/o)' : '');
 }
 // One shape for both sources: { count, innings:[{number, inningsIndex,
 // innings, team, runs, wickets, overs, extras, battingCard, bowlingCard,
@@ -5562,8 +5570,10 @@ function ensureInningsToggle(){
     bar.style.cssText = 'display:flex; gap:6px; margin:-4px 0 2px; flex-wrap:wrap;';
     grid.parentNode.insertBefore(bar, grid);
   }
+  // 📜 a Test's 3rd innings by the side that batted the 2nd: it followed on (Law 14)
+  const fo = (i) => finalMatchData && finalMatchData.format === 'Test' && i.no === 3 && inns.some(x => x.no === 2 && x.team === i.team);
   bar.innerHTML = inns.map(i =>
-    `<button class="cd-tab${i.no === finalActiveInnings ? ' active' : ''}" data-inn="${i.no}" data-team="${i.team}" style="flex:none; padding:6px 14px;">${_ord(i.no)} Innings</button>`
+    `<button class="cd-tab${i.no === finalActiveInnings ? ' active' : ''}" data-inn="${i.no}" data-team="${i.team}" style="flex:none; padding:6px 14px;">${_ord(i.no)} Innings${fo(i) ? ' (f/o)' : ''}</button>`
   ).join('');
   bar.querySelectorAll('button').forEach(btn => btn.addEventListener('click', () => {
     bar.querySelectorAll('button').forEach(b => b.classList.remove('active'));
@@ -7288,9 +7298,13 @@ function renderHero(s){
       if(!lt || lt.tied){
         setText('lead-text', 'Scores level');
       } else {
-        const teamObj2 = teamObj(s, lt.team);
-        const verb = lt.team === s.battingTeam ? 'lead by' : 'trail by';
-        setText('lead-text', `${teamObj2.name || teamObj2.short} ${verb} ${lt.amount} run${lt.amount === 1 ? '' : 's'}`);
+        // said of the side batting: "Lions lead by 40" / "Tigers trail by 40"
+        // (it used to put the LEADING side's name before "trail by") — and
+        // the side following on (Law 14) says so
+        const batObj = teamObj(s, s.battingTeam) || {};
+        const ahead = lt.team === s.battingTeam;
+        const fo = !ahead && isFollowOnInnings(s, s.inningsNumber || 1);
+        setText('lead-text', `${batObj.name || batObj.short} ${ahead ? 'lead by' : 'trail by'} ${lt.amount} run${lt.amount === 1 ? '' : 's'}${fo ? ' · following on' : ''}`);
       }
     } else {
       targetWrap.style.display = 'none';
@@ -8610,7 +8624,7 @@ function ensureLiveInningsToggle(s){
   }
   bar.style.display = 'flex';
   bar.innerHTML = Array.from({length: total}, (_, i) => i + 1).map(n =>
-    `<button class="cd-tab${n === active ? ' active' : ''}" data-inn="${n}" style="flex:none; padding:6px 14px;">${ordinal(n)} Innings${n === total && !liveInSuperOver(s) && !decided ? ' · Live' : ''}</button>`
+    `<button class="cd-tab${n === active ? ' active' : ''}" data-inn="${n}" style="flex:none; padding:6px 14px;">${ordinal(n)} Innings${isFollowOnInnings(s, n) ? ' (f/o)' : ''}${n === total && !liveInSuperOver(s) && !decided ? ' · Live' : ''}</button>`
   ).join('');
   bar.querySelectorAll('button').forEach(btn => btn.addEventListener('click', () => {
     const n = Number(btn.dataset.inn);
