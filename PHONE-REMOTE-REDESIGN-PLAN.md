@@ -215,3 +215,35 @@ The phone still only presses the laptop's own buttons.
 ### Before any live match
 - **A full staging match.** When the laptop drops a dead line it reconnects the panel's main connection too: it is the same connection. Overlays, vMix and the stream engine should be watched once on staging while the laptop changes network.
 - Then use the new page for one real match with the current page as the fallback. The QR switch is per laptop.
+
+## 7. The wagon wheel on the new page
+
+Only `/cricket-remote-next` changes. The current page `/cricket-remote` is untouched.
+
+### What changed
+- **The ground.** The wheel is drawn as a ground: grass with mowing stripes, the rope, the 30-yard ring, the pitch with stumps, and the batter at the top.
+  - OFF SIDE and LEG SIDE are written on the rim. They are mirrored for a left-hander.
+  - The 30-yard ring is the line between "inner" and "deep".
+- **The heading.** It shows the batter, the bowler ("off Lalit"), the over and what the ball was worth. A FOUR is blue and a SIX is purple.
+  - RHB / LHB and Skip sit in the field's top corners, outside the rope.
+- **Aiming.** With the finger down, the zone under it lights up and its name floats above the finger (for example "DEEP COVER · OFF SIDE · DEEP"). Sliding re-aims. Lifting saves. Lifting outside the ground saves nothing and says so.
+- **FOUR and SIX.** A FOUR runs along the grass to the rope with a "4" mark. A SIX flies over the rope in a curve, with its shadow on the grass and a "6" mark.
+- **Saved.** The line under the wheel turns green ("Deep cover — saved"), with a **Change** button.
+  - The wheel stays up for 3.5 s. It sits above the scoring keys, never on them.
+  - The next ball, another popup or another tab removes it at once.
+  - Change uses the existing "change shot" command: only the last ball's shot can be changed.
+- **Earlier shots.** This batter's earlier shots in these innings show faintly ("N earlier"). A switch turns them off, and the phone remembers the choice.
+- **Over end.** The "Last ball …" line is hidden in the docked wheel, because the heading already names the ball.
+
+### What did not change
+- The same 8 zones × inner / deep.
+- The laptop gets the same x / y and the same delivery id, and decides the zone itself as before.
+- The laptop script only adds two read-only fields to the wheel it sends the phone:
+  - `ball`: who, off whom, the runs text, four or six;
+  - `hist`: this batter's earlier spots.
+  - The current page ignores both.
+
+### Tests
+- `test/cricket/remote-wheel-test.js`: 40 checks per panel, on both panels, in dark and light themes.
+  - It covers the heading, the rim, aiming, lifting outside, saved + Change, the next ball ending the saved wheel, Skip, earlier shots, FOUR, SIX, a left-hander, and the over's last ball handing over to the bowler step.
+  - `SHOTS=dir` saves screenshots of each state.
