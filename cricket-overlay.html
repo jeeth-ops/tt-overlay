@@ -4101,6 +4101,85 @@ function setChaseMode(on){
   }
 }
 
+/* 🏏 THE OVER'S LAST BALL STAYS ON THE STRIP.
+   The panel starts the next over's (empty) strip the instant the over's last
+   ball is scored (state.thisOver = [], the six balls just bowled kept in
+   state.lastCompletedOverBalls), so the strip jumped straight to six empty
+   slots: the last ball was never seen on air, only its runs and the strike.
+   When an over ends in front of this overlay, the strip now keeps the six
+   balls just bowled — last one included — until the over-summary graphic
+   takes the bar off air; the bar comes back with the new over.
+   The summary goes on air only once those six balls have been on the bar for
+   OVER_END_STRIP_MS (gateOverSummary): the panel sends it 2.5 s after the
+   over, so for a run, a dot or an extra it goes straight on. A FOUR, SIX or
+   WICKET off the last ball has its own graphic on the bar, which hides the
+   strip: it yields when the summary comes, as it always has, and the bar then
+   shows the six balls for 2.5 s before the summary.
+   The strip hold also ends if that over is undone (the panel's strip is shown
+   again), the next over's first ball comes, or no summary is on its way 8 s on.
+   Only an over seen ending here: a page opened between overs shows the panel's
+   strip as it is. */
+const OVER_END_STRIP_MS = 2500;
+const OVER_END_STRIP_MAX_MS = 8000;
+let overEndHold = null;    // { key, balls, shownAt, timer }
+let overEndShown = null;   // the over whose summary has taken the bar: no hold for it after that
+let overEndGate = null;    // { d, timer } — a summary waiting for its over's six balls
+const overEndKeyOf = (s) => [s.inningsNumber || 1, s.battingTeam || '', s.score ? s.score.overs : ''].join(':');
+const overSummaryKeyOf = (d) => [d.inningsNo || 1, d.battingKey || '', d.overNumber].join(':');
+function barOffAir(){ try{ return overFlow.holdsBar() || fullBar.holds(); }catch(e){ return false; } }
+function endOverEndHold(shownKey){
+  if(shownKey) overEndShown = shownKey;
+  if(!overEndHold) return;
+  clearTimeout(overEndHold.timer);
+  overEndHold = null;
+}
+function overEndStrip(s){
+  const live = s.thisOver || [];
+  const sc = s.score || {};
+  const done = Array.isArray(s.lastCompletedOverBalls) ? s.lastCompletedOverBalls : [];
+  const between = !live.length && sc.balls === 0 && sc.overs > 0 && done.length > 0;
+  const key = overEndKeyOf(s);
+  if(!between) overEndShown = null;   // an over in play (or one taken back): its end can be shown again
+  if(overEndHold && (!between || overEndHold.key !== key)) endOverEndHold();
+  if(!overEndHold && between && key !== overEndShown && !barOffAir() && lastState && lastState.score
+     && (lastState.inningsNumber || 1) === (s.inningsNumber || 1) && (lastState.battingTeam || '') === (s.battingTeam || '')
+     && lastState.score.overs === sc.overs - 1){
+    const lapse = () => {
+      if(!overEndHold || overEndHold.key !== key) return;
+      if(overEndGate){ overEndHold.timer = setTimeout(lapse, 500); return; }   // its summary is coming: the six balls stay until it does
+      endOverEndHold();
+      // nothing took the bar: show the new over now (a bar that is off air gets it when it is back)
+      if(lastState && lastState.visible !== false && eventState === 'idle' && !overFlow.holdsBar() && !fullBar.holds()) renderState(lastState);
+    };
+    overEndHold = { key, balls: done.slice(), shownAt: Date.now(), timer: setTimeout(lapse, OVER_END_STRIP_MAX_MS) };
+  }
+  return overEndHold ? overEndHold.balls : live;
+}
+// The over summary, once its over's six balls have had their time on the bar.
+function gateOverSummary(d){
+  if(overEndGate){ clearTimeout(overEndGate.timer); overEndGate = null; }
+  const key = overSummaryKeyOf(d);
+  // A graphic still on the bar (the last ball's FOUR / SIX / WICKET) yields
+  // now, as it always has to the summary, and the bar shows the over as it
+  // ended: its six balls, the newest score held back during that graphic.
+  if(eventState !== 'idle' && !barOffAir()){
+    cancelRunningEvent();
+    const s = pendingStateUpdate;
+    pendingStateUpdate = null;
+    if(s && s.visible !== false) renderState(s);
+  }
+  const wait = overEndHold && overEndHold.key === key ? OVER_END_STRIP_MS - (Date.now() - overEndHold.shownAt) : 0;
+  if(wait <= 120){ overFlow.start(d); return; }
+  overEndGate = { d, timer: setTimeout(() => {
+    overEndGate = null;
+    // taken back (Undo) while it waited: nothing goes on air
+    const st = pendingStateUpdate || lastState;
+    if(st && st.score && (st.inningsNumber || 1) === (d.inningsNo || 1)
+       && (st.battingTeam || '') === (d.battingKey || '') && st.score.overs < d.overNumber) return;
+    overFlow.start(d);
+  }, wait) };
+}
+
 function renderState(s){
   if(!s || !Object.keys(s).length) return;
 
@@ -4267,7 +4346,7 @@ function renderState(s){
   // deliveries (plus any extras, which can push it past 6 slots — a legal
   // over is 6 LEGAL balls, so wides/no-balls add extra dots, same as a
   // real scorecard).
-  const thisOver = s.thisOver || [];
+  const thisOver = overEndStrip(s);
   const thisOverKey = JSON.stringify(thisOver);
   if(thisOverKey !== lastState?.__thisOverKey){
     const container = document.getElementById('thisover-row');
@@ -7644,7 +7723,7 @@ function buildOverBallPip(token){
 // shows the card.
 function renderOverSummaryCard(d){
   if(!d) return;
-  overFlow.start(d);
+  gateOverSummary(d);   // after the over's six balls have had their time on the bar (see overEndStrip)
 }
 
 // Paints the card ONLY from the payload it is handed (a snapshot the panel
@@ -8225,6 +8304,7 @@ const overFlow = (() => {
     cancelRunningEvent();             // the last ball's own FOUR/SIX/WICKET graphic yields immediately
     face.fill(d);                     // frozen payload -> DOM, before it becomes visible
     if(!barOut){ barOut = true; if(hasEntered) animateExit(); }
+    endOverEndHold(overSummaryKeyOf(d)); // the bar leaves showing the over's six balls; it comes back with the new over
     playIn();
 
     later(() => { if(run === myRun && phase === 'entering'){ phase = 'holding'; mark('hold-begin'); } }, ENTER_MS());

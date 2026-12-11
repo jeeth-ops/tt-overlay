@@ -16285,9 +16285,11 @@ function superOverLiveCardRows(battingKey, bowlingKey){
   };
 }
 
-/* ⏱ END-OF-OVER GRAPHICS — 2 seconds after the over.
+/* ⏱ END-OF-OVER GRAPHICS — 2.5 seconds after the over.
    The over is saved and on the score bar the instant its last ball is
-   scored (overHistory, the state push: nothing here waits). Only the
+   scored (overHistory, the state push: nothing here waits); the overlay's
+   strip shows that over's six balls, last one included, until the graphic
+   takes the bar off air (overEndStrip in cricket-overlay.html). Only the
    automatic between-overs graphic — Over Summary, Batting card, Bowling card,
    one per over (the overlay rotates them, see overFlow in cricket-overlay.html)
    — goes on air OVER_END_GRAPHICS_DELAY_MS later, painted from the payload
@@ -16297,7 +16299,7 @@ function superOverLiveCardRows(battingKey, bowlingKey){
    back out, so nothing goes on air (a re-bowled last ball schedules its own).
    One pending at a time: a newer over end replaces it; Undo, Reset and
    switching match cancel it. */
-const OVER_END_GRAPHICS_DELAY_MS = 2000;
+const OVER_END_GRAPHICS_DELAY_MS = 2500;
 let pendingOverEnd = null; // { timer, matchId, innings, overNumber, deliveryId, data }
 function cancelPendingOverEndGraphics(){
   if(!pendingOverEnd) return;
@@ -16344,7 +16346,7 @@ function emitOverSummary(overIndexZeroBased, overRuns, overWickets, overBalls){
   const crr = totalBalls > 0 ? (state.score.runs / (totalBalls / 6)) : 0;
   const recentOvers = state.overHistory.filter(o => o.inningsNo === state.inningsNumber).slice(-5);
   const srOf = (p) => (p.balls > 0 ? ((p.runs / p.balls) * 100).toFixed(1) : '0.0');
-  // on air 2 s from now — see END-OF-OVER GRAPHICS above
+  // on air 2.5 s from now — see END-OF-OVER GRAPHICS above
   scheduleOverEndGraphics({
     // Identity of THIS emission + which over/innings/side it belongs to — the
     // overlay uses these to drop duplicate deliveries and never restart the
@@ -17533,7 +17535,7 @@ function recordBall(kind, meta){
     swapStrikeSilent();
   }
 
-  // 🏏 AUTOMATIC RECENT OVER SUMMARY — scheduled exactly once (on air 2 s
+  // 🏏 AUTOMATIC RECENT OVER SUMMARY — scheduled exactly once (on air 2.5 s
   // later, see END-OF-OVER GRAPHICS), the instant the over is GENUINELY complete (overCompletedThisBall, computed above from
   // addLegalBall()'s return value — never on a Wide/No Ball alone). Placed
   // after every mutation this ball can trigger (score, strike swap, bowler
