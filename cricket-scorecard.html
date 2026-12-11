@@ -1125,6 +1125,9 @@
   /* "not out" sits on its own line under the name — same place the dismissal
      text goes for everyone else — so every row lines up the same way. */
   .not-out-tag{ display:flex; align-items:center; gap:5px; color:var(--accent); font-size:10.5px; font-weight:700; margin-top:2px; line-height:1.35; }
+  /* owner only: a "retired hurt" line pressed by mistake, joined in one tap */
+  .rh-join{ display:inline-flex; align-items:center; gap:5px; margin-top:6px; padding:4px 10px; border-radius:999px; border:1px solid var(--accent); background:transparent; color:var(--accent); font:inherit; font-size:11px; font-weight:700; cursor:pointer; }
+  .rh-join:disabled{ opacity:.5; cursor:default; }
   .not-out-tag::before{ content:''; width:4px; height:4px; border-radius:50%; background:var(--accent); flex:none; }
 
   /* ============================================================
@@ -4275,6 +4278,46 @@ function howOutHtml(text){
   if(sfx) parts.push(`<span class="ho-part"><em>${escapeHtml(sfx.replace(/[()]/g,''))}</em></span>`);
   return `<span class="howout">${parts.join('')}</span>`;
 }
+/* 🩹 Owner only, finished matches: Retired Hurt pressed by mistake.
+   • A "retired hurt" line of a batter who has another line in the same
+     innings (she carried on from 0 on a new line): "Join into one line" —
+     the other line keeps its dismissal and gets this line's runs, balls, 4s
+     and 6s.
+   • A batter's only line in the innings saying "(retired hurt, returned)":
+     "Remove this note" — runs, balls and dismissal stay as they are.
+   Both go to the server (fixRetiredHurtLine() in server.js). */
+function rhJoinHtml(b, rows, team, inn, matchId){
+  if(!isOwner || !b || !matchId || (team !== 'A' && team !== 'B')) return '';
+  const k = _apKey(b.name);
+  const mine = (rows || []).filter(r => _apKey(r.name) === k);
+  const at = `data-name="${escapeHtml(b.name)}" data-team="${team}" data-inn="${Number(inn) || 1}" data-match="${escapeHtml(matchId)}"`;
+  if(b.retiredHurt){
+    if(!mine.some(r => r !== b && !r.retiredHurt)) return '';
+    return `<button type="button" class="rh-join" data-rh-join="join" ${at}>Pressed by mistake? Join into one line</button>`;
+  }
+  if((b.retiredHurtCount || 0) > 0 && mine.length === 1){
+    return `<button type="button" class="rh-join" data-rh-join="clearNote" ${at}>Pressed by mistake? Remove this note</button>`;
+  }
+  return '';
+}
+document.addEventListener('click', (e) => {
+  const btn = e.target.closest && e.target.closest('[data-rh-join]');
+  if(!btn || !isOwner) return;
+  e.preventDefault(); e.stopPropagation();
+  const name = btn.dataset.name, matchId = btn.dataset.match, clear = btn.dataset.rhJoin === 'clearNote';
+  const html = clear
+    ? `<div class="em-title">Remove the "retired hurt" note from ${escapeHtml(name)}'s line?</div>
+       <div class="em-sub">Use this when Retired Hurt was pressed by mistake and ${escapeHtml(name)} carried on. Only the "(retired hurt, returned)" note goes. Runs, balls, 4s, 6s and the dismissal stay as they are. Nothing else on the scorecard changes.</div>`
+    : `<div class="em-title">Join ${escapeHtml(name)}'s two lines?</div>
+       <div class="em-sub">Use this when Retired Hurt was pressed by mistake. The "retired hurt" line goes. Its runs, balls, 4s and 6s are added to ${escapeHtml(name)}'s other line in this innings, which keeps its dismissal. Nothing else on the scorecard changes.</div>`;
+  openConfirmModal(html, async () => {
+    const d = await adminApi(`/cricket/match/${encodeURIComponent(matchId)}/${clear ? 'clear-retired-hurt-note' : 'join-retired-hurt'}`, { method:'PUT', body: JSON.stringify({ team: btn.dataset.team, inningsNo: Number(btn.dataset.inn) || 1, name }) });
+    const j = d.row || {};
+    emToast(clear ? `✓ ${name}: note removed` : `✓ ${name}: one line now, ${j.runs || 0} (${j.balls || 0})`);
+    lastSnapshotSignature = null;
+    if(isHistoryMode()) setTimeout(() => loadMatchSnapshot(getMatchId()), 300);
+  }, { confirmLabel: clear ? 'Remove note' : 'Join lines' });
+});
 function battingStatusHtml(b){
   const main = b.retiredHurt
     ? `<span class="howout">${escapeHtml(b.howOut || 'retired hurt')}</span>`
@@ -5613,7 +5656,7 @@ function renderFinalInnings(){
   const nv = (v) => unknown(v) ? '—' : (v || 0);
   const battingBody = document.getElementById('batting-table-body');
   battingBody.innerHTML = bat.length ? bat.map(b => `<tr>
-      <td>${escapeHtml(b.name)}${roleBadgesHtml(b)}${battingStatusHtml(b)}</td>
+      <td>${escapeHtml(b.name)}${roleBadgesHtml(b)}${battingStatusHtml(b)}${(m.winningTeam || m.matchResultText) ? rhJoinHtml(b, bat, team, inn, getMatchId()) : ''}</td>
       <td class="num tabnum">${b.runs||0}</td>
       <td class="num tabnum">${nv(b.balls)}</td>
       <td class="num tabnum">${nv(b.fours)}</td>
@@ -8657,7 +8700,7 @@ function renderTables(s){
   const bk = battingTeamForInnings(s, viewingInnings);
   applyScorecardTeams(teamObj(s, bk), teamObj(s, bk === 'A' ? 'B' : 'A'));
   scImpactLog = impactListOf(s);
-  const key = viewingInnings + '|' + JSON.stringify(bat) + '|' + JSON.stringify(bowl) + '|' + JSON.stringify(scImpactLog);
+  const key = viewingInnings + '|' + JSON.stringify(bat) + '|' + JSON.stringify(bowl) + '|' + JSON.stringify(scImpactLog) + '|' + isOwner;
   if(!changed('tables', key)) return;
 
   const battingBody = document.getElementById('batting-table-body');
@@ -8667,7 +8710,7 @@ function renderTables(s){
     battingBody.innerHTML = bat.map(b => {
       const isStriking = isLive && !liveInSuperOver(s) && !b.out && s.striker && s.striker.name === b.name;
       return `<tr class="${isStriking ? 'on-strike' : ''}">
-        <td>${escapeHtml(b.name)}${roleBadgesHtml(b)}${battingStatusHtml(b)}</td>
+        <td>${escapeHtml(b.name)}${roleBadgesHtml(b)}${battingStatusHtml(b)}${(s.matchWinnerKey || s.matchResultText) ? rhJoinHtml(b, bat, bk, viewingInnings, s.tournamentMatchId) : ''}</td>
         <td class="num tabnum">${b.runs}</td>
         <td class="num tabnum">${b.balls}</td>
         <td class="num tabnum">${b.fours}</td>

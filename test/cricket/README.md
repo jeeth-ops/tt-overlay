@@ -39,6 +39,8 @@ node test/cricket/commentary-wagon-wheel-test.js # Full Commentary: a wagon whee
 node test/highlight-edit.test.js                 # 🎬 pro edit of downloaded highlights: clip tags, title card with the player's team + figures, the band at every cut, no transition sound (clips' own sound kept), no gap at any join, 9:16 Reels, the wagon wheel (each clip's own shot, never over the middle of the picture), segment cache, plain video if the edit fails
 node test/cricket/insert-ball-server-test.js     # Add / Insert / Remove a ball: renumbering, strike, clips, undo, 403
 node test/cricket/insert-ball-ui-test.js         # Add / Insert Ball in Edit Scorecard (owner-only ＋, preview, save)
+node test/cricket/join-retired-hurt-server-test.js  # Retired Hurt pressed by mistake: join the two lines (finished match, room push, refusals)
+node test/cricket/join-retired-hurt-ui-test.js      # …the owner's "Join into one line" button on the scorecard
 node test/cricket/upcoming-match-test.js         # 📅 Upcoming Match (date only) + saved teams, both panels, server registry, tournament page
 node test/cricket/remote-control-test.js         # 📱 Phone Remote: real server + both panels + the phone page in jsdom — QR pairing, 4/6/W/Wide/Undo
                                                   # pressed on the phone are scored by the laptop's own buttons (overlay updated, the laptop's clipper

@@ -99,6 +99,13 @@ function build(world, fnNames, asyncNames, constNames){
     scheduleMatchRecordSync: (uid, matchId, opts) => { world.scheduledSyncs = (world.scheduledSyncs || 0) + 1; return deps.syncMatchRecordFromBalls(uid, matchId, opts); },
     resolveOwnerUidForMatch: async (matchId, hint) => hint || null,
     logAuditAction: async (...a) => world.audits.push(a),
+    // server.js versions the stored record first and guards it; here, only the write
+    writeMatchRecordSafely: async (filter, incoming) => {
+      const d = world.records.docs.find(x => matches(x, filter));
+      world.recordWrites = (world.recordWrites || 0) + 1;
+      if(d) Object.assign(d, clone(incoming));
+      return { lost: [], existed: !!d };
+    },
     verifyIdTokenFull: async (t) => t === 'owner-token' ? { email: 'chhayajeeth@gmail.com', uid: 'owner' } : t === 'other-token' ? { email: 'someone@gmail.com', uid: 'x' } : null,
     require: (m) => m === 'mongodb' ? { ObjectId } : require(m),
     console: { log: () => {} },
