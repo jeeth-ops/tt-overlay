@@ -9,7 +9,7 @@
 // can be skipped and changed, and the order survives a dropped line, a page
 // refresh and a late or repeated answer.
 //
-//   node test/cricket/remote-overend-test.js          (both panels)
+//   node test/cricket/remote-overend-test.js          (both panels, one process each)
 //   PANEL=cricket-panel3 node test/cricket/remote-overend-test.js
 const { rig, sleep, until } = require('./remote-diagnosis/remote-rig.js');
 
@@ -247,8 +247,18 @@ async function rawCmd(Ph, cmd){
 }
 
 (async () => {
-  const panels = process.env.PANEL ? [process.env.PANEL] : ['cricket-panel3', 'cricket-panel'];
-  for(const p of panels) await suite(p);
+  if(!process.env.PANEL){
+    // the server boots once per process: each panel runs in its own
+    const { spawnSync } = require('child_process');
+    let bad = 0;
+    for(const p of ['cricket-panel3', 'cricket-panel']){
+      const r = spawnSync(process.execPath, [__filename], { stdio: 'inherit', env: Object.assign({}, process.env, { PANEL: p }) });
+      if(r.status !== 0) bad++;
+    }
+    console.log(bad ? `\n❌ ${bad} panel(s) failed` : '\n✅ both panels passed');
+    process.exit(bad ? 1 : 0);
+  }
+  await suite(process.env.PANEL);
   console.log(`\n${passed} passed, ${failed} failed`);
   process.exit(failed ? 1 : 0);
 })().catch(e => { console.error(e); process.exit(1); });
