@@ -3626,6 +3626,10 @@
           <span>Wagon wheel after runs <small class="ms-opt">— tap where the ball went, or skip</small></span>
           <label class="switch"><input type="checkbox" id="ms-wagon"><span class="slider"></span></label>
         </div>
+        <div class="ms-toggle" id="ms-pm-row">
+          <span>Bowler type &amp; pitch map <small class="ms-opt">— bowling profile + where each ball pitched, for the analysis and the PDF · off: nothing is asked, nothing already marked is lost</small></span>
+          <label class="switch"><input type="checkbox" id="ms-pitchmap"><span class="slider"></span></label>
+        </div>
         <div class="ms-toggle" id="ms-ba-row">
           <span>Record every ball on this PC <small class="ms-opt">— each ball its own video, in the batter's folder · highlights go to the website as always</small></span>
           <label class="switch"><input type="checkbox" id="ms-ball-archive"><span class="slider"></span></label>
@@ -10703,6 +10707,7 @@ function connect(){
     flushBallOutbox();
     flushUndoQueue();
     if(typeof flushShotQueue === 'function') flushShotQueue();
+    if(typeof pmapFlush === 'function') pmapFlush();
     renderStreamUrlStatus();
     flushBowlerReassignQueue();
     requestMissedCorrections();
@@ -12232,6 +12237,7 @@ function calcBallsLeft(){
 
 function renderPanel(){
   if(typeof renderBatHandPickers === 'function') renderBatHandPickers();
+  if(typeof pmapRender === 'function') pmapRender(); // 🎯 bowler & pitch map card (deferred; hidden while off)
   if(typeof renderSquadSaveStatus === 'function'){ renderSquadSaveStatus('A'); renderSquadSaveStatus('B'); }
   if(typeof renderAtTheCrease === 'function') renderAtTheCrease();
   if(typeof renderTossTeamNames === 'function'){ renderTossTeamNames(); renderStreamUrlStatus(); }
@@ -16461,6 +16467,7 @@ function squadSnapshotOf(t){
 
 function saveMatchToLeague(silent){
   if(state.milestonesHit && state.milestonesHit['match-result'] && typeof wwQueueAllShots === 'function') wwQueueAllShots();
+  if(state.milestonesHit && state.milestonesHit['match-result'] && typeof pmapQueueAll === 'function') pmapQueueAll();
   bindMatchTournament();
   const name = currentMatchTournament();
   if(!name){ if(!silent) toast('Pick or start a tournament first'); return; }
@@ -16529,6 +16536,7 @@ function currentSingleMatches(){
 // entry, never overwriting the previous single match's saved scorecard.
 function saveMatchToSingleHistory(silent){
   if(state.milestonesHit && state.milestonesHit['match-result'] && typeof wwQueueAllShots === 'function') wwQueueAllShots();
+  if(state.milestonesHit && state.milestonesHit['match-result'] && typeof pmapQueueAll === 'function') pmapQueueAll();
   const rec = buildMatchRecordForLeague();
   const key = leagueStorageKey(SINGLE_MATCHES_NAME);
   const matches = currentSingleMatches().slice();
@@ -19692,7 +19700,7 @@ function checkBallOutboxHealth(){
   outboxWarnedAt = Date.now();
   toast(`⏳ ${pending} ball${pending === 1 ? '' : 's'} haven't reached the website yet — they're safe on this laptop and will send themselves when the connection is back. Don't clear this browser.`, 8000);
 }
-setInterval(() => { flushBallOutbox(); checkBallOutboxHealth(); if(typeof flushShotQueue === 'function') flushShotQueue(); }, 8000);
+setInterval(() => { flushBallOutbox(); checkBallOutboxHealth(); if(typeof flushShotQueue === 'function') flushShotQueue(); if(typeof pmapFlush === 'function') pmapFlush(); }, 8000);
 
 function logBallToDb(kind, runsBefore, ballTimestamp, ballIdentity, extraBoundaryEventType, skipAutoClip, ballOutcome){
   const matchId = currentMatchId();
@@ -24323,6 +24331,7 @@ function renderMatchSetup(){
   document.getElementById('ms-superover').checked = !!R.superOverEnabled;
   document.getElementById('ms-impact').checked = !!state.impactPlayerEnabled;
   const msWagon = document.getElementById('ms-wagon'); if(msWagon) msWagon.checked = wwOn();
+  const msPm = document.getElementById('ms-pitchmap'); if(msPm) msPm.checked = pmapOn();
   const msBa = document.getElementById('ms-ball-archive'); if(msBa) msBa.checked = ballArchiveOn();
   const rules = state.format === 'Test'
     ? [`${testDaysScheduled()}-day match`, '2 innings each', 'No over limit', `Follow-on ${R.followOnDeficit || 200}${state.testDay1Lost ? ' (Day 1 lost)' : ''}`, 'No free hit']
@@ -24434,6 +24443,12 @@ function msStartMatch(){
     state.wagonWheelOn = !!e.target.checked;
     if(!state.wagonWheelOn) closeWagonWheel();
     pushState(true);
+  });
+  // 🎯 Bowler type & pitch map: this match only, and independent of the
+  // wagon wheel. Off hides the card and asks for nothing; every mark and
+  // profile already saved stays where it is and shows again when back on.
+  document.getElementById('ms-pitchmap').addEventListener('change', (e) => {
+    pmapSetOn(!!e.target.checked);
   });
   document.getElementById('ms-ball-archive').addEventListener('change', (e) => {
     setBallArchiveOn(!!e.target.checked);
@@ -25184,6 +25199,237 @@ function flushShotQueue(){
     closeWagonWheel();
   }, true);
 })();
+/* ============================================================
+   🎯 BOWLER TYPE & PITCH MAP — optional, OFF unless Match Setup turns it on
+   The look and the numbers are /pitch-map.js (inlined above as PitchMap):
+   the card under the bowler card, the full Pitch Map sheet and the bowling
+   profile editor. This block only connects it to the panel.
+   • state.pitchMapOn — this match's own switch, beside (and independent
+     of) the wagon wheel's. Missing means off, so every older match and
+     every new one starts off. Off hides the card and asks for nothing;
+     every mark and every bowling type already saved stays, and shows again
+     the moment it is turned back on.
+   • A mark lives on its own delivery (ballLog entry .pitch, found by its
+     deliveryId — never by position, so a wide, a no-ball or a corrected
+     ball can never pass it to another) and goes to the server by that id
+     (setBallPitch), queued like the wagon wheel's shots so a dropped line
+     never loses one.
+   • A bowler's type lives on the player — one profile for every match and
+     tournament — looked up once per session, never asked ball by ball.
+   Scoring never waits for any of it, and nothing here changes a score.
+   ============================================================ */
+function pmapOn(){ return !!(state && state.pitchMapOn === true); }
+// (var, not const: renderPanel() can run before this part of the script has)
+var pmapUIRef = null, pmapProfilesRef = null, pmapQueueRef = null;
+var pmapRenderTimer = null, pmapRenderForce = false, pmapPushTimer = null;
+var pmapLastBowlerKey = '', pmapLastSideKey = '', pmapMarks = null;
+var PMAP_MARKS_KEY = 'cricket-ball-pitch-marks';
+function pmapStorage(){ try{ return window.localStorage; }catch(e){ return null; } }
+function pmapProfiles(){
+  if(!pmapProfilesRef && typeof PitchMap !== 'undefined'){
+    pmapProfilesRef = PitchMap.createProfileStore({
+      storage: pmapStorage(),
+      fetch: (url, init) => fetch(url, init),
+      url: (path) => withUid(path),
+      ownerUid: () => currentOwnerUid(),
+      toast: (m, ms) => toast(m, ms),
+      onChange: () => pmapRender(true)
+    });
+  }
+  return pmapProfilesRef;
+}
+function pmapQueue(){
+  if(!pmapQueueRef && typeof PitchMap !== 'undefined'){
+    pmapQueueRef = PitchMap.createPitchQueue({
+      storage: pmapStorage(),
+      emit: (payload, ack) => { if(socket) socket.emit('setBallPitch', payload, ack); },
+      connected: () => !!(socket && socket.connected)
+    });
+  }
+  return pmapQueueRef;
+}
+// on reconnect and every 8 s (beside the shots): marks still on their way
+function pmapFlush(){
+  const q = pmapQueue();
+  if(q && q.size()) q.flush();
+  const p = pmapProfilesRef;
+  if(p && p.pending() && navigator.onLine !== false) p.flush();
+}
+// 🏁 a decided match: every mark goes up once more (storing one again changes nothing)
+var pmapFinalSyncKey = null;
+function pmapQueueAll(){
+  const matchId = currentMatchId();
+  const log = state.ballLog || [];
+  const q = pmapQueue();
+  if(!matchId || !q) return;
+  const marked = log.filter(e => e && e.deliveryId && e.pitch);
+  if(!marked.length) return;
+  const key = `${matchId}|${log.length}|${marked.length}`;
+  if(key === pmapFinalSyncKey) return;
+  pmapFinalSyncKey = key;
+  const queued = new Set(q.items().map(x => x.uid));
+  marked.forEach(e => { if(!queued.has(String(e.deliveryId))) q.put(matchId, e.deliveryId, e.pitch); });
+}
+// This laptop's own marks of this match, by delivery id. An Undo puts back a
+// snapshot of the match taken BEFORE a later mark was made (mark 3.4 after
+// 3.5 was bowled, then undo 3.5): the mark is put back on 3.4 from here.
+// A ball that is gone stays gone — only a delivery still in the log is touched.
+function pmapMarksFor(matchId){
+  if(!pmapMarks || pmapMarks.matchId !== matchId){
+    let saved = null;
+    try{ saved = JSON.parse(localStorage.getItem(PMAP_MARKS_KEY) || 'null'); }catch(e){}
+    pmapMarks = (saved && saved.matchId === matchId && saved.marks && typeof saved.marks === 'object') ? saved : { matchId, marks: {} };
+  }
+  return pmapMarks;
+}
+function pmapRememberMark(matchId, uid, pitch){
+  if(!matchId || !uid) return;
+  const m = pmapMarksFor(matchId);
+  delete m.marks[uid];
+  m.marks[uid] = pitch || null;
+  const ks = Object.keys(m.marks);
+  if(ks.length > 1500) ks.slice(0, ks.length - 1500).forEach(k => { delete m.marks[k]; });
+  try{ localStorage.setItem(PMAP_MARKS_KEY, JSON.stringify(m)); }catch(e){}
+}
+function pmapRepairMarks(){
+  const matchId = currentMatchId();
+  if(!matchId) return false;
+  const m = pmapMarksFor(matchId), marks = m.marks;
+  if(!Object.keys(marks).length) return false;
+  let fixed = false;
+  (state.ballLog || []).forEach(e => {
+    if(!e || !e.deliveryId || !Object.prototype.hasOwnProperty.call(marks, e.deliveryId)) return;
+    const want = marks[e.deliveryId];
+    if(JSON.stringify(e.pitch || null) === JSON.stringify(want || null)) return;
+    if(want) e.pitch = want; else delete e.pitch;
+    fixed = true;
+  });
+  return fixed;
+}
+// one save for several changes made in the same moment (a mark and the batter's hand)
+function pmapPushSoon(){
+  clearTimeout(pmapPushTimer);
+  pmapPushTimer = setTimeout(() => { pmapPushTimer = null; pushState(true); }, 0);
+}
+function pmapSavePitch(entry, pitch){
+  if(!entry) return;
+  const clean = pitch ? PitchMap.cleanPitch(pitch) : null;
+  if(clean) entry.pitch = clean; else delete entry.pitch;
+  const uid = entry.deliveryId;
+  if(uid){
+    // still waiting to be sent itself: it goes with its mark
+    const item = (typeof ballOutbox !== 'undefined' && Array.isArray(ballOutbox)) ? ballOutbox.find(b => b.uid === uid) : null;
+    if(item && item.payload){ if(clean) item.payload.pitch = clean; else delete item.payload.pitch; saveBallOutbox(); }
+    const matchId = (item && item.payload && item.payload.matchId) || currentMatchId();
+    pmapRememberMark(matchId, uid, clean);
+    const q = pmapQueue();
+    if(q && matchId) q.put(matchId, uid, clean);
+  }
+  pmapPushSoon();
+}
+function pmapOrd(n){ return n + ({ 1: 'st', 2: 'nd', 3: 'rd' }[n] || 'th'); }
+function pmapTeam(key){
+  const t = teamObj(key) || {};
+  const color = /^#[0-9a-f]{3,8}$/i.test(t.color || '') ? t.color : '#ff7a00';
+  return { name: t.name || `Team ${key}`, short: t.short || t.name || key, color };
+}
+function pmapFig(r){ return `${fmtOvers(r.overs || 0, r.balls || 0)}-${r.maidens || 0}-${r.runs || 0}-${r.wickets || 0}`; }
+function pmapPlaysNow(p){ return p && p.name && p.isXI !== false && !p.impactOut && !(p.impactSub && !p.impactIn); }
+// The fielding side's bowlers: who is on (first), who has bowled in this
+// innings (or this Super Over), then the side's players whose bowling type
+// is already known — each one tap from the panel's own Set Bowler.
+function pmapBowlerRows(){
+  const key = bowlingTeamKey(), so = inSuperOver();
+  const card = so ? (((state.superOver || {}).bowlingCard || {})[key] || []) : ((state.bowlingCard || {})[key] || []);
+  const live = state.bowler && state.bowler.name ? state.bowler : null;
+  const rows = live ? [{ name: live.name, id: live.id || null, fig: pmapFig(live), active: true }] : [];
+  const has = (p) => rows.some(r => sameBowlerPerson(r, p));
+  card.forEach(r => {
+    if(!r || !r.name || has(r)) return;
+    if(!so && (r.inningsNo || state.inningsNumber) !== state.inningsNumber) return;
+    rows.push({ name: r.name, id: r.id || null, fig: pmapFig(r), active: false });
+  });
+  const prof = pmapProfilesRef;
+  if(prof) rosterPlayers(key).forEach(p => {
+    if(!pmapPlaysNow(p) || has(p) || !prof.get({ name: p.name, id: p.id || null })) return;
+    rows.push({ name: p.name, id: p.id || null, fig: '', active: false });
+  });
+  return rows.slice(0, 16);
+}
+// once per side per session: what the server knows of its players' bowling
+function pmapLookupSide(){
+  const prof = pmapProfiles();
+  if(!prof || !pmapOn()) return;
+  const key = bowlingTeamKey();
+  const want = [];
+  const add = (p) => { if(p && p.name && !want.some(w => sameBowlerPerson(w, p))) want.push({ name: p.name, id: p.id || null }); };
+  if(state.bowler && state.bowler.name) add(state.bowler);
+  rosterPlayers(key).filter(pmapPlaysNow).forEach(add);
+  (state.ballLog || []).forEach(e => { if(e && e.bowler && e.battingTeam && e.battingTeam !== key) add({ name: e.bowler, id: e.bowlerId || null }); });
+  if(want.length) prof.lookup(want);
+}
+function pmapUI(){
+  if(pmapUIRef) return pmapUIRef;
+  if(typeof PitchMap === 'undefined' || !document.getElementById('card-bowler')) return null;
+  pmapUIRef = PitchMap.createPanelUI({
+    anchor: () => document.getElementById('card-bowler'),
+    isOn: pmapOn,
+    balls: () => state.ballLog || [],
+    innings: () => state.inningsNumber || 1,
+    inningsList: () => matchInningsList().map(i => {
+      const t = pmapTeam(i.team);
+      return { no: i.no, label: `${pmapOrd(i.no)} innings · ${t.name}`, short: `${pmapOrd(i.no)} inn · ${t.short}`, team: t.name };
+    }),
+    teamName: (key) => (key === 'A' || key === 'B') ? pmapTeam(key) : null,
+    current: () => {
+      const t = pmapTeam(bowlingTeamKey());
+      const b = state.bowler && state.bowler.name ? { name: state.bowler.name, id: state.bowler.id || null } : null;
+      return { bowler: b, bowlingTeam: t.name, color: t.color, superOver: inSuperOver() };
+    },
+    bowlers: pmapBowlerRows,
+    handOf: (p) => batHandOf(p),
+    // the batter's hand, as the wagon wheel sets it: also on the player's profile
+    setHand: (p, h) => { setBatHand(p, h, { persist: true }); renderBatHandPickers(); if(typeof paintSquadHands === 'function') paintSquadHands(); pmapPushSoon(); },
+    savePitch: pmapSavePitch,
+    chooseBowler: (name, id) => applyBowlerChange(name, id || null),
+    profiles: pmapProfiles(),
+    toast: (m, ms) => toast(m, ms)
+  });
+  return pmapUIRef;
+}
+// Redrawn after every panel render (deferred, and once for several renders);
+// the card itself skips a redraw when nothing it shows has changed.
+function pmapRender(force){
+  if(force) pmapRenderForce = true;
+  if(pmapRenderTimer) return;
+  pmapRenderTimer = setTimeout(() => {
+    pmapRenderTimer = null;
+    const f = pmapRenderForce; pmapRenderForce = false;
+    try{
+      if(pmapRepairMarks()) pmapPushSoon();
+      if(!pmapOn() && !pmapUIRef) return; // never turned on: nothing to draw or hide
+      const ui = pmapUI();
+      if(!ui) return;
+      if(pmapOn()){
+        const b = state.bowler || {};
+        const bk = b.name ? `${b.id || ''}|${String(b.name).trim().toLowerCase()}` : '';
+        if(bk !== pmapLastBowlerKey){ pmapLastBowlerKey = bk; if(bk) ui.bowlerSet({ name: b.name, id: b.id || null }); }
+        const sk = `${currentMatchId() || ''}|${bowlingTeamKey()}`;
+        if(sk !== pmapLastSideKey){ pmapLastSideKey = sk; pmapLookupSide(); }
+      } else { pmapLastBowlerKey = ''; pmapLastSideKey = ''; }
+      ui.render(f);
+    }catch(e){ console.warn('[pitch map]', e); }
+  }, 0);
+}
+function pmapSetOn(on){
+  state.pitchMapOn = !!on;
+  if(!on && pmapUIRef) pmapUIRef.closeSheet();
+  const box = document.getElementById('ms-pitchmap'); if(box) box.checked = !!on;
+  pushState(true);
+  pmapRender(true);
+  toast(on ? '🎯 Bowler type & pitch map on — the card is under the bowler card. Marking a ball is optional; scoring never waits.'
+    : '🎯 Bowler type & pitch map off — every mark and bowling type stays saved, and shows again when it is back on', 4500);
+}
 /* ============================================================
    🔁 IMPACT PLAYER (IPL-style playing condition)
    • Before the match each side may name up to IMPACT_MAX_SUBS substitutes
