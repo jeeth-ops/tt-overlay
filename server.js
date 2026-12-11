@@ -10808,6 +10808,102 @@ adminRouter.put('/cricket/match/:matchId/apply-result', async (req, res) => {
     }
 });
 
+// ================================================================
+// 🩹 RETIRED HURT PRESSED BY MISTAKE — owner only.
+//
+// The operator pressed Retired Hurt by mistake and the batter went on
+// batting on a NEW line from 0 instead of resuming her own, so one innings
+// shows her twice: a "retired hurt" line and her real one. This joins them:
+// the real line gets the first stint's runs, balls, 4s and 6s added and
+// keeps its own dismissal; the "retired hurt" line goes. Nothing else on the
+// scorecard changes. The ball-by-ball log already holds every one of her
+// balls under her name, so a later rebuild from it (any other correction)
+// gives the same single line.
+//
+// Finished matches only: a panel still scoring would save its own copy back.
+// The record is versioned before the write (writeMatchRecordSafely), and
+// the change is audited.
+// ================================================================
+function joinRetiredHurtRows(card, inningsNo, name) {
+    const rows = Array.isArray(card) ? card : [];
+    const key = playerKey(name || '');
+    const inn = Number(inningsNo) || 1;
+    const mine = rows.filter(r => r && (Number(r.inningsNo) || 1) === inn && playerKey(r.name || '') === key);
+    const hurt = mine.filter(r => r.retiredHurt);
+    const rest = mine.filter(r => !r.retiredHurt);
+    if (hurt.length !== 1) return { error: hurt.length ? 'This batter has more than one retired-hurt line in this innings' : 'This batter has no retired-hurt line in this innings' };
+    if (rest.length !== 1) return { error: rest.length ? 'This batter has more than one other line in this innings' : 'This batter has no other line in this innings to join it to' };
+    const h = hurt[0], r = rest[0];
+    const n = (v) => Number(v) || 0;
+    const joined = { ...r, runs: n(h.runs) + n(r.runs), balls: n(h.balls) + n(r.balls), fours: n(h.fours) + n(r.fours), sixes: n(h.sixes) + n(r.sixes) };
+    if (!joined.id && h.id) joined.id = h.id;
+    return { card: rows.filter(x => x !== h).map(x => x === r ? joined : x), removed: h, kept: r, joined };
+}
+
+async function joinRetiredHurtLine(matchId, input, actorEmail) {
+    if (!matchRecordsCollection) return { status: 503, error: 'Database not configured' };
+    input = input || {};
+    const team = input.team === 'A' || input.team === 'B' ? input.team : null;
+    const name = personName(input.name);
+    const inningsNo = Number(input.inningsNo) || 1;
+    if (!team || !name) return { status: 400, error: 'Say which team and which batter' };
+    const rec = await matchRecordsCollection.findOne({ $or: [{ matchId }, { roomId: matchId }] });
+    if (!rec) return { status: 404, error: 'Match not found' };
+    if (!(rec.winningTeam || rec.matchResultText)) {
+        return { status: 409, error: 'This match is still being scored. Join the lines once it has a result: the scoring panel would save its own copy back over it.' };
+    }
+    const cards = rec.battingCard || {};
+    const res = joinRetiredHurtRows(cards[team], inningsNo, name);
+    if (res.error) return { status: 400, error: res.error };
+    const battingCard = { A: cards.A || [], B: cards.B || [] };
+    battingCard[team] = res.card;
+
+    const { _id, ...stored } = rec;
+    const now = Date.now();
+    // ownerCorrectedAt: a later panel save keeps this card (see the panel
+    // save route); liveSyncedAt: open scorecard pages see a change to redraw.
+    await writeMatchRecordSafely({ _id, matchId: rec.matchId }, { ...stored, battingCard, ownerCorrectedAt: now, liveSyncedAt: now }, { reason: 'owner joined a retired-hurt line' });
+    await logAuditAction(actorEmail, 'Owner joined a retired-hurt line',
+        `Match ${rec.matchId} — ${name} (innings ${inningsNo})`,
+        { team, inningsNo, rows: [res.removed, res.kept] }, { team, inningsNo, row: res.joined }, { matchId: rec.matchId });
+
+    // A ?room= scorecard (and the panel) read the match's room: give it the
+    // corrected copy too, but only while that room still holds this match.
+    let roomUpdated = false;
+    const roomId = safeMatchId(rec.roomId || rec.matchId);
+    if (roomId && ballsCollection) {
+        const room = `room-${roomId}`;
+        const rs = await getRoomState(room);
+        if (rs && rs.cricketState && String(rs.cricketState.tournamentMatchId || '') === String(rec.matchId)) {
+            const lookupIds = [...new Set([rec.matchId, rec.roomId].filter(Boolean))];
+            const balls = await ballsCollection.find({ matchId: { $in: lookupIds } }).sort({ innings: 1, over: 1, ballInOver: 1 }).toArray();
+            const next = panelStateFromMatchRecord({ ...rec, battingCard }, balls, rs.cricketState);
+            publishFreeze.holdRoom(room, rs);
+            rs.cricketState = next;
+            emitCricketState(room, next);
+            try { await db.collection('scorvix').doc(roomId).set({ cricketState: next }, { merge: true }); } catch (e) { /* the room copy is already right */ }
+            roomUpdated = true;
+        }
+    }
+    return { matchId: rec.matchId, ownerUid: rec.ownerUid || null, leagueKey: rec.leagueKey || null, team, inningsNo, joined: res.joined, removed: res.removed, roomUpdated };
+}
+
+adminRouter.put('/cricket/match/:matchId/join-retired-hurt', async (req, res) => {
+    try {
+        const matchId = safeMatchId(req.params.matchId);
+        const result = await joinRetiredHurtLine(matchId, req.body || {}, req.ownerEmail);
+        if (result.error) return res.status(result.status || 400).json({ success: false, error: result.error });
+        if (leaguesCollection && result.ownerUid && result.leagueKey) {
+            const league = await leaguesCollection.findOne({ ownerUid: result.ownerUid, leagueKey: result.leagueKey }, { projection: { publicToken: 1 } });
+            if (league && league.publicToken) publicTournamentCache.delete(league.publicToken);
+        }
+        res.json({ success: true, joined: result.joined, roomUpdated: result.roomUpdated });
+    } catch (err) {
+        console.log('Join retired-hurt line error:', err);
+        res.status(500).json({ success: false, error: 'Could not join the lines' });
+    }
+});
+
 // ---- Dashboard ----
 // ================================================================
 // 🛟 RECOVERY CENTRE API  (owner only — see adminRouter.use(requireOwner))
