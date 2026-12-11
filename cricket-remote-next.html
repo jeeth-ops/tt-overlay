@@ -2406,7 +2406,8 @@
     const label = a.hit.label, id = a.svg.dataset.id || '', docked = !!a.svg.closest('#wwdock');
     send({ t: 'ww', x: r1(a.x), y: r1(a.y), id: id || undefined }, null, { done: (res) => {
       if(res && res.ok){
-        if(docked){ wwFoot('ok', `<b>${esc(label)}</b> — saved`, id); wwAfter(); }
+        // (a late answer, the wheel already gone or another ball's: nothing comes back)
+        if(docked && a.svg.isConnected && a.svg.closest('#wwdock.show')){ wwFoot('ok', `<b>${esc(label)}</b> — saved`, id); wwAfter(); }
         // the laptop closes its wheel a moment later; the phone does not wait for it
         const sig = sigOfModal(P.modal);
         setTimeout(() => { if(P.modal && P.modal.id === 'ww-overlay' && sigOfModal(P.modal) === sig){ hiddenSig = sig; lastModalJson = ''; renderModal(P.modal); } }, 450);

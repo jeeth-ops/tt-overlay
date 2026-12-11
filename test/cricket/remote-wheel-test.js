@@ -121,6 +121,8 @@ function ok(name, cond, info){
   const b1 = await lastBall();
   await press(-70, 20); await lift();
   await until(async () => !!(await lastBall()).shot, 5000, 50);
+  // the laptop has it; the phone shows it once the laptop's answer is back
+  await until(async () => /\bok\b/.test((await foot()).cls), 4000, 30);
   const f2 = await foot();
   ok('saved: "Deep cover — saved" with Change', /\bok\b/.test(f2.cls) && /Deep cover/.test(f2.text) && /saved/.test(f2.text) && f2.change, f2);
   const s1 = (await lastBall()).shot;
