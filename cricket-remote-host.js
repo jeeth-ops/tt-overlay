@@ -93,10 +93,48 @@
     const h = el.querySelector('h1, h2, h3, h4');
     return norm(h ? textOf(h) : (el.getAttribute('aria-label') || '')) || 'a window';
   }
+  // 🐛 The end of an over: the panel opens its next-bowler window at once and
+  // the wagon wheel of the last ball a moment later — both stay open, the
+  // wheel on top (z-index), so the LAPTOP asks shot → bowler. The phone was
+  // sent the last open window in page order, and the next-bowler window comes
+  // after the wheel in both panels' pages: the phone asked for the bowler
+  // first and the shot after. The phone now gets them in the order the over
+  // ends — what the ball itself still needs (wicket details, new batter, its
+  // shot), then the next bowler, then the card prompt. It is read from the
+  // laptop's own open windows every time, so a refresh, a reconnect or a
+  // repeated message lands on the same step, and an answer meant for a later
+  // step (a stale "Set bowler") finds nothing to press while the shot is open.
+  const STEP_RANK = { 'ww-overlay': 2, 'newover-modal-overlay': 3, 'midover-bowler-overlay': 3, 'auto-card-modal-overlay': 4 };
   function openOverlay(){
     const list = Array.prototype.filter.call(document.querySelectorAll('[id$="overlay"].show'), el => el.id !== 'cr-remote-overlay');
-    const el = list[list.length - 1];
+    let el = null, best = Infinity;
+    // lowest rank first; among equals, the last in page order (as before)
+    list.forEach(x => { const r = STEP_RANK[x.id] || 1; if(r <= best){ best = r; el = x; } });
     return el ? { el, id: el.id, title: overlayTitle(el) } : null;
+  }
+  // The steps of an over's end, for the phone to show where it is:
+  // [{ k: 'wicket'|'batter'|'shot'|'bowler', state: 'done'|'now'|'next' }] and the
+  // ball they belong to. Only while the next bowler is still to be chosen.
+  const FLOW_OF = { 'wd-overlay': 'wicket', 'wicket-modal-overlay': 'wicket', 'caught-modal-overlay': 'wicket', 'stumped-modal-overlay': 'wicket',
+    'runout-modal-overlay': 'wicket', 'newbat-modal-overlay': 'batter', 'ww-overlay': 'shot', 'newover-modal-overlay': 'bowler' };
+  const FLOW_ORDER = ['wicket', 'batter', 'shot', 'bowler'];
+  let flowSeen = { id: null, steps: new Set() };
+  function overEndFlow(ov){
+    const open = new Set(Array.prototype.filter.call(document.querySelectorAll('[id$="overlay"].show'), el => FLOW_OF[el.id]).map(el => FLOW_OF[el.id]));
+    if(!open.has('bowler')){ if(!open.size) flowSeen = { id: null, steps: new Set() }; return null; }
+    const log = state.ballLog || [];
+    const last = log[log.length - 1] || null;
+    const id = last ? (last.deliveryId || String(log.length)) : null;
+    if(flowSeen.id !== id) flowSeen = { id, steps: new Set() };
+    open.forEach(k => flowSeen.steps.add(k));
+    const now = ov && FLOW_OF[ov.id];
+    const steps = FLOW_ORDER.filter(k => flowSeen.steps.has(k)).map(k => ({ k, state: k === now ? 'now' : open.has(k) ? 'next' : 'done' }));
+    const shotFor = safe(() => (ww && ww.id) || null, null);
+    return {
+      steps,
+      ball: last ? { id: last.deliveryId || null, over: last.over || '', kind: last.ballType || '', runs: last.runs || 0, striker: last.striker || '', strikerId: last.strikerId || '', shot: shotName(last.shot) } : null,
+      shotFor
+    };
   }
   // A popup that stops the next delivery until it is answered.
   function blockingOverlay(){
@@ -350,6 +388,12 @@
       if(typeof WW_ZONES === 'undefined' || typeof wwRange !== 'function' || typeof ww === 'undefined' || !ww) return [];
       return WW_ZONES.map(z => { const [a0, a1] = wwRange(z, ww.hand); return { id: z.id, a0, a1, inner: z.inner, deep: z.deep }; });
     }, []);
+  }
+  // a saved shot in words, as the wheel names it ("Deep cover", "Point")
+  function shotName(sh){
+    if(!sh || !sh.zone) return '';
+    const z = safe(() => (typeof WW_ZONES !== 'undefined' ? WW_ZONES.find(q => q.id === sh.zone) : null), null);
+    return z ? String((sh.depth === 'inner' ? z.inner : z.deep) || sh.zone) : String(sh.zone);
   }
   function serializeOverlay(ov){
     const s = serialize([ov.el]);
@@ -637,7 +681,8 @@
       inningsOver: !!safe(() => isInningsOver(), false),
       off: BALL_KINDS.filter(k => { const el = document.querySelector(`[data-ball="${k}"]`); return !el || el.disabled; }),
       quick: Object.keys(QUICK).filter(k => { const el = $(QUICK[k]); return el && !el.disabled && shown(el); }),
-      last: last ? { id: last.deliveryId || null, over: last.over || '', n: log.length } : { id: null, over: '', n: 0 },
+      last: last ? Object.assign({ id: last.deliveryId || null, over: last.over || '', n: log.length,
+        kind: last.ballType || '', runs: last.runs || 0, wkt: !!last.isWicket, striker: last.striker || '', bowler: last.bowler || '' }, byOf(last.deliveryId)) : { id: null, over: '', n: 0 },
       hl: { asks: document.querySelectorAll('#hl-prompts .hl-prompt').length, pending: safe(() => pendingHighlights.length, 0) },
       busy: ov && !MIRROR.has(ov.id) ? ov.title : null,
       rev: rev()
@@ -890,6 +935,8 @@
         case 'ui': r = cmd.sec ? await sectionAction(cmd) : modalAction(cmd); break;
         case 'gfxoff': r = await gfxOff(String(cmd.id)); break;
         case 'ww': r = wwPick(cmd); break;
+        case 'wwedit': r = await wwEdit(cmd); break;
+        case 'op': r = operatorCmd(cmd, curFrom); break;
         default: r = fail('bad-request', 'Unknown command.');
       }
       // let what the press schedules right away (the wagon wheel opens on a
@@ -918,6 +965,25 @@
     return wwPickAt(x, y) ? { ok: true } : fail('stale', 'Tap inside the field.');
   }
 
+  // ✏️ Change the shot of the last ball, until the next ball is scored: the
+  // panel's own wheel opens again for that ball and the new pick replaces the
+  // old one (setBallShot keeps one shot per ball id, sent or not yet sent).
+  async function wwEdit(cmd){
+    if(typeof openWagonWheel !== 'function') return fail('missing', 'No wagon wheel on this panel.');
+    const log = state.ballLog || [];
+    const last = log[log.length - 1];
+    if(!last || !cmd.id || last.deliveryId !== cmd.id) return fail('stale', 'Another ball was scored since — only the last ball’s shot can be changed.');
+    if(!safe(() => wwQualifies(last), false)) return fail('bad-request', 'This ball has no shot to place.');
+    if(!safe(() => wwOn(), true)) return fail('disabled', 'The wagon wheel is switched off on the laptop.');
+    const wheel = $('ww-overlay');
+    const isOpen = () => !!(wheel && wheel.classList.contains('show'));
+    if(isOpen() && safe(() => ww && ww.id === cmd.id && !ww.picked, false)) return { ok: true };
+    // a pick closes the wheel 0.7 s later: let that happen first, or it would close the reopened one
+    if(isOpen()) await waitFor(() => !isOpen(), 1500);
+    openWagonWheel(cmd.id);
+    return isOpen() ? { ok: true } : fail('not-done', 'The wagon wheel did not open on the laptop.');
+  }
+
   // One at a time, in the order they came; a repeated id answers from memory.
   const doneKey = () => 'cricketRemoteDone:' + mid();
   let done = new Map(), doneFor = null;
@@ -934,6 +1000,105 @@
   const inflight = new Map();
   let chain = Promise.resolve();
   let lastAction = null;
+  let curFrom = null;   // the phone whose press is running now
+
+  /* ---------------- 🎯 main scorer (operator lock) ----------------
+     One phone per match can be the MAIN SCORER: then only that phone's
+     scoring presses are done, and other phones watch the score (they are
+     told who scores) — graphics and clips work from any phone.
+     A phone becomes it by asking ('op' claim) when nobody holds it, or the
+     holder's phone is not connected; taking it from a connected phone needs
+     the phone to say so (force) and the holder is told at once. The laptop
+     can hand it to any phone or free it. Kept per match in this browser.
+     The laptop's own presses are never stopped by it. */
+  const opKey = () => 'cricketRemoteOperator:' + mid();
+  function operator(){ const o = mid() ? store.get(opKey()) : null; return o && typeof o.device === 'string' ? o : null; }
+  function setOperator(o){
+    if(!mid()) return;
+    store.set(opKey(), o || null);
+    schedulePublish(); renderModal();
+  }
+  function opPart(){ const o = operator(); return o ? { device: o.device, label: o.label || 'Phone', at: o.at || 0 } : null; }
+  const opConnected = (o) => !!(o && phones.some(p => p.device === o.device));
+  function tellAll(text){
+    safe(() => origToast && origToast.call(window, text, 4000));
+    if(rs && rs.connected && registeredFor) rs.emit('remoteHost:toast', { text });
+  }
+  function operatorCmd(cmd, from){
+    const dev = from && from.device;
+    if(!dev) return fail('bad-request', 'This phone page is too old for the main-scorer lock — reload it.');
+    const label = (from && from.label) || 'Phone';
+    const o = operator();
+    if(cmd.op === 'claim'){
+      if(o && o.device === dev){ if(o.label !== label) setOperator(Object.assign({}, o, { label })); return { ok: true, already: true }; }
+      if(o && opConnected(o) && !cmd.force) return Object.assign(fail('operator-busy', `${o.label || 'Another phone'} is the main scorer right now.`), { holder: o.label || 'Phone' });
+      setOperator({ device: dev, label, at: Date.now() });
+      if(o) tellAll(`🎯 ${label} took over scoring from ${o.label || 'another phone'}`);
+      return { ok: true };
+    }
+    if(cmd.op === 'release'){
+      if(o && o.device === dev){ setOperator(null); tellAll(`🎯 ${label} stopped being the main scorer — any phone can score`); }
+      return { ok: true };
+    }
+    return fail('bad-request', 'Unknown action.');
+  }
+  // what the lock covers: the score — balls, undo, strike, the shot, the
+  // scoring popups (wicket details, next bowler, …) and the match cards.
+  // Graphics and clips stay open to every phone (a second phone running the
+  // graphics never fights the scorer).
+  const SCORING_CMDS = new Set(['ball', 'undo', 'swap', 'ww', 'wwedit', 'quick']);
+  function isScoringCmd(cmd){
+    if(!cmd) return false;
+    if(SCORING_CMDS.has(cmd.t)) return true;
+    if(cmd.t === 'ui') return !cmd.sec || !!(SEC[cmd.sec] && SEC[cmd.sec].tab === 'match');
+    return false;
+  }
+  function notOperator(msg){
+    const o = operator();
+    if(!o || !isScoringCmd(msg.cmd)) return null;
+    if(msg.from && msg.from.device && msg.from.device === o.device) return null;
+    return Object.assign(fail('not-operator', `${o.label || 'Another phone'} is the main scorer for this match — this phone can watch (graphics and clips still work here). To score here, take over on this phone, or change it on the laptop.`), { holder: o.label || 'Phone', recorded: false });
+  }
+
+  /* ---------------- who scored each ball (for Undo) ----------------
+     A ball scored from a phone remembers that phone; any other ball was
+     scored on the laptop. The phone's Undo names it, and warns when the
+     ball came from somewhere else. */
+  const byKey = () => 'cricketRemoteBy:' + mid();
+  let byMap = null, byFor = null;
+  function byLoad(){ if(byFor !== mid()){ byFor = mid(); byMap = new Map((store.get(byKey()) || []).filter(x => Array.isArray(x) && x.length === 2)); } return byMap; }
+  function byOf(id){
+    if(!id || !mid()) return { by: 'Laptop', byDevice: null };
+    const b = byLoad().get(id);
+    return b ? { by: b.label || 'Phone', byDevice: b.device || null } : { by: 'Laptop', byDevice: null };
+  }
+  function byRemember(from, n0){
+    const log = state.ballLog || [];
+    if(!mid() || log.length <= n0) return;
+    const m = byLoad();
+    for(let i = n0; i < log.length; i++){ const id = log[i] && log[i].deliveryId; if(id) m.set(id, { label: (from && from.label) || 'Phone', device: (from && from.device) || null }); }
+    while(m.size > 120) m.delete(m.keys().next().value);
+    store.set(byKey(), [...m.entries()]);
+  }
+
+  /* ---------------- "was my press done?" ----------------
+     Asked by a phone after its line came back: looks the ids up, does nothing. */
+  function onStatus(msg, ack){
+    const reply = typeof ack === 'function' ? ack : () => {};
+    if(!msg || !Array.isArray(msg.ids)) return reply({ ok: false, error: 'bad-request' });
+    loadDone();
+    const st = {};
+    msg.ids.slice(0, 20).forEach(id => {
+      if(typeof id !== 'string') return;
+      if(done.has(id)){ const r = done.get(id) || {}; st[id] = { state: 'done', ok: !!r.ok, error: r.error || null, message: r.message || null, recorded: !!r.recorded }; }
+      else if(inflight.has(id)) st[id] = { state: 'running' };
+      else st[id] = { state: 'unknown' };
+    });
+    const log = state.ballLog || [];
+    const last = log[log.length - 1];
+    reply({ ok: true, st, n: log.length, last: last ? (last.deliveryId || null) : null });
+  }
+
   function onCmd(msg, ack){
     const t0 = performance.now();
     const reply0 = typeof ack === 'function' ? ack : () => {};
@@ -943,7 +1108,15 @@
     loadDone();
     if(done.has(msg.cmdId)) return reply(Object.assign({}, done.get(msg.cmdId), { duplicate: true, parts: freshParts() }));
     if(inflight.has(msg.cmdId)){ inflight.get(msg.cmdId).then(r => reply(Object.assign({}, r, { duplicate: true, parts: freshParts() }))); return; }
-    const p = chain.then(() => run(msg.cmd || {})).catch(e => fail('host-error', 'Laptop error: ' + ((e && e.message) || e)));
+    const p = chain.then(async () => {
+      // checked when its turn comes (a take-over just before it counts)
+      const no = notOperator(msg);
+      if(no) return Object.assign(no, { toasts: [] });
+      const n0 = (state.ballLog || []).length;
+      curFrom = msg.from || null;
+      try{ const r = await run(msg.cmd || {}); if(r && r.recorded) byRemember(msg.from, n0); return r; }
+      finally{ curFrom = null; }
+    }).catch(e => fail('host-error', 'Laptop error: ' + ((e && e.message) || e)));
     chain = p.then(() => {}, () => {});
     inflight.set(msg.cmdId, p);
     p.then(res => {
@@ -958,7 +1131,7 @@
   function describe(cmd){
     if(!cmd) return '';
     if(cmd.t === 'ball') return cmd.pick || { W: 'WICKET', Wd: 'Wide', Nb: 'No Ball', B: 'Bye', LB: 'Leg Bye', OT: 'Overthrow' }[cmd.v] || String(cmd.v);
-    return { undo: 'Undo', swap: 'Swap strike', quick: cmd.id, highlight: 'Highlight', hl: 'Highlight answer', ui: cmd.sec ? 'Panel: ' + cmd.sec : 'Popup', gfxoff: 'Off air', ww: 'Wagon wheel' }[cmd.t] || '';
+    return { undo: 'Undo', swap: 'Swap strike', quick: cmd.id, highlight: 'Highlight', hl: 'Highlight answer', ui: cmd.sec ? 'Panel: ' + cmd.sec : 'Popup', gfxoff: 'Off air', ww: 'Wagon wheel', wwedit: 'Change shot' }[cmd.t] || '';
   }
 
   /* ---------------- publishing to the phones, in parts ----------------
@@ -988,9 +1161,10 @@
   }
   function parts(full){
     armObservers();
-    const out = { score: summary(), onair: onAirList(), clips: clipsPart(), gfxlog: gfxLog.slice(0, 8), match: matchPart() };
+    const out = { score: summary(), onair: onAirList(), clips: clipsPart(), gfxlog: gfxLog.slice(0, 8), match: matchPart(), op: opPart() };
     const ov = openOverlay();
     out.modal = ov && MIRROR.has(ov.id) ? serializeOverlay(ov) : null;
+    if(out.modal){ const f = safe(() => overEndFlow(ov), null); if(f) out.modal.flow = f; }
     const now = Date.now();
     const list = [];
     SECTIONS.forEach(sec => {
@@ -1040,6 +1214,11 @@
 
   /* ---------------- the connection ---------------- */
   let registeredFor = null, registeredLock = null, regError = null, lastReg = 0, phones = [];
+  // what this server can do (an older server says nothing: none of it is used)
+  let serverCaps = new Set();
+  // the server asks "are you there?" every 3 s while phones are connected
+  let lastProbe = 0, lastSelfCheck = 0, selfChecks = 0, reconnects = 0;
+  const revokedKey = () => 'cricketRemoteRevoked:' + mid();
   function lockTokenFor(m){ return safe(() => (typeof mlToken === 'function' ? mlToken(m) : null), null) || null; }
   function ensureSocket(){
     if(rs) return rs;
@@ -1050,6 +1229,8 @@
     rs.on('connect', () => { registeredFor = null; register(); });
     rs.on('disconnect', () => { registeredFor = null; renderChip(); renderModal(); });
     rs.on('remote:cmd', onCmd);
+    rs.on('remote:status', onStatus);
+    rs.on('remoteHost:probe', (d, ack) => { lastProbe = Date.now(); if(typeof ack === 'function') ack({ ok: true }); });
     rs.on('remoteHost:phones', (list) => {
       const grew = Array.isArray(list) && list.length > phones.length;
       phones = Array.isArray(list) ? list : [];
@@ -1068,9 +1249,10 @@
     if(!m || !rs || !rs.connected) return;
     const rec = hostRec(m), lockToken = lockTokenFor(m);
     lastReg = Date.now();
-    rs.emit('remoteHost:register', { matchId: m, hostId: rec.id, epoch: rec.epoch, lockToken, panel: PANEL }, (res) => {
+    const revoked = (store.get(revokedKey()) || []).filter(x => typeof x === 'string');
+    rs.emit('remoteHost:register', { matchId: m, hostId: rec.id, epoch: rec.epoch, lockToken, panel: PANEL, caps: ['beat', 'status', 'op'], revoked }, (res) => {
       if(mid() !== m) return;
-      if(res && res.ok){ registeredFor = m; registeredLock = lockToken; regError = null; phones = res.phones || []; sent.clear(); markDirty(); publish(); }
+      if(res && res.ok){ registeredFor = m; registeredLock = lockToken; regError = null; phones = res.phones || []; serverCaps = new Set(Array.isArray(res.caps) ? res.caps : []); lastProbe = Date.now(); sent.clear(); markDirty(); publish(); }
       else { registeredFor = null; regError = (res && res.error) || 'error'; }
       renderChip(); renderModal();
     });
@@ -1087,10 +1269,33 @@
     if(rs.connected){
       const stale = registeredFor !== m || registeredLock !== lockTokenFor(m);
       if(stale && Date.now() - lastReg > (regError ? 4000 : 800)) register();
-      else if(registeredFor === m) publish();
+      else if(registeredFor === m){
+        publish();
+        // phones are connected but the server has not asked for a while: this line may be dead
+        if(phones.length && serverCaps.has('beat') && Date.now() - lastProbe > 9000) selfCheck('quiet');
+      }
     }
   }
   setInterval(tick, 350);
+  // 🔌 This laptop's line: when the server stops asking (or the network just
+  // came back), ask it once; no answer in 2.5 s means the connection is dead
+  // although the browser has not noticed — drop it, so it reconnects now
+  // instead of after ~30 s. The panel's own match connection shares it and
+  // comes back with it, through its usual reconnect.
+  function selfCheck(why){
+    if(!rs || !rs.connected || !serverCaps.has('beat') || Date.now() - lastSelfCheck < 10000) return;
+    lastSelfCheck = Date.now(); selfChecks++;
+    rs.timeout(2500).emit('remoteHost:beat', { why }, (err, res) => {
+      if(err){
+        reconnects++;
+        safe(() => { if(rs.io && rs.io.engine) rs.io.engine.close(); });
+        return;
+      }
+      lastProbe = Date.now();
+      if(res && !res.ok){ registeredFor = null; register(); }
+    });
+  }
+  window.addEventListener('online', () => setTimeout(() => selfCheck('online'), 300));
 
   /* ---------------- the laptop's own controls: 📱 button + pairing window ---------------- */
   const css = document.createElement('style');
@@ -1110,8 +1315,12 @@
     .cr-status.bad{background:rgba(239,68,68,.15);color:#fca5a5}
     .cr-phones{margin:6px 0 10px;padding:0;list-style:none;font-size:13px}
     .cr-phones li{padding:6px 0;border-bottom:1px solid rgba(255,255,255,.08)}
+    .cr-phones li.cr-ph{display:flex;align-items:center;gap:6px;flex-wrap:wrap}
+    .cr-ph-act{margin-left:auto;display:inline-flex;gap:6px}
+    .cr-op{color:#4ade80;font-size:12px}
     .cr-how{font-size:12.5px;opacity:.85;line-height:1.45;margin:6px 0 0}
     .cr-row{display:flex;gap:8px;justify-content:flex-end;flex-wrap:wrap;margin-top:12px}
+    .cr-next{display:flex;align-items:center;gap:8px;font-size:12.5px;margin:8px 0 0;opacity:.9;cursor:pointer}
   `;
   document.head.appendChild(css);
 
@@ -1138,6 +1347,7 @@
       <div class="cr-link"><input type="text" id="cr-link" readonly><button type="button" class="small ghost" id="cr-copy">Copy</button></div>
       <div class="wm-sub" style="margin-top:10px"><b>Connected phones</b></div>
       <ul class="cr-phones" id="cr-phones"></ul>
+      <label class="cr-next"><input type="checkbox" id="cr-next"> New phone design (test) — the code opens the redesigned phone page</label>
       <p class="cr-how">One QR code pairs one phone and works for 10 minutes. A paired phone reconnects by itself for 24 hours. The phone never records video — clips are cut here, from this laptop's recording.</p>
       <div class="cr-row">
         <button type="button" class="ghost" id="cr-revoke">Disconnect all phones</button>
@@ -1174,9 +1384,17 @@
     const st = $('cr-status');
     st.textContent = t;
     st.classList.toggle('bad', !!bad);
-    $('cr-phones').innerHTML = phones.length
-      ? phones.map(p => `<li>📱 ${esc(p.label || 'Phone')} <span style="opacity:.6">· since ${esc(new Date(p.at).toLocaleTimeString())}</span></li>`).join('')
-      : '<li style="opacity:.6">No phone connected yet</li>';
+    const o = operator();
+    const seen = new Set();
+    $('cr-phones').innerHTML = (phones.length
+      ? phones.filter(p => { const k = p.sid + '|' + (p.device || ''); if(seen.has(k)) return false; seen.add(k); return true; }).map(p => {
+        const isOp = !!(o && p.device && p.device === o.device);
+        return `<li class="cr-ph">📱 ${esc(p.label || 'Phone')} ${isOp ? '<b class="cr-op">🎯 Main scorer</b>' : ''} <span style="opacity:.6">· since ${esc(new Date(p.at).toLocaleTimeString())}</span>`
+          + `<span class="cr-ph-act">${p.device && !isOp ? `<button type="button" class="small ghost" data-cr-op="${esc(p.device)}" data-cr-label="${esc(p.label || 'Phone')}">Make main scorer</button>` : ''}`
+          + `${serverCaps.has('revoke') ? `<button type="button" class="small ghost" data-cr-kick="${esc(p.sid)}" data-cr-label="${esc(p.label || 'Phone')}">Disconnect</button>` : ''}</span></li>`;
+      }).join('')
+      : '<li style="opacity:.6">No phone connected yet</li>')
+      + (o ? `<li class="cr-ph"><span>🎯 Main scorer: <b>${esc(o.label || 'Phone')}</b>${opConnected(o) ? '' : ' <span style="opacity:.6">(not connected)</span>'} — other phones can only watch.</span><span class="cr-ph-act"><button type="button" class="small ghost" data-cr-free="1">Let any phone score</button></span></li>` : '');
     if(!qr && registeredFor === mid()) newQr();
   }
   function drawQr(){
@@ -1201,7 +1419,9 @@
     if(!rs || !rs.connected || registeredFor !== mid()) return;
     rs.emit('remoteHost:pair', {}, (res) => {
       if(!res || !res.ok){ qr = null; drawQr(); regError = (res && res.error) || 'error'; renderModal(); return; }
-      qr = { token: res.token, expiresAt: res.expiresAt, url: `${location.origin}/cricket-remote?pair=${encodeURIComponent(res.token)}` };
+      // the redesigned phone page while it is tested (same pairing, same messages)
+      const page = store.get('cricketRemoteNextUi') ? '/cricket-remote-next' : '/cricket-remote';
+      qr = { token: res.token, expiresAt: res.expiresAt, url: `${location.origin}${page}?pair=${encodeURIComponent(res.token)}` };
       drawQr();
     });
   }
@@ -1219,6 +1439,8 @@
   $('cr-close').addEventListener('click', closeModal);
   ovl.addEventListener('click', (e) => { if(e.target === ovl) closeModal(); });
   $('cr-new').addEventListener('click', () => { qr = null; drawQr(); newQr(); });
+  $('cr-next').checked = !!store.get('cricketRemoteNextUi');
+  $('cr-next').addEventListener('change', (e) => { store.set('cricketRemoteNextUi', e.target.checked ? 1 : null); qr = null; drawQr(); newQr(); });
   $('cr-copy').addEventListener('click', () => {
     const v = $('cr-link').value;
     if(!v) return;
@@ -1238,6 +1460,25 @@
       setTimeout(() => { if(modalOpen()) newQr(); }, 400);
     });
   });
+  $('cr-phones').addEventListener('click', (e) => {
+    const b = e.target.closest('button');
+    if(!b || !mid()) return;
+    if(b.dataset.crOp){ setOperator({ device: b.dataset.crOp, label: b.dataset.crLabel || 'Phone', at: Date.now() }); tellAll(`🎯 ${b.dataset.crLabel || 'Phone'} is now the main scorer (set on the laptop)`); return; }
+    if(b.dataset.crFree){ setOperator(null); tellAll('🎯 Any phone can score now (set on the laptop)'); return; }
+    if(b.dataset.crKick && rs && rs.connected){
+      const sid = b.dataset.crKick, label = b.dataset.crLabel || 'Phone';
+      if(!confirm(`Disconnect ${label}? It will need to scan a new QR code. Other phones stay connected.`)) return;
+      const o = operator();
+      const wasOp = !!(o && phones.some(p => p.sid === sid && p.device === o.device));
+      rs.emit('remoteHost:revoke', { sid }, (res) => {
+        if(!res || !res.ok) return;
+        const list = (store.get(revokedKey()) || []).filter(x => x !== sid).concat([sid]).slice(-50);
+        store.set(revokedKey(), list);
+        if(wasOp) setOperator(null);   // a disconnected phone is no longer the main scorer
+        safe(() => origToast && origToast.call(window, `📱 ${label} disconnected`, 3000));
+      });
+    }
+  });
   window.addEventListener('keydown', (e) => {
     if(!modalOpen()) return;
     if(e.key === 'Escape'){ e.preventDefault(); closeModal(); }
@@ -1247,5 +1488,6 @@
   // For tests / support: what the phone would see right now.
   window.__crRemote = { summary, parts: () => parts(true), onAirList, readSection: (id) => readSection(SEC[id]), clipJobs, run, onCmd, hostRec,
     sectionRoots: (id) => secRoots(SEC[id]), sectionExclude: (id) => [...secExclude(SEC[id])], sections: SECTIONS.map(x => ({ id: x.id, tab: x.tab })),
-    get registeredFor(){ return registeredFor; }, get phones(){ return phones; } };
+    get registeredFor(){ return registeredFor; }, get phones(){ return phones; },
+    operator, setOperator, selfCheck, get link(){ return { lastProbe, selfChecks, reconnects, serverCaps: [...serverCaps] }; } };
 })();

@@ -1074,6 +1074,9 @@ require('./cricket-remote').setup({
     whenReady: () => whenMongoReady(),
 });
 app.get('/cricket-remote', (req, res) => sendHtmlNoCache(res, __dirname + '/cricket-remote.html'));
+// the redesigned phone page, side by side with the current one while it is tested
+// (same pairing, same messages; the laptop's QR window can point to either)
+app.get('/cricket-remote-next', (req, res) => sendHtmlNoCache(res, __dirname + '/cricket-remote-next.html'));
 app.get('/player-helper', (req, res) => sendHtmlNoCache(res, __dirname + '/player-helper.html'));
 app.get('/ph/:token', (req, res) => sendHtmlNoCache(res, __dirname + '/player-helper-mobile.html'));
 
