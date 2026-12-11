@@ -1,8 +1,10 @@
 // 🎯 BOWLER TYPE & PITCH MAP in the panels — the Match Setup switch (off by
 // default, this match only, independent of the wagon wheel), the card under
 // the bowler card, a mark kept on its own delivery and sent by its id, a
-// bowler's type kept on the player, and the scoring never touched. Both
-// panels, each on its own.
+// bowler's type kept on the player, the match report's pitch map pages (on:
+// the saved types of every bowler of the match, one lookup for any never
+// asked about; off: none, nothing asked), and the scoring never touched.
+// Both panels, each on its own.
 //
 //   node test/cricket/pitch-map-panel-test.js            (both panels)
 //   node test/cricket/pitch-map-panel-test.js panel3     (Stream Engine only)
@@ -245,6 +247,34 @@ async function panelSuite(file, label){
   eq(L('saved on the player (by id, with this account)'), [!!saved, saved && saved.body.players[0].id, saved && saved.body.players[0].profile.type, saved && /uid=owner-uid-1/.test(saved.url)], [true, 'b0', 'fastmed', true]);
   eq(L('the card shows it'), /Right-arm fast medium/.test(P.text('#pmap-hero')), true);
   eq(L('no scoring change from any of it'), P.J('[state.score.runs, state.ballLog.length]'), [0, 0]);
+
+  /* ---------- the match report ---------- */
+  key(P, '1'); await sleep(10); P.E(`if(typeof closeWagonWheel === 'function') closeWagonWheel()`);
+  // an earlier spell by a bowler this laptop never asked the server about (scored on another laptop)
+  P.server.profiles.h7 = { arm: 'L', type: 'legspin', variations: ['googly'] };
+  P.E(`state.ballLog.unshift({ innings: 1, battingTeam: 'A', over: '0.1', ballType: '0', runs: 0, striker: 'Ishaan Verma', bowler: 'Old Spinner', bowlerId: 'h7', deliveryId: 'old-1', bowlerFacts: { legal: true, runs: 0 } })`);
+  P.E(`
+    window.__pdf = []; window.ExcelJS = undefined;
+    window.jspdf = { jsPDF: function(){} };
+    MatchReport.buildPdf = (J, m) => { window.__pdf.push({ on: m.pitch && m.pitch.on, looked: window.__looked() }); return { output: () => new Blob(['%PDF']) }; };
+    mrSaveBlob = () => {};
+  `);
+  const lookups = () => P.calls.filter(c => /bowling\/lookup/.test(c.url));
+  P.w.__looked = () => lookups().length;
+  const before0 = lookups().length;
+  await P.w.eval(`mrExport(['pdf'])`);
+  const ask = lookups().slice(before0);
+  eq(L('report, switch on: first one lookup, only for the bowler never asked about'), [ask.length, ask[0] && ask[0].body.players.map(p => p.id), P.J('window.__pdf.length'), P.J('window.__pdf[0].looked') === before0 + 1], [1, ['h7'], 1, true]);
+  eq(L('… then the PDF is built with the pitch map pages on'), P.J('window.__pdf[0].on'), true);
+  const rep = P.J('mrSnapshot().pitchMap');
+  eq(L('… each bowler of the match with their saved type (both spells)'), [rep && rep.on, rep && rep.profiles.map(p => [p.name, p.profile.arm, p.profile.type]).sort()],
+    [true, [['Arjun Mehra', 'R', 'fastmed'], ['Old Spinner', 'L', 'legspin']]]);
+  await P.w.eval(`mrExport(['pdf'])`);
+  eq(L('… a second report asks the server nothing more'), [lookups().length - before0, P.J('window.__pdf.length')], [1, 2]);
+  P.E(`pmapSetOn(false)`); await sleep(20);
+  await P.w.eval(`mrExport(['pdf'])`);
+  eq(L('report, switch off: no pitch map pages, nothing asked'), [P.J('mrSnapshot().pitchMap'), P.J('window.__pdf[2].on'), lookups().length - before0], [null, false, 1]);
+  eq(L('… and the scoring is what it was'), P.J('[state.score.runs, state.ballLog.length]'), [1, 2]);
 
   /* ---------- a new match ---------- */
   P.E(`state.pitchMapOn = true; pushState(true)`);

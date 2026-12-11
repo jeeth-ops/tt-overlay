@@ -404,6 +404,7 @@
       var id = str(e.deliveryId || e.ballUid || ('i' + idx));
       var base = { id: id, over: overText(e), bowler: str(e.bowler), striker: str(e.striker), innings: num(e.innings || 1),
         outcome: outcomeOf(f), runs: f.runs, bat: f.bat, legal: f.legal, wicket: f.anyWicket, credited: f.wicket, how: f.how,
+        out: f.anyWicket ? str(e.dismissedPlayer || e.striker) : '',
         result: resultText(e, f), ballType: str(e.ballType) };
       var p = cleanPitch(e.pitch);
       if (!p) { a.unmapped.push(base); return; }
