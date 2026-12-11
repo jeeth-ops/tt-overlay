@@ -39,7 +39,7 @@ async function rig(opts){
   const L = await lctx.newPage();
   L.on('dialog', d => d.accept());
   L.on('pageerror', e => errors.push('laptop: ' + e.message));
-  await L.goto(`${lbase}/cricket-panel3?uid=${WORK.uid}`);
+  await L.goto(`${lbase}/${opts.panel || 'cricket-panel3'}?uid=${WORK.uid}`);
   await L.waitForFunction(() => typeof state !== 'undefined' && typeof socket !== 'undefined' && document.getElementById('connect-btn'), null, { timeout: 20000 });
   const ROOM = opts.room || 'RMT' + Math.random().toString(36).slice(2, 6).toUpperCase();
   await L.fill('#match-id', ROOM);

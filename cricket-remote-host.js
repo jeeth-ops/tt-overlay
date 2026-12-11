@@ -93,10 +93,48 @@
     const h = el.querySelector('h1, h2, h3, h4');
     return norm(h ? textOf(h) : (el.getAttribute('aria-label') || '')) || 'a window';
   }
+  // 🐛 The end of an over: the panel opens its next-bowler window at once and
+  // the wagon wheel of the last ball a moment later — both stay open, the
+  // wheel on top (z-index), so the LAPTOP asks shot → bowler. The phone was
+  // sent the last open window in page order, and the next-bowler window comes
+  // after the wheel in both panels' pages: the phone asked for the bowler
+  // first and the shot after. The phone now gets them in the order the over
+  // ends — what the ball itself still needs (wicket details, new batter, its
+  // shot), then the next bowler, then the card prompt. It is read from the
+  // laptop's own open windows every time, so a refresh, a reconnect or a
+  // repeated message lands on the same step, and an answer meant for a later
+  // step (a stale "Set bowler") finds nothing to press while the shot is open.
+  const STEP_RANK = { 'ww-overlay': 2, 'newover-modal-overlay': 3, 'midover-bowler-overlay': 3, 'auto-card-modal-overlay': 4 };
   function openOverlay(){
     const list = Array.prototype.filter.call(document.querySelectorAll('[id$="overlay"].show'), el => el.id !== 'cr-remote-overlay');
-    const el = list[list.length - 1];
+    let el = null, best = Infinity;
+    // lowest rank first; among equals, the last in page order (as before)
+    list.forEach(x => { const r = STEP_RANK[x.id] || 1; if(r <= best){ best = r; el = x; } });
     return el ? { el, id: el.id, title: overlayTitle(el) } : null;
+  }
+  // The steps of an over's end, for the phone to show where it is:
+  // [{ k: 'wicket'|'batter'|'shot'|'bowler', state: 'done'|'now'|'next' }] and the
+  // ball they belong to. Only while the next bowler is still to be chosen.
+  const FLOW_OF = { 'wd-overlay': 'wicket', 'wicket-modal-overlay': 'wicket', 'caught-modal-overlay': 'wicket', 'stumped-modal-overlay': 'wicket',
+    'runout-modal-overlay': 'wicket', 'newbat-modal-overlay': 'batter', 'ww-overlay': 'shot', 'newover-modal-overlay': 'bowler' };
+  const FLOW_ORDER = ['wicket', 'batter', 'shot', 'bowler'];
+  let flowSeen = { id: null, steps: new Set() };
+  function overEndFlow(ov){
+    const open = new Set(Array.prototype.filter.call(document.querySelectorAll('[id$="overlay"].show'), el => FLOW_OF[el.id]).map(el => FLOW_OF[el.id]));
+    if(!open.has('bowler')){ if(!open.size) flowSeen = { id: null, steps: new Set() }; return null; }
+    const log = state.ballLog || [];
+    const last = log[log.length - 1] || null;
+    const id = last ? (last.deliveryId || String(log.length)) : null;
+    if(flowSeen.id !== id) flowSeen = { id, steps: new Set() };
+    open.forEach(k => flowSeen.steps.add(k));
+    const now = ov && FLOW_OF[ov.id];
+    const steps = FLOW_ORDER.filter(k => flowSeen.steps.has(k)).map(k => ({ k, state: k === now ? 'now' : open.has(k) ? 'next' : 'done' }));
+    const shotFor = safe(() => (ww && ww.id) || null, null);
+    return {
+      steps,
+      ball: last ? { id: last.deliveryId || null, over: last.over || '', kind: last.ballType || '', runs: last.runs || 0, striker: last.striker || '', strikerId: last.strikerId || '', shot: last.shot ? (last.shot.zone || '') : '' } : null,
+      shotFor
+    };
   }
   // A popup that stops the next delivery until it is answered.
   function blockingOverlay(){
@@ -890,6 +928,7 @@
         case 'ui': r = cmd.sec ? await sectionAction(cmd) : modalAction(cmd); break;
         case 'gfxoff': r = await gfxOff(String(cmd.id)); break;
         case 'ww': r = wwPick(cmd); break;
+        case 'wwedit': r = await wwEdit(cmd); break;
         default: r = fail('bad-request', 'Unknown command.');
       }
       // let what the press schedules right away (the wagon wheel opens on a
@@ -916,6 +955,25 @@
     if(cmd.id && openFor && cmd.id !== openFor) return fail('stale', 'That wagon wheel was for an earlier ball — nothing was saved. Pick again on the new wheel.');
     if(safe(() => ww && ww.picked, false)) return fail('stale', 'The shot for this ball is already saved.');
     return wwPickAt(x, y) ? { ok: true } : fail('stale', 'Tap inside the field.');
+  }
+
+  // ✏️ Change the shot of the last ball, until the next ball is scored: the
+  // panel's own wheel opens again for that ball and the new pick replaces the
+  // old one (setBallShot keeps one shot per ball id, sent or not yet sent).
+  async function wwEdit(cmd){
+    if(typeof openWagonWheel !== 'function') return fail('missing', 'No wagon wheel on this panel.');
+    const log = state.ballLog || [];
+    const last = log[log.length - 1];
+    if(!last || !cmd.id || last.deliveryId !== cmd.id) return fail('stale', 'Another ball was scored since — only the last ball’s shot can be changed.');
+    if(!safe(() => wwQualifies(last), false)) return fail('bad-request', 'This ball has no shot to place.');
+    if(!safe(() => wwOn(), true)) return fail('disabled', 'The wagon wheel is switched off on the laptop.');
+    const wheel = $('ww-overlay');
+    const isOpen = () => !!(wheel && wheel.classList.contains('show'));
+    if(isOpen() && safe(() => ww && ww.id === cmd.id && !ww.picked, false)) return { ok: true };
+    // a pick closes the wheel 0.7 s later: let that happen first, or it would close the reopened one
+    if(isOpen()) await waitFor(() => !isOpen(), 1500);
+    openWagonWheel(cmd.id);
+    return isOpen() ? { ok: true } : fail('not-done', 'The wagon wheel did not open on the laptop.');
   }
 
   // One at a time, in the order they came; a repeated id answers from memory.
@@ -958,7 +1016,7 @@
   function describe(cmd){
     if(!cmd) return '';
     if(cmd.t === 'ball') return cmd.pick || { W: 'WICKET', Wd: 'Wide', Nb: 'No Ball', B: 'Bye', LB: 'Leg Bye', OT: 'Overthrow' }[cmd.v] || String(cmd.v);
-    return { undo: 'Undo', swap: 'Swap strike', quick: cmd.id, highlight: 'Highlight', hl: 'Highlight answer', ui: cmd.sec ? 'Panel: ' + cmd.sec : 'Popup', gfxoff: 'Off air', ww: 'Wagon wheel' }[cmd.t] || '';
+    return { undo: 'Undo', swap: 'Swap strike', quick: cmd.id, highlight: 'Highlight', hl: 'Highlight answer', ui: cmd.sec ? 'Panel: ' + cmd.sec : 'Popup', gfxoff: 'Off air', ww: 'Wagon wheel', wwedit: 'Change shot' }[cmd.t] || '';
   }
 
   /* ---------------- publishing to the phones, in parts ----------------
@@ -991,6 +1049,7 @@
     const out = { score: summary(), onair: onAirList(), clips: clipsPart(), gfxlog: gfxLog.slice(0, 8), match: matchPart() };
     const ov = openOverlay();
     out.modal = ov && MIRROR.has(ov.id) ? serializeOverlay(ov) : null;
+    if(out.modal){ const f = safe(() => overEndFlow(ov), null); if(f) out.modal.flow = f; }
     const now = Date.now();
     const list = [];
     SECTIONS.forEach(sec => {
