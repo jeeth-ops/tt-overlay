@@ -71,15 +71,18 @@ function ok(name, cond, info){
   });
   const isPitchSheet = async () => { const s = await sheet(); return s.open && /Where did it pitch/.test(s.title); };
   const press = () => Ph.evaluate(() => (document.getElementById('press') || {}).textContent || '');
-  // the sheet slides up: a point is taken once the pitch stands still
-  async function settle(){
-    let last = '';
-    for(let i = 0; i < 40; i++){
-      const r = await Ph.evaluate(() => { const s = document.querySelector('#pms-pitch svg.pmap-svg'); if(!s) return ''; const b = s.getBoundingClientRect(); return [b.x, b.y, b.width, b.height].map(Math.round).join(); });
-      if(r && r === last) return;
-      last = r; await sleep(60);
-    }
-  }
+  // the sheet slides up (.32 s): a point is taken only once it has stopped —
+  // no transition running, the sheet at rest, the pitch where it was a frame ago
+  const settle = () => until(() => Ph.evaluate(() => new Promise((res) => {
+    const sheet = document.getElementById('sheet'), svg = document.querySelector('#pms-pitch svg.pmap-svg');
+    if(!svg || !sheet.classList.contains('show')) return res(false);
+    const read = () => { const b = svg.getBoundingClientRect(); return [b.x, b.y, b.width, b.height].map(v => Math.round(v * 10)).join(); };
+    const before = read();
+    requestAnimationFrame(() => requestAnimationFrame(() => {
+      const t = getComputedStyle(sheet).transform, moving = sheet.getAnimations().some(a => a.playState !== 'finished');
+      res(!moving && (t === 'none' || t === 'matrix(1, 0, 0, 1, 0, 0)') && read() === before);
+    }));
+  })), 6000, 30);
   // a point of the pitch, in metres (x across from middle stump as the bowler sees it, y from the batter's stumps) → the screen
   const at = (x, y) => Ph.evaluate(([x, y]) => {
     const svg = document.querySelector('#pms-pitch svg.pmap-svg'), PM = window.PitchMap;
@@ -89,8 +92,8 @@ function ok(name, cond, info){
     const [u, v] = PM.toView(x, y);
     return [ox + (u - vb.x) * s, oy + (v - vb.y) * s];
   }, [x, y]);
-  // a finger on the pitch (touch, as on a phone)
-  async function fingerTap(x, y){ const [px, py] = await at(x, y); await Ph.touchscreen.tap(px, py); }
+  // a finger on the pitch (touch, as on a phone), once the sheet is at rest
+  async function fingerTap(x, y){ await settle(); const [px, py] = await at(x, y); await Ph.touchscreen.tap(px, py); }
   async function openSheet(from){
     await Ph.tap(from || '#pmrow');
     await until(isPitchSheet, 4000, 40);
@@ -302,6 +305,20 @@ function ok(name, cond, info){
   const s7 = await sheet();
   ok('the new bowler and the innings so far: “3 of 7 marked this innings”', /Manav to/.test(s7.sub) && /3 of 7 marked this innings/.test(s7.sub), s7.sub);
   ok('every earlier mark is still there on the laptop', (await ballLog()).filter(b => b.pitch).length === 3);
+
+  console.log('\n— the laptop stops answering');
+  const conn = () => Ph.evaluate(() => window.__crPhone.state()[1]);
+  R.lpx.switchNet();                                // the laptop's line goes silent
+  const dark = await until(async () => /not answering/i.test(await conn()), 15000, 100);
+  ok('(the phone shows the laptop is not answering)', dark, await conn());
+  await fingerTap(-0.30, 5.0);
+  await sleep(400);
+  const s8 = await sheet();
+  ok('a tap then: nothing pretends to be saving — “Tap where it pitched” again', /Tap where it pitched/.test(s8.read) && !/saving/.test(s8.read), s8.read);
+  ok('…and the phone says it needs the laptop, nothing sent', /needs the laptop, nothing was sent/.test(await Ph.evaluate(() => document.body.textContent)), await press());
+  const synced = await until(async () => (await conn()) === 'Synced', 30000, 200);
+  ok('the laptop comes back by itself', synced, await conn());
+  ok('…and nothing was marked meanwhile', (await ballLog()).filter(b => b.pitch).length === 3 && !(await lastBall()).pitch);
   await Ph.tap('#sheet-body [data-pm="done"]');
 
   const sc = await score();

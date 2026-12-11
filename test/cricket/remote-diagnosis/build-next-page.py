@@ -1281,6 +1281,8 @@ rep(r'''  /* ---------------- the phone's own question: a centred dialog -------
       // the newest ball marked: back to the scoring keys
       if(res && res.ok && !cmd.clear && wasNewest && sheetMode === 'pmap') pmCloseT = setTimeout(() => { if(sheetMode === 'pmap') closeSheet(); }, 850);
     } });
+    // refused before it went (another phone is the main scorer, no line to the laptop): nothing is on its way
+    if(!queue.some(it => it.cmd === cmd) && pmBusy && pmBusy.id === t.id) pmBusy = null;
     if(sheetMode === 'pmap') pmRender();
   }
   $('pmrow').addEventListener('click', () => pmOpen());
