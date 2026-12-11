@@ -178,7 +178,7 @@ function ok(name, cond, info){
   const k4 = await Ph.evaluate(() => ({ runs: document.querySelector('#wwdock .wwd-runs').className + '|' + document.querySelector('#wwdock .wwd-runs').textContent, svg: document.querySelector('#wwdock svg#ww').getAttribute('class') || '', hint: document.getElementById('wwd-lbl').textContent }));
   ok('FOUR: a blue "4 Four" heading, "Tap the boundary it went to"', /\bfour\b/.test(k4.runs) && /4\s*Four/i.test(k4.runs) && /\bfour\b/.test(k4.svg) && /boundary it went to/.test(k4.hint), k4);
   await press(-40, 30);
-  const a4 = await Ph.evaluate(() => { const s = document.querySelector('#wwdock svg#ww'); const l = s.querySelector('.aim-l.four'); return { line: !!l, x2: l && Number(l.getAttribute('x2')), y2: l && Number(l.getAttribute('y2')), mark: (s.querySelector('.aim-n text') || {}).textContent, t2: (s.querySelector('.aim-c .t2') || {}).textContent }; });
+  const a4 = await Ph.evaluate(() => { const s = document.querySelector('#wwdock svg#ww'); const l = s.querySelector('.aim-l.four'); const e = l ? (l.getAttribute('d') || '').match(/-?[\d.]+/g).slice(-2).map(Number) : []; return { line: !!l, x2: e[0], y2: e[1], mark: (s.querySelector('.aim-n text') || {}).textContent, t2: (s.querySelector('.aim-c .t2') || {}).textContent }; });
   ok('along the grass to the rope, with a "4" mark', a4.line && Math.abs(Math.hypot(a4.x2, a4.y2) - 100) < 0.6 && a4.mark === '4' && /BOUNDARY/.test(a4.t2), a4);
   await shot('4-four-aiming');
   await lift();

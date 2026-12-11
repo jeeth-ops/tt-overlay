@@ -234,6 +234,12 @@ Only `/cricket-remote-next` changes. The current page `/cricket-remote` is untou
   - Change uses the existing "change shot" command: only the last ball's shot can be changed.
 - **Earlier shots.** This batter's earlier shots in these innings show faintly ("N earlier"). A switch turns them off, and the phone remembers the choice.
 - **Over end.** The "Last ball …" line is hidden in the docked wheel, because the heading already names the ball.
+- **Animations** (like the laptop's wheel). Only the marks on the field move; the field itself never moves or scales, so a quick tap always lands where it looks.
+  - Opening: the field fades up, the zone names come in one after another, this batter's earlier shots draw out from the bat, the batter's dot pulses, and the heading's badge and runs pop in.
+  - Aiming: the finger's ring and the spot's name pop in. The zone fills in softly. Sliding into another zone bumps the name and gives a light buzz (if haptics are on).
+  - Saving: the finger and its name fade, the shot draws out from the bat, the ball lands with a ring spreading from it, the zone flashes once, and a FOUR's / SIX's rings and mark pop up. The "saved" tick pops in; a mistake shakes the line under the wheel.
+  - The batter's hand switched: the mirrored names cross-fade.
+  - A phone set to reduce motion gets none of this, only the final picture.
 
 ### What did not change
 - The same 8 zones × inner / deep.

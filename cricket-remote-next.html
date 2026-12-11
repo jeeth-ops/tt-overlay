@@ -438,7 +438,7 @@
   .wwz.hot{fill:rgba(250,204,21,.5);stroke:#FACC15;stroke-width:1.1;stroke-linejoin:round;filter:drop-shadow(0 0 2px rgba(250,204,21,.7))}
   svg#ww.four .wwz.hot{fill:rgba(76,141,255,.5);stroke:#4C8DFF;filter:drop-shadow(0 0 2px rgba(76,141,255,.7))}
   svg#ww.six .wwz.hot{fill:rgba(167,139,250,.55);stroke:#A78BFA;filter:drop-shadow(0 0 2px rgba(167,139,250,.7))}
-  .wwl{font-family:var(--font);font-size:7.3px;font-weight:800;fill:#fff;text-anchor:middle;dominant-baseline:central;pointer-events:none;paint-order:stroke;stroke:rgba(4,30,8,.55);stroke-width:1.5;stroke-linejoin:round;transition:opacity .12s}
+  .wwl{font-family:var(--font);font-size:7.3px;font-weight:800;fill:#fff;text-anchor:middle;dominant-baseline:central;pointer-events:none;paint-order:stroke;stroke:rgba(4,30,8,.55);stroke-width:1.5;stroke-linejoin:round;transition:opacity .16s ease-out,font-size .2s ease-out}
   .wwl.in{font-size:5.5px;font-weight:700;fill:rgba(255,255,255,.86);stroke-width:1.2}
   svg#ww.aiming .wwl,svg#ww.picked .wwl{opacity:.38}
   svg#ww.aiming .wwl.hot{opacity:0}
@@ -689,6 +689,27 @@
   svg#ww .aim-c .t1{font-size:8.6px;font-weight:900;fill:#fff;letter-spacing:.2px}
   svg#ww .aim-c .t2{font-size:5px;font-weight:800;fill:#FDE68A;letter-spacing:.5px}
   svg#ww .aim-n text{font-family:var(--font);font-size:8.6px;font-weight:900;fill:#fff;text-anchor:middle;dominant-baseline:central}
+  /* the aim layer is built once and moved: what a kind of shot does not use stays hidden */
+  svg#ww .aim:not(.on){display:none}
+  svg#ww .aim-r,svg#ww .aim-n{display:none}
+  svg#ww .aim.four .aim-r,svg#ww .aim.four .aim-n,svg#ww .aim.six .aim-r.r1,svg#ww .aim.six .aim-n{display:inline}
+  svg#ww .aim-n circle{stroke:#fff;stroke-width:1}
+  svg#ww .aim-rp{fill:none;stroke:#FDE047;stroke-width:1.1;opacity:0}
+  svg#ww .aim.four .aim-rp{stroke:#93C5FD} svg#ww .aim.six .aim-rp{stroke:#C4B5FD}
+  svg#ww .aim-b,svg#ww .aim-f,svg#ww .aim-f2,svg#ww .aim-n,svg#ww .aim-r,svg#ww .aim-rp,svg#ww .aim-c,svg#ww .wwbat,svg#ww .wwh circle,svg#ww .wwl{transform-box:fill-box;transform-origin:center}
+  /* the zone lights up softly, and flashes once when the shot is saved */
+  svg#ww .wwz{transition:fill .15s ease-out}
+  svg#ww.picked .wwz.hot{animation:wwFlash .55s ease-out}
+  @keyframes wwFlash{from{fill:rgba(255,255,255,.6)}}
+  /* the line under the wheel: colours fade over, "saved" ticks in, a mistake shakes */
+  .wwd-foot{transition:background-color .2s ease-out,border-color .2s ease-out}
+  .wwd-foot.ok .wwd-ic{animation:wwTick .45s cubic-bezier(.2,1.5,.4,1)}
+  @keyframes wwTick{from{transform:scale(0) rotate(-45deg)}}
+  .wwd-foot.ok #wwd-lbl{animation:wwTxt .26s ease-out}
+  .wwd-chg{animation:wwTxt .28s .12s ease-out both}
+  @keyframes wwTxt{from{opacity:0;transform:translateY(5px)}}
+  .wwd-foot.bad{animation:wwShake .34s ease-in-out}
+  @keyframes wwShake{20%{transform:translateX(-5px)}40%{transform:translateX(4px)}60%{transform:translateX(-3px)}80%{transform:translateX(2px)}}
 
   /* ---------- landscape (a phone on its side, a tablet): score left, pad right ---------- */
   @media (orientation:landscape) and (min-width:640px){
@@ -2223,7 +2244,7 @@
     });
     parts.push(`<g class="aim" pointer-events="none"></g>`);
     // the batter, at the top
-    parts.push(`<g pointer-events="none"><circle cx="0" cy="-11.5" r="4.6" fill="rgba(76,141,255,.28)"/><circle cx="0" cy="-11.5" r="2.4" fill="#fff" stroke="#1F6FEB" stroke-width=".9"/></g>`);
+    parts.push(`<g pointer-events="none"><circle class="wwbat" cx="0" cy="-11.5" r="4.6" fill="rgba(76,141,255,.28)"/><circle cx="0" cy="-11.5" r="2.4" fill="#fff" stroke="#1F6FEB" stroke-width=".9"/></g>`);
     const sig = zones.map(z => z.a0).join(',') + '|' + (it.boundary ? 1 : 0);
     const cls = ((six ? 'six' : it.boundary ? 'four' : '') + (wwHistOn ? '' : ' nohist')).trim();
     return `<div class="wwbox"><svg id="ww"${cls ? ` class="${cls}"` : ''} viewBox="-112 -112 224 224" data-boundary="${it.boundary ? 1 : 0}" data-hand="${L ? 'L' : 'R'}" data-id="${esc(it.id || '')}" data-sig="${esc(sig)}">${parts.join('')}</svg></div>`;
@@ -2253,6 +2274,8 @@
     const lbl = $('wwd-lbl'); if(!lbl) return;
     const foot = lbl.closest('.wwd-foot');
     if(foot){
+      // a second mistake in a row shakes again
+      if((cls === 'bad' || cls === 'ok') && foot.classList.contains(cls)){ foot.className = 'wwd-foot'; void foot.offsetWidth; }
       foot.className = 'wwd-foot' + (cls ? ' ' + cls : '');
       const ic = foot.querySelector('.wwd-ic'); if(ic) ic.textContent = cls === 'ok' ? '✓' : '';
       const old = foot.querySelector('.wwd-chg'); if(old) old.remove();
@@ -2293,6 +2316,7 @@
       svg.classList.remove('done');
       const g = svg.querySelector('.aim'); if(g) g.innerHTML = '';
       svg.querySelectorAll('.wwz.hot').forEach(p => p.classList.remove('hot'));
+      wwShown(svg);
     });
   }
   function wwHit(x, y){
@@ -2305,59 +2329,143 @@
     const depth = it.boundary ? 'deep' : (r > WW_RIN ? 'deep' : 'inner');
     return { z, depth, label: depth === 'deep' ? z.deep : z.inner };
   }
-  // a "4" / "6" mark beside where the ball reached the rope
-  function wwMark(ang, t, c){
-    const a = ang + .16, x = r1(86 * Math.sin(a)), y = r1(-86 * Math.cos(a));
-    return `<g class="aim-n"><circle cx="${x}" cy="${y}" r="7" fill="${c}" stroke="#fff" stroke-width="1"/><text x="${x}" y="${r1(y + .3)}">${t}</text></g>`;
+  /* The aim layer: built once per wheel and then only moved, so what is on it
+     can animate — the finger's ring and the spot's name pop in, the name bumps
+     when the finger crosses into another zone (with a light buzz), and on
+     release the shot is drawn out from the bat, the ball lands, a ring spreads
+     and a FOUR / SIX mark pops up. Only these marks move: the field itself
+     never moves, so a quick tap always lands where it looks. */
+  const WW_RM = (() => { try{ return !!(window.matchMedia && matchMedia('(prefers-reduced-motion: reduce)').matches); }catch(e){ return false; } })();
+  const WW_POP = 'cubic-bezier(.2,1.5,.4,1)', WW_OUT = 'cubic-bezier(.16,1,.3,1)';
+  function wwAnim(el, kf, o){ if(WW_RM || !el || typeof el.animate !== 'function') return null; try{ return el.animate(kf, o); }catch(e){ return null; } }
+  function wwLen(el){ try{ const n = el.getTotalLength(); if(n > 0) return n; }catch(e){} return 0; }
+  const wwSet = (el, o) => { for(const k in o) el.setAttribute(k, o[k]); };
+  function wwLayer(svg){
+    const g = svg.querySelector('.aim'); if(!g) return null;
+    if(g._l && g._l.l.parentNode === g) return g._l;
+    g.innerHTML = '<path class="aim-s"/><path class="aim-l"/><circle class="aim-r r1"/><circle class="aim-r r2"/><circle class="aim-rp" r="3"/><circle class="aim-b"/>'
+      + '<g class="aim-n"><circle r="7"/><text></text></g><circle class="aim-f2" r="15.5"/><circle class="aim-f" r="11"/>'
+      + '<g class="aim-c"><rect class="cb" height="22" rx="6"/><path class="tip"/><rect class="tc" width="8" height="2"/><text class="t1"></text><text class="t2"></text></g>';
+    const q = (sel) => g.querySelector(sel);
+    g._l = { g, s: q('.aim-s'), l: q('.aim-l'), r1: q('.r1'), r2: q('.r2'), rp: q('.aim-rp'), b: q('.aim-b'), n: q('.aim-n'), nc: q('.aim-n circle'), nt: q('.aim-n text'),
+      f: q('.aim-f'), f2: q('.aim-f2'), c: q('.aim-c'), cb: q('.aim-c .cb'), tip: q('.aim-c .tip'), tc: q('.aim-c .tc'), t1: q('.aim-c .t1'), t2: q('.aim-c .t2'), key: '', fades: [] };
+    return g._l;
   }
+  // the field's opening: the names and the rim come up, this batter's earlier shots run out from the bat
+  function wwEnter(svg){
+    if(WW_RM) return;
+    wwAnim(svg, [{ opacity: .35 }, { opacity: 1 }], { duration: 200, easing: 'ease-out' });
+    svg.querySelectorAll('.wwl').forEach((t, i) => wwAnim(t, [{ opacity: 0, transform: 'translateY(2.5px)' }, { opacity: 1, transform: 'none' }], { duration: 320, delay: 50 + i * 14, easing: WW_OUT, fill: 'backwards' }));
+    svg.querySelectorAll('.wwrim').forEach(t => wwAnim(t, [{ opacity: 0 }, { opacity: 1 }], { duration: 400, delay: 120, easing: 'ease-out', fill: 'backwards' }));
+    svg.querySelectorAll('.wwh line').forEach((p, i) => {
+      const n = wwLen(p) || Math.hypot(p.x2.baseVal.value - p.x1.baseVal.value, p.y2.baseVal.value - p.y1.baseVal.value);
+      if(n) wwAnim(p, [{ strokeDasharray: `${n}`, strokeDashoffset: n }, { strokeDasharray: `${n}`, strokeDashoffset: 0 }], { duration: 420, delay: 160 + i * 45, easing: WW_OUT, fill: 'backwards' });
+    });
+    svg.querySelectorAll('.wwh path').forEach((p, i) => wwAnim(p, [{ opacity: 0 }, { opacity: 1 }], { duration: 380, delay: 160 + i * 45, easing: 'ease-out', fill: 'backwards' }));
+    svg.querySelectorAll('.wwh circle').forEach((c, i) => wwAnim(c, [{ transform: 'scale(0)' }, { transform: 'scale(1)' }], { duration: 260, delay: 420 + i * 45, easing: WW_POP, fill: 'backwards' }));
+    const h = svg.querySelector('.wwbat'); if(h) wwAnim(h, [{ transform: 'scale(1)', opacity: 1 }, { transform: 'scale(2.4)', opacity: 0 }], { duration: 900, iterations: 2, easing: 'ease-out' });
+    // docked: the batter's badge and the runs pop in over the wheel
+    const dk = svg.closest('#wwdock');
+    if(dk) dk.querySelectorAll('.wwd-av, .wwd-runs').forEach((el, i) => wwAnim(el, [{ transform: 'scale(.55)', opacity: 0 }, { transform: 'none', opacity: 1 }], { duration: 380, delay: 40 + i * 70, easing: WW_POP, fill: 'backwards' }));
+  }
+  // a wheel shown for a ball: the opening plays once; the same ball's wheel
+  // mirrored for the other hand only cross-fades its names
+  var wwSeen = null;
+  function wwShown(svg){
+    const id = svg.dataset.id || '-', hand = svg.dataset.hand || 'R';
+    if(wwSeen && wwSeen.id === id && wwSeen.hand !== hand) wwRelabel(svg); else wwEnter(svg);
+    wwSeen = { id, hand };
+  }
+  // the batter's hand changed: the mirrored names cross-fade in
+  function wwRelabel(svg){
+    svg.querySelectorAll('.wwl, .wwrim').forEach((t, i) => wwAnim(t, [{ opacity: 0 }, { opacity: 1 }], { duration: 260, delay: i * 8, easing: 'ease-out', fill: 'backwards' }));
+  }
+  // a "4" / "6" mark beside where the ball reached the rope
+  function wwMarkAt(ang){ const a = ang + .16; return [r1(86 * Math.sin(a)), r1(-86 * Math.cos(a))]; }
   function wwDraw(svg, x, y, hit, final){
-    const g = svg.querySelector('.aim');
     svg.querySelectorAll('.wwz, .wwl').forEach(p => p.classList.toggle('hot', !!hit && p.dataset.z === hit.z.id && p.dataset.d === hit.depth));
     svg.classList.toggle('aiming', !!hit && !final);
     svg.classList.toggle('picked', !!hit && !!final);
-    if(!g) return;
-    if(!hit){ g.innerHTML = ''; return; }
+    const L = wwLayer(svg); if(!L) return;
+    L.fades.forEach(a => { try{ a.cancel(); }catch(e){} }); L.fades = [];
+    if(!hit){ L.g.setAttribute('class', 'aim'); L.key = ''; return; }
     const boundary = svg.dataset.boundary === '1';
     const kind = svg.classList.contains('six') ? 'six' : boundary ? 'four' : 'run';
     const ang = Math.atan2(x, -y);
     const at = (r) => [r1(r * Math.sin(ang)), r1(-r * Math.cos(ang))];
     const end = boundary ? at(WW_ROUT) : [r1(x), r1(y)];
     const [bx, by] = WW_BAT;
-    const out = [];
+    let tipPt = end;
     if(kind === 'six'){
       // in the air: a curve over the rope, its shadow straight along the grass
-      const land = at(107);
+      const land = at(107); tipPt = land;
       const cx = r1((bx + land[0]) / 2 + (land[1] - by) * .3), cy = r1((by + land[1]) / 2 - (land[0] - bx) * .3);
-      out.push(`<line class="aim-s six" x1="${bx}" y1="${by}" x2="${land[0]}" y2="${land[1]}"/>`);
-      out.push(`<path class="aim-l six" d="M${bx} ${by}Q${cx} ${cy} ${land[0]} ${land[1]}"/>`);
-      out.push(`<circle class="aim-r" cx="${land[0]}" cy="${land[1]}" r="5.5" stroke="#C4B5FD" stroke-opacity=".55"/>`);
-      out.push(`<circle class="aim-b" cx="${land[0]}" cy="${land[1]}" r="2.8" style="stroke:#5B21B6"/>`);
-      out.push(wwMark(ang, '6', '#7C5BD6'));
+      wwSet(L.l, { d: `M${bx} ${by}Q${cx} ${cy} ${land[0]} ${land[1]}`, class: 'aim-l six' });
+      wwSet(L.s, { d: `M${bx} ${by}L${land[0]} ${land[1]}`, class: 'aim-s six' });
+      wwSet(L.r1, { cx: land[0], cy: land[1], r: 5.5, stroke: '#C4B5FD', 'stroke-opacity': .55 });
     } else {
       // along the grass (to the rope for a four)
-      out.push(`<line class="aim-s" x1="${bx}" y1="${by}" x2="${end[0]}" y2="${end[1]}"/>`);
-      out.push(`<line class="aim-l ${kind}" x1="${bx}" y1="${by}" x2="${end[0]}" y2="${end[1]}"/>`);
-      if(kind === 'four') out.push(`<circle class="aim-r" cx="${end[0]}" cy="${end[1]}" r="7" stroke="#93C5FD" stroke-opacity=".35"/><circle class="aim-r" cx="${end[0]}" cy="${end[1]}" r="4.6" stroke="#93C5FD" stroke-opacity=".7"/>`);
-      out.push(`<circle class="aim-b" cx="${end[0]}" cy="${end[1]}" r="${final ? 3 : 2.7}"/>`);
-      if(kind === 'four') out.push(wwMark(ang, '4', '#1F6FEB'));
+      const d = `M${bx} ${by}L${end[0]} ${end[1]}`;
+      wwSet(L.l, { d, class: 'aim-l ' + kind });
+      wwSet(L.s, { d, class: 'aim-s' });
+      wwSet(L.r1, { cx: end[0], cy: end[1], r: 7, stroke: '#93C5FD', 'stroke-opacity': .35 });
+      wwSet(L.r2, { cx: end[0], cy: end[1], r: 4.6, stroke: '#93C5FD', 'stroke-opacity': .7 });
     }
+    wwSet(L.b, { cx: tipPt[0], cy: tipPt[1], r: final ? 3 : 2.7 });
+    L.b.style.stroke = kind === 'six' ? '#5B21B6' : '';
+    wwSet(L.rp, { cx: tipPt[0], cy: tipPt[1] });
+    if(kind !== 'run'){
+      const [mx, my] = wwMarkAt(ang);
+      wwSet(L.nc, { cx: mx, cy: my, fill: kind === 'six' ? '#7C5BD6' : '#1F6FEB' });
+      wwSet(L.nt, { x: mx, y: r1(my + .3) }); L.nt.textContent = kind === 'six' ? '6' : '4';
+    }
+    // the finger on the glass, and the spot's name above it (never under the finger)
+    const fx = r1(x), fy = r1(y);
+    wwSet(L.f, { cx: fx, cy: fy }); wwSet(L.f2, { cx: fx, cy: fy });
+    const side = Math.abs(x) < 3 ? 'STRAIGHT' : ((x < 0) !== (svg.dataset.hand === 'L') ? 'OFF SIDE' : 'LEG SIDE');
+    const name = String(hit.label || '').toUpperCase();
+    const sub = side + ' · ' + (kind === 'six' ? 'SIX' : kind === 'four' ? 'BOUNDARY' : hit.depth === 'deep' ? 'DEEP' : 'INFIELD');
+    const w = Math.max(52, name.length * 6 + 16, sub.length * 3.6 + 14);
+    const below = fy - 41 < -108;
+    const cy = below ? fy + 30 : fy - 30;
+    const cx = r1(Math.max(-108 + w / 2, Math.min(108 - w / 2, fx)));
+    wwSet(L.cb, { x: r1(cx - w / 2), y: r1(cy - 11), width: r1(w) });
+    wwSet(L.tip, { d: below ? `M${r1(fx - 3.4)} ${r1(cy - 11)}L${fx} ${r1(cy - 15)}L${r1(fx + 3.4)} ${r1(cy - 11)}Z` : `M${r1(fx - 3.4)} ${r1(cy + 11)}L${fx} ${r1(cy + 15)}L${r1(fx + 3.4)} ${r1(cy + 11)}Z` });
+    wwSet(L.tc, { x: r1(fx - 4), y: r1(below ? cy - 11.9 : cy + 9.9) });
+    wwSet(L.t1, { x: cx, y: r1(cy - 3) }); L.t1.textContent = name;
+    wwSet(L.t2, { x: cx, y: r1(cy + 5.6) }); L.t2.textContent = sub;
+    L.c.style.transformOrigin = below ? '50% 0%' : '50% 100%';
+    L.g.setAttribute('class', `aim on ${kind}${final ? ' final' : ''}`);
+    const key = hit.z.id + '/' + hit.depth;
     if(!final){
-      // the finger on the glass, and the spot's name above it (never under the finger)
-      const fx = r1(x), fy = r1(y);
-      out.push(`<circle class="aim-f2" cx="${fx}" cy="${fy}" r="15.5"/><circle class="aim-f" cx="${fx}" cy="${fy}" r="11"/>`);
-      const side = Math.abs(x) < 3 ? 'STRAIGHT' : ((x < 0) !== (svg.dataset.hand === 'L') ? 'OFF SIDE' : 'LEG SIDE');
-      const name = String(hit.label || '').toUpperCase();
-      const sub = side + ' · ' + (kind === 'six' ? 'SIX' : kind === 'four' ? 'BOUNDARY' : hit.depth === 'deep' ? 'DEEP' : 'INFIELD');
-      const w = Math.max(52, name.length * 6 + 16, sub.length * 3.6 + 14);
-      const below = fy - 41 < -108;
-      const cy = below ? fy + 30 : fy - 30;
-      const cx = r1(Math.max(-108 + w / 2, Math.min(108 - w / 2, fx)));
-      const tip = below ? `M${r1(fx - 3.4)} ${r1(cy - 11)}L${fx} ${r1(cy - 15)}L${r1(fx + 3.4)} ${r1(cy - 11)}Z` : `M${r1(fx - 3.4)} ${r1(cy + 11)}L${fx} ${r1(cy + 15)}L${r1(fx + 3.4)} ${r1(cy + 11)}Z`;
-      out.push(`<g class="aim-c"><rect x="${r1(cx - w / 2)}" y="${r1(cy - 11)}" width="${r1(w)}" height="22" rx="6"/><path d="${tip}"/>`
-        + `<rect class="tc" x="${r1(fx - 4)}" y="${r1(below ? cy - 11.9 : cy + 9.9)}" width="8" height="2"/>`
-        + `<text class="t1" x="${cx}" y="${r1(cy - 3)}">${esc(name)}</text><text class="t2" x="${cx}" y="${r1(cy + 5.6)}">${sub}</text></g>`);
+      if(!L.key){
+        wwAnim(L.f, [{ transform: 'scale(.3)', opacity: 0 }, { transform: 'scale(1)', opacity: 1 }], { duration: 200, easing: WW_POP });
+        wwAnim(L.f2, [{ transform: 'scale(.5)', opacity: 0 }, { transform: 'scale(1)', opacity: 1 }], { duration: 300, easing: WW_OUT });
+        wwAnim(L.c, [{ transform: 'scale(.6) translateY(6px)', opacity: 0 }, { transform: 'none', opacity: 1 }], { duration: 220, easing: WW_POP });
+      } else if(key !== L.key){
+        wwAnim(L.c, [{ transform: 'scale(1.09)' }, { transform: 'none' }], { duration: 160, easing: 'ease-out' });
+        vibrate(6);
+      }
+      L.key = key;
+    } else {
+      // saved: the finger and its name fade, the shot runs out from the bat, the ball lands, a ring spreads
+      const dur = kind === 'six' ? 420 : 280;
+      [L.f, L.f2, L.c].forEach(el => {
+        const a = wwAnim(el, [{ opacity: 1 }, { opacity: 0 }], { duration: 180, easing: 'ease-out', fill: 'forwards' });
+        if(a) L.fades.push(a); else { el.style.opacity = '0'; L.fades.push({ cancel: () => { el.style.opacity = ''; } }); }
+      });
+      const n = wwLen(L.l);
+      if(n) wwAnim(L.l, [{ strokeDasharray: `${n}`, strokeDashoffset: n }, { strokeDasharray: `${n}`, strokeDashoffset: 0 }], { duration: dur, easing: WW_OUT });
+      const ns = kind === 'six' ? 0 : wwLen(L.s);
+      if(ns) wwAnim(L.s, [{ strokeDasharray: `${ns}`, strokeDashoffset: ns }, { strokeDasharray: `${ns}`, strokeDashoffset: 0 }], { duration: dur, easing: WW_OUT });
+      wwAnim(L.b, [{ transform: 'scale(0)' }, { transform: 'scale(0)', offset: .7 }, { transform: 'scale(1.4)', offset: .88 }, { transform: 'scale(1)' }], { duration: dur + 160, easing: 'ease-out' });
+      wwAnim(L.rp, [{ opacity: .9, transform: 'scale(.3)' }, { opacity: 0, transform: 'scale(3.2)' }], { duration: 620, delay: dur - 40, easing: 'ease-out' });
+      if(kind !== 'run'){
+        wwAnim(L.n, [{ transform: 'scale(0)', opacity: 0 }, { transform: 'scale(1.25)', opacity: 1, offset: .65 }, { transform: 'scale(1)', opacity: 1 }], { duration: 380, delay: dur - 60, easing: 'ease-out', fill: 'backwards' });
+        [L.r1, L.r2].forEach((r, i) => wwAnim(r, [{ transform: 'scale(.2)', opacity: 0 }, { transform: 'scale(1)', opacity: 1 }], { duration: 420, delay: dur - 80 + i * 70, easing: WW_OUT, fill: 'backwards' }));
+      }
+      L.key = '';
     }
-    g.innerHTML = out.join('');
     if(svg.closest('#wwdock')) wwFoot(final ? '' : 'aim', final ? `📍 <b>${esc(hit.label)}</b> — saving…` : `<b>${esc(hit.label)}</b> · lift to save`);
   }
   function wwPoint(svg, e){
