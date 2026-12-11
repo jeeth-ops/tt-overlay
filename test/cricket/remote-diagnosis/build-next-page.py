@@ -662,5 +662,327 @@ rep('''  $('sheet-bg').addEventListener('click', () => { if($('sheet').classList
     const lbl = $('wwd-lbl'); if(lbl){ lbl.className = 'bad'; lbl.textContent = 'The wheel just opened — tap the spot again'; }
   });''')
 
+# ---------------------------------------------------------------- the wagon wheel: drawn as a ground
+# The same 8 zones × inner / deep and the same field units as the laptop (the
+# laptop is sent the same x / y): only the phone's drawing changes. A ground
+# (rope, 30-yard ring, pitch, OFF / LEG side on the rim), the zone being aimed
+# at lit with its name over the finger, a FOUR along the grass to the rope, a
+# SIX in the air over it, "saved" with Change for a wrong tap, and this
+# batter's earlier shots, faint (switchable).
+def cut(start, end, new, keep_end=True):
+    global s
+    if s.count(start) != 1:
+        sys.exit(f'CUT FAILED ({s.count(start)} matches): {start[:90]!r}')
+    i0 = s.index(start)
+    i1 = s.index(end, i0)
+    s = s[:i0] + new + (s[i1:] if keep_end else s[i1 + len(end):])
+
+rep('''  .wwbox{display:flex;justify-content:center;margin:6px 0}''', '''  .wwbox{display:flex;justify-content:center;margin:6px 0;position:relative}''')
+rep('''  .wwz{fill:rgba(255,255,255,.04);stroke:rgba(255,255,255,.25);stroke-width:.6}
+  .wwz.hot{fill:rgba(250,204,21,.45)}
+  .wwl{font-size:6.5px;fill:#fff;text-anchor:middle;dominant-baseline:middle;pointer-events:none;font-weight:700;opacity:.9}
+  .wwl.in{font-size:5.2px;opacity:.75}''', r'''  /* the ground: the zones are invisible until one is aimed at */
+  .wwz{fill:transparent;stroke:none}
+  .wwz.hot{fill:rgba(250,204,21,.5);stroke:#FACC15;stroke-width:1.1;stroke-linejoin:round;filter:drop-shadow(0 0 2px rgba(250,204,21,.7))}
+  svg#ww.four .wwz.hot{fill:rgba(76,141,255,.5);stroke:#4C8DFF;filter:drop-shadow(0 0 2px rgba(76,141,255,.7))}
+  svg#ww.six .wwz.hot{fill:rgba(167,139,250,.55);stroke:#A78BFA;filter:drop-shadow(0 0 2px rgba(167,139,250,.7))}
+  .wwl{font-family:var(--font);font-size:7.3px;font-weight:800;fill:#fff;text-anchor:middle;dominant-baseline:central;pointer-events:none;paint-order:stroke;stroke:rgba(4,30,8,.55);stroke-width:1.5;stroke-linejoin:round;transition:opacity .12s}
+  .wwl.in{font-size:5.5px;font-weight:700;fill:rgba(255,255,255,.86);stroke-width:1.2}
+  svg#ww.aiming .wwl,svg#ww.picked .wwl{opacity:.38}
+  svg#ww.aiming .wwl.hot{opacity:0}
+  svg#ww.picked .wwl.hot{opacity:1;font-size:8.4px;fill:#fff}
+  svg#ww.picked .wwl.in.hot{font-size:7px}
+  .wwrim{font-family:var(--font);font-size:4.6px;font-weight:900;letter-spacing:1.6px;fill:rgba(255,255,255,.55);pointer-events:none}
+  svg#ww.nohist .wwh{display:none}''')
+
+cut('''  .wwd-top{display:flex;align-items:center;gap:8px;min-height:34px}''', '''  /* ---------- landscape (a phone on its side''', r'''  /* saved: the wheel stays up a moment (above the keys, never on them) with "Change" */
+  .wwdock.after{opacity:1;visibility:visible;transform:none;transition:none}
+  .wwdock.after .wwd-skip,.wwdock.after .wwd-hand,.wwdock.after .wwd-off,.wwdock.after .wwd-hist{visibility:hidden}
+  .wwdock .oe-ball{display:none}   /* the heading below already names the ball */
+  .wwd-top{display:flex;align-items:center;gap:10px;min-height:40px}
+  .wwd-av{flex:none;width:38px;height:38px;border-radius:50%;display:grid;place-items:center;font-size:13px;font-weight:900;color:#fff;background:linear-gradient(135deg,#2E7BFF,#1A4FB8);box-shadow:0 0 0 2px var(--acc-line)}
+  .wwd-t{flex:1;min-width:0;display:flex;flex-direction:column}
+  .wwd-t small{font-size:10.5px;font-weight:800;letter-spacing:.14em;text-transform:uppercase;color:var(--tx-3);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  .wwd-t small em{font-style:normal;color:var(--acc-tx)}
+  .wwd-t b{font-size:18px;font-weight:850;letter-spacing:-.3px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  .wwd-t b span{font-size:13px;font-weight:600;color:var(--tx-2);letter-spacing:0}
+  .wwd-runs{flex:none;display:flex;align-items:center;gap:5px;height:40px;max-width:46%;padding:0 13px;border-radius:13px;background:var(--glass);border:1px solid var(--line-3);box-shadow:var(--glass-hi)}
+  .wwd-runs b{font-size:23px;font-weight:900;letter-spacing:-.5px}
+  .wwd-runs small{font-size:10.5px;font-weight:800;letter-spacing:.1em;text-transform:uppercase;color:var(--tx-2);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  .wwd-runs.four{background:linear-gradient(180deg,#3A82FF,#1F5FD8);border-color:rgba(158,195,255,.5);box-shadow:0 6px 20px rgba(31,111,235,.4);color:#fff}
+  .wwd-runs.six{background:linear-gradient(180deg,#A783F5,#7048D0);border-color:rgba(214,198,255,.5);box-shadow:0 6px 20px rgba(124,91,214,.4);color:#fff}
+  .wwd-runs.four small,.wwd-runs.six small{color:rgba(255,255,255,.88)}
+  .wwd-field{flex:1;min-height:0;display:flex;align-items:center;justify-content:center;position:relative}
+  .wwd-field .wwbox{height:100%;width:auto;aspect-ratio:1;max-width:100%;margin:0}
+  .wwd-field svg{width:100%;height:100%;display:block}
+  /* batter's hand, Skip and the earlier shots sit in the corners, off the ground */
+  .wwd-hand{position:absolute;left:0;top:0;z-index:1;display:flex;padding:3px;border-radius:11px;background:var(--s3);border:1px solid var(--line)}
+  .wwd-hand button{height:28px;padding:0 10px;border-radius:8px;font-size:12px;font-weight:800;color:var(--tx-3)}
+  .wwd-hand button.on{background:var(--s1);color:var(--tx);box-shadow:var(--sh-1)}
+  .wwd-skip{position:absolute;right:0;top:0;z-index:1;height:34px;padding:0 14px;border-radius:11px;background:var(--s3);border:1px solid var(--line-2);font-weight:800;font-size:13px;color:var(--tx)}
+  .wwd-hist{position:absolute;left:0;bottom:0;z-index:1;display:flex;align-items:center;gap:6px;height:28px;padding:0 10px 0 6px;border-radius:999px;font-size:11px;font-weight:800;color:var(--tx-3);background:var(--s3);border:1px solid var(--line-2)}
+  .wwd-hist i{width:24px;height:14px;border-radius:7px;background:var(--sw-off);position:relative;transition:background .15s}
+  .wwd-hist i:after{content:"";position:absolute;left:2px;top:2px;width:10px;height:10px;border-radius:50%;background:#fff;transition:transform .15s}
+  .wwd-hist.on{color:var(--tx)} .wwd-hist.on i{background:var(--ok)} .wwd-hist.on i:after{transform:translateX(10px)}
+  .wwd-foot{display:flex;align-items:center;gap:9px;min-height:38px;padding:3px 5px 3px 12px;border-radius:13px;background:var(--chip-bg);border:1px solid var(--line);font-size:12.5px;color:var(--tx-2)}
+  .wwd-foot .wwd-ic{flex:none;display:none}
+  .wwd-foot #wwd-lbl{flex:1;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;line-height:1.25}
+  .wwd-foot #wwd-lbl b{color:var(--tx);font-weight:800;font-size:13.5px}
+  .wwd-foot #wwd-lbl small{display:block;font-size:11px;color:var(--tx-3);overflow:hidden;text-overflow:ellipsis}
+  .wwd-foot.aim{background:var(--warn-soft);border-color:color-mix(in srgb,var(--warn) 45%,transparent)}
+  .wwd-foot.aim #wwd-lbl{color:var(--warn-tx)}
+  .wwd-foot.aim #wwd-lbl b{font-size:14.5px}
+  .wwd-foot.aim .wwd-ic{display:block;width:10px;height:10px;border-radius:50%;background:var(--warn);box-shadow:0 0 0 4px color-mix(in srgb,var(--warn) 25%,transparent);animation:wwpulse 1s ease-in-out infinite}
+  .wwd-foot.ok{background:var(--ok-soft);border-color:color-mix(in srgb,var(--ok) 50%,transparent)}
+  .wwd-foot.ok #wwd-lbl,.wwd-foot #wwd-lbl.done{color:var(--ok-tx)}
+  .wwd-foot.ok .wwd-ic{display:grid;place-items:center;width:24px;height:24px;border-radius:50%;background:var(--ok);color:#05230b;font-weight:900;font-size:13px}
+  .wwd-foot.bad{background:var(--bad-soft);border-color:color-mix(in srgb,var(--bad) 45%,transparent)}
+  .wwd-foot #wwd-lbl.bad{color:var(--bad-tx);font-weight:700}
+  .wwd-foot.aim .wwd-off,.wwd-foot.ok .wwd-off{display:none}
+  .wwd-off,.wwd-chg{flex:none;height:30px;padding:0 11px;border-radius:10px;border:1px solid var(--line-2);font-size:12px;font-weight:800;color:var(--tx-2);background:var(--s2)}
+  .wwd-chg{color:var(--tx)}
+  @keyframes wwpulse{50%{box-shadow:0 0 0 7px color-mix(in srgb,var(--warn) 0%,transparent)}}
+  svg#ww{touch-action:none}
+  svg#ww .aim-l{fill:none;stroke:#fff;stroke-width:1.7;stroke-linecap:round}
+  svg#ww .aim-l.run{stroke-dasharray:3 2}
+  svg#ww.picked .aim-l.run{stroke-dasharray:none}
+  svg#ww .aim-l.four{stroke:#93C5FD} svg#ww .aim-l.six{stroke:#C4B5FD;stroke-width:1.9}
+  svg#ww .aim-s{fill:none;stroke:rgba(0,0,0,.35);stroke-width:2.6;stroke-linecap:round}
+  svg#ww .aim-s.six{stroke-width:1.1;stroke-dasharray:1.4 1.6}
+  svg#ww .aim-b{fill:#fff;stroke:#0b1220;stroke-width:.8}
+  svg#ww .aim-r{fill:none;stroke-width:.7}
+  svg#ww .aim-f{fill:rgba(255,255,255,.16);stroke:rgba(255,255,255,.65);stroke-width:.6}
+  svg#ww .aim-f2{fill:none;stroke:rgba(255,255,255,.22);stroke-width:.5}
+  svg#ww .aim-c rect,svg#ww .aim-c path{fill:#0B1018;stroke:#FACC15;stroke-width:.9;stroke-linejoin:round}
+  svg#ww .aim-c rect.tc{stroke:none}
+  svg#ww .aim-c text{font-family:var(--font);text-anchor:middle;dominant-baseline:central}
+  svg#ww .aim-c .t1{font-size:8.6px;font-weight:900;fill:#fff;letter-spacing:.2px}
+  svg#ww .aim-c .t2{font-size:5px;font-weight:800;fill:#FDE68A;letter-spacing:.5px}
+  svg#ww .aim-n text{font-family:var(--font);font-size:8.6px;font-weight:900;fill:#fff;text-anchor:middle;dominant-baseline:central}
+
+''')
+
+# the dock's heading: who, off whom, what it was worth; the hand, Skip and
+# the earlier shots in the field's corners; the line under it
+cut('''    const html = (m.flow ? flowHtml(m) : '') + `<div class="wwd-top">''', '''    const rc = dockRect() ||''', r'''    const hint = `<b>${it && it.boundary ? 'Tap the boundary it went to' : 'Tap where the ball went'}</b><small>or just score the next ball</small>`;
+    const html = (m.flow ? flowHtml(m) : '') + wwHead(m, it, kicker)
+      + `<div class="wwd-field">${it ? wheelSvg(it) : ''}`
+      + (hands.length ? `<div class="wwd-hand">${hands.map(h => `<button class="${h.on ? 'on' : ''}" ${ds(h)}>${/^btn:Right/.test(h.sig) ? 'RHB' : 'LHB'}</button>`).join('')}</div>` : '')
+      + (skip ? `<button class="wwd-skip" ${ds(skip)}>Skip</button>` : '')
+      + (it && Array.isArray(it.hist) && it.hist.length ? `<button type="button" class="wwd-hist${wwHistOn ? ' on' : ''}" data-ww-hist aria-pressed="${wwHistOn}"><i></i>${it.hist.length} earlier</button>` : '')
+      + `</div>`
+      + `<div class="wwd-foot"><span class="wwd-ic"></span><span id="wwd-lbl">${hint}</span>${off ? `<button class="wwd-off" ${ds(off)}>Turn off</button>` : ''}</div>`;
+''')
+rep('''  function showDock(m){
+    const d = $('wwdock'), items = m.items || [];''', '''  function showDock(m){
+    wwEndAfter();
+    const d = $('wwdock'), items = m.items || [];''')
+rep('''    wwItem = isWw ? (m.items || []).find(x => x.k === 'ww') || null : null;''', '''    wwItem = isWw ? (m.items || []).find(x => x.k === 'ww') || null : null;
+    if(m && !isWw) wwEndAfter();   // another popup: the saved wheel goes''')
+rep('''  function go(t){
+    if(!TABS.includes(t)) return;''', '''  function go(t){
+    if(!TABS.includes(t)) return;
+    if(t !== tab) wwEndAfter();''')
+rep('''  function send(cmd, btn, meta){
+    meta = meta || {};''', '''  function send(cmd, btn, meta){
+    meta = meta || {};
+    if(cmd && /^(ball|undo|swap|quick)$/.test(cmd.t)) wwEndAfter();   // the next ball: the saved wheel goes''')
+rep('''      hiddenSig = null; lastModalJson = ''; $('wwdock').innerHTML = '';
+      send({ t: 'wwedit',''', '''      wwEndAfter(); hiddenSig = null; lastModalJson = ''; $('wwdock').innerHTML = '';
+      send({ t: 'wwedit',''')
+rep('''    const lbl = $('wwd-lbl'); if(lbl){ lbl.className = 'bad'; lbl.textContent = 'The wheel just opened — tap the spot again'; }''',
+    '''    wwFoot('bad', 'The wheel just opened — tap the spot again');''', 2)
+
+cut('''  function wheelSvg(it){''', '''  const armed = new Map();''', r'''  /* The wagon wheel drawn as a ground: the rope, the 30-yard ring (the line
+     between "inner" and "deep"), the pitch with the batter at the top, OFF /
+     LEG side on the rim (mirrored for a left-hander) and this batter's earlier
+     shots, faint. The zones are the laptop's, in the laptop's field units. */
+  var wwHistOn = store.get('crWwHist') !== '0';
+  var wwAfterT = 0;
+  const WW_SHORT = { 'Deep square leg': 'Deep sq. leg', 'Deep mid-wicket': 'Deep mid-wkt' };
+  function wwSixOf(it){ return it && it.ball ? !!it.ball.six : /\bSIX\b/i.test((P.modal && P.modal.title) || ''); }
+  function wheelSvg(it){
+    const zones = it.zones || [], L = it.hand === 'L', six = wwSixOf(it);
+    const P2 = (r, d) => pt(r, d).map(f2).join(' ');
+    const parts = [`<defs>`
+      + `<radialGradient id="wwg-og" r=".62"><stop offset="0" stop-color="#4FAE33"/><stop offset=".55" stop-color="#3C9628"/><stop offset="1" stop-color="#2A7A1D"/></radialGradient>`
+      + `<radialGradient id="wwg-in" r=".5"><stop offset="0" stop-color="#5CBB3C" stop-opacity=".55"/><stop offset="1" stop-color="#5CBB3C" stop-opacity="0"/></radialGradient>`
+      + `<linearGradient id="wwg-band" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#123D0E"/><stop offset="1" stop-color="#0B2C09"/></linearGradient>`
+      + `<linearGradient id="wwg-pitch" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#E3C48C"/><stop offset=".5" stop-color="#D2B074"/><stop offset="1" stop-color="#C49E62"/></linearGradient>`
+      + `<pattern id="wwg-st" width="16" height="16" patternUnits="userSpaceOnUse" x="-8"><rect width="8" height="16" fill="rgba(255,255,255,.045)"/></pattern>`
+      + `<clipPath id="wwg-clip"><circle r="100"/></clipPath>`
+      + `<path id="wwg-arcl" d="M${P2(105, 200)}A105 105 0 0 1 ${P2(105, 340)}"/><path id="wwg-arcr" d="M${P2(105, 20)}A105 105 0 0 1 ${P2(105, 160)}"/>`
+      + `</defs>`];
+    // the stands' edge, with the off / leg side written on it
+    parts.push(`<circle r="110.5" fill="url(#wwg-band)"/><circle r="110.2" fill="none" stroke="rgba(255,255,255,.08)" stroke-width=".6"/>`);
+    parts.push(`<text class="wwrim"><textPath href="#wwg-arcl" xlink:href="#wwg-arcl" startOffset="50%" text-anchor="middle">${L ? 'LEG SIDE' : 'OFF SIDE'}</textPath></text>`
+      + `<text class="wwrim"><textPath href="#wwg-arcr" xlink:href="#wwg-arcr" startOffset="50%" text-anchor="middle">${L ? 'OFF SIDE' : 'LEG SIDE'}</textPath></text>`);
+    // the grass: mowing stripes, a lighter square in the middle
+    parts.push(`<g clip-path="url(#wwg-clip)"><circle r="100" fill="url(#wwg-og)"/><rect x="-100" y="-100" width="200" height="200" fill="url(#wwg-st)"/><circle r="55" fill="url(#wwg-in)"/></g>`);
+    zones.forEach(z => {
+      parts.push(`<path class="wwz" data-z="${esc(z.id)}" data-d="inner" d="${sector(16, 55, z.a0, z.a1)}"/>`);
+      parts.push(`<path class="wwz" data-z="${esc(z.id)}" data-d="deep" d="${sector(55, 100, z.a0, z.a1)}"/>`);
+    });
+    parts.push(`<g stroke="rgba(255,255,255,.13)" stroke-width=".45" pointer-events="none">` + zones.map(z => { const [x0, y0] = pt(16, z.a0), [x1, y1] = pt(100, z.a0); return `<line x1="${f2(x0)}" y1="${f2(y0)}" x2="${f2(x1)}" y2="${f2(y1)}"/>`; }).join('') + `</g>`);
+    // the 30-yard ring and the rope
+    parts.push(`<circle r="55" fill="none" stroke="rgba(255,255,255,.75)" stroke-width=".7" stroke-dasharray="2.6 2.2" pointer-events="none"/>`);
+    parts.push(`<circle r="100" fill="none" stroke="rgba(0,0,0,.35)" stroke-width="2.2" pointer-events="none"/><circle r="100" fill="none" stroke="#F4F7FB" stroke-width="1.1" pointer-events="none"/>`);
+    // the pitch, its creases and stumps
+    parts.push(`<g pointer-events="none"><rect x="-4" y="-15.5" width="8" height="31" rx="1.2" fill="url(#wwg-pitch)"/>`
+      + `<path d="M-4 -11.5h8M-4 11.5h8" stroke="rgba(255,255,255,.9)" stroke-width=".35"/>`
+      + `<path d="M-1.3 -14h.7v1.6h-.7zM-.35 -14h.7v1.6h-.7zM.6 -14h.7v1.6h-.7zM-1.3 12.4h.7v1.6h-.7zM-.35 12.4h.7v1.6h-.7zM.6 12.4h.7v1.6h-.7z" fill="#7A4A1E"/></g>`);
+    // this batter's earlier shots, faint
+    const hist = (Array.isArray(it.hist) ? it.hist : []).slice(-36);
+    if(hist.length){
+      parts.push(`<g class="wwh" pointer-events="none">` + hist.map(h => {
+        const x = Number(h.x), y = Number(h.y);
+        if(!isFinite(x) || !isFinite(y) || Math.hypot(x, y) > 112) return '';
+        const c = h.k === 6 ? '#C4B5FD' : h.k === 4 ? '#93C5FD' : '#FFFFFF';
+        const ln = h.k === 6
+          ? `<path d="M0 -11.5Q${f2(x / 2 + (y + 11.5) * .18)} ${f2((y - 11.5) / 2 - x * .18)} ${f2(x)} ${f2(y)}" fill="none" stroke="${c}" stroke-opacity=".55" stroke-width=".8" stroke-dasharray="1.6 1.2"/>`
+          : `<line x1="0" y1="-11.5" x2="${f2(x)}" y2="${f2(y)}" stroke="${c}" stroke-opacity=".45" stroke-width=".75"/>`;
+        return ln + `<circle cx="${f2(x)}" cy="${f2(y)}" r="1.7" fill="${c}" fill-opacity=".85" stroke="rgba(0,0,0,.35)" stroke-width=".4"/>`;
+      }).join('') + `</g>`);
+    }
+    zones.forEach(z => {
+      const m = (z.a0 + z.a1) / 2, [xd, yd] = pt(79, m), [xi, yi] = pt(37, m);
+      parts.push(`<text class="wwl" data-z="${esc(z.id)}" data-d="deep" x="${f2(xd)}" y="${f2(yd)}">${esc(WW_SHORT[z.deep] || z.deep)}</text>`
+        + `<text class="wwl in" data-z="${esc(z.id)}" data-d="inner" x="${f2(xi)}" y="${f2(yi)}">${esc(z.inner)}</text>`);
+    });
+    parts.push(`<g class="aim" pointer-events="none"></g>`);
+    // the batter, at the top
+    parts.push(`<g pointer-events="none"><circle cx="0" cy="-11.5" r="4.6" fill="rgba(76,141,255,.28)"/><circle cx="0" cy="-11.5" r="2.4" fill="#fff" stroke="#1F6FEB" stroke-width=".9"/></g>`);
+    const sig = zones.map(z => z.a0).join(',') + '|' + (it.boundary ? 1 : 0);
+    const cls = ((six ? 'six' : it.boundary ? 'four' : '') + (wwHistOn ? '' : ' nohist')).trim();
+    return `<div class="wwbox"><svg id="ww"${cls ? ` class="${cls}"` : ''} viewBox="-112 -112 224 224" data-boundary="${it.boundary ? 1 : 0}" data-hand="${L ? 'L' : 'R'}" data-id="${esc(it.id || '')}" data-sig="${esc(sig)}">${parts.join('')}</svg></div>`;
+  }
+  // the heading over the docked wheel: the batter, off whom, what it was worth
+  function wwInitials(n){
+    const w = String(n || '').trim().split(/\s+/).filter(Boolean);
+    if(!w.length) return '?';
+    return (w.length > 1 ? w[0][0] + w[w.length - 1][0] : w[0].slice(0, 2)).toUpperCase();
+  }
+  function wwHead(m, it, kicker){
+    const b = (it && it.ball) || {};
+    let over = b.over, bat = b.bat, bowl = b.bowl, runs = b.runs;
+    // a laptop still on the older page script sends no heading: read its words
+    if(!bat && kicker){ const k = /^Over\s+(.+?)\s+·\s+(.+?)(?:\s+off\s+(.+))?$/.exec(kicker.text || ''); if(k){ over = k[1]; bat = k[2]; bowl = k[3] || ''; } }
+    if(!runs) runs = String(m.title || '').replace(/^\s*Where did it go\??\s*/i, '').trim();
+    const six = b.six || /^SIX$/i.test(runs), four = !six && (b.boundary || /^FOUR$/i.test(runs));
+    const n = /^(\d+)\s+(.+)$/.exec(runs || '');
+    const inner = /^SIX$/i.test(runs) ? '<b>6</b><small>Six</small>' : /^FOUR$/i.test(runs) ? '<b>4</b><small>Four</small>'
+      : n ? `<b>${esc(n[1])}</b><small>${esc(n[2])}</small>` : `<small>${esc(runs)}</small>`;
+    return `<div class="wwd-top"><div class="wwd-av">${esc(wwInitials(bat))}</div>`
+      + `<div class="wwd-t"><small>Shot${over ? ` · Over <em>${esc(over)}</em>` : ''}</small><b>${esc(bat || m.title || 'Shot')}${bowl ? ` <span>off ${esc(bowl)}</span>` : ''}</b></div>`
+      + (runs ? `<div class="wwd-runs${six ? ' six' : four ? ' four' : ''}">${inner}</div>` : '') + `</div>`;
+  }
+  // the line under the docked wheel: a hint, the spot aimed at, saved (with Change), or what went wrong
+  function wwFoot(cls, html, changeId){
+    const lbl = $('wwd-lbl'); if(!lbl) return;
+    const foot = lbl.closest('.wwd-foot');
+    if(foot){
+      foot.className = 'wwd-foot' + (cls ? ' ' + cls : '');
+      const ic = foot.querySelector('.wwd-ic'); if(ic) ic.textContent = cls === 'ok' ? '✓' : '';
+      const old = foot.querySelector('.wwd-chg'); if(old) old.remove();
+      if(changeId){ const b = document.createElement('button'); b.type = 'button'; b.className = 'wwd-chg'; b.dataset.wwedit = changeId; b.textContent = 'Change'; foot.appendChild(b); }
+    }
+    lbl.className = cls === 'ok' ? 'done' : cls === 'bad' ? 'bad' : '';
+    lbl.innerHTML = html;
+  }
+  // saved: the docked wheel stays up a moment with the shot and "Change"; the
+  // next ball, another popup or another tab ends it at once
+  function wwAfter(ms){ const d = $('wwdock'); clearTimeout(wwAfterT); d.classList.add('after'); wwAfterT = setTimeout(wwEndAfter, ms || 3500); }
+  function wwEndAfter(){ clearTimeout(wwAfterT); wwAfterT = 0; const d = $('wwdock'); if(d && d.classList.contains('after')) d.classList.remove('after'); }
+  // the earlier shots: on / off, remembered on this phone
+  document.addEventListener('click', (e) => {
+    const b = e.target.closest && e.target.closest('[data-ww-hist]'); if(!b) return;
+    wwHistOn = !wwHistOn; store.set('crWwHist', wwHistOn ? null : '0');
+    document.querySelectorAll('[data-ww-hist]').forEach(x => { x.classList.toggle('on', wwHistOn); x.setAttribute('aria-pressed', String(wwHistOn)); });
+    document.querySelectorAll('svg#ww').forEach(s => s.classList.toggle('nohist', !wwHistOn));
+    vibrate(5);
+  });
+
+''')
+
+cut('''  function wwDraw(svg, x, y, hit, final){''', '''  function wwPoint(svg, e){''', r'''  // a "4" / "6" mark beside where the ball reached the rope
+  function wwMark(ang, t, c){
+    const a = ang + .16, x = r1(86 * Math.sin(a)), y = r1(-86 * Math.cos(a));
+    return `<g class="aim-n"><circle cx="${x}" cy="${y}" r="7" fill="${c}" stroke="#fff" stroke-width="1"/><text x="${x}" y="${r1(y + .3)}">${t}</text></g>`;
+  }
+  function wwDraw(svg, x, y, hit, final){
+    const g = svg.querySelector('.aim');
+    svg.querySelectorAll('.wwz, .wwl').forEach(p => p.classList.toggle('hot', !!hit && p.dataset.z === hit.z.id && p.dataset.d === hit.depth));
+    svg.classList.toggle('aiming', !!hit && !final);
+    svg.classList.toggle('picked', !!hit && !!final);
+    if(!g) return;
+    if(!hit){ g.innerHTML = ''; return; }
+    const boundary = svg.dataset.boundary === '1';
+    const kind = svg.classList.contains('six') ? 'six' : boundary ? 'four' : 'run';
+    const ang = Math.atan2(x, -y);
+    const at = (r) => [r1(r * Math.sin(ang)), r1(-r * Math.cos(ang))];
+    const end = boundary ? at(WW_ROUT) : [r1(x), r1(y)];
+    const [bx, by] = WW_BAT;
+    const out = [];
+    if(kind === 'six'){
+      // in the air: a curve over the rope, its shadow straight along the grass
+      const land = at(107);
+      const cx = r1((bx + land[0]) / 2 + (land[1] - by) * .3), cy = r1((by + land[1]) / 2 - (land[0] - bx) * .3);
+      out.push(`<line class="aim-s six" x1="${bx}" y1="${by}" x2="${land[0]}" y2="${land[1]}"/>`);
+      out.push(`<path class="aim-l six" d="M${bx} ${by}Q${cx} ${cy} ${land[0]} ${land[1]}"/>`);
+      out.push(`<circle class="aim-r" cx="${land[0]}" cy="${land[1]}" r="5.5" stroke="#C4B5FD" stroke-opacity=".55"/>`);
+      out.push(`<circle class="aim-b" cx="${land[0]}" cy="${land[1]}" r="2.8" style="stroke:#5B21B6"/>`);
+      out.push(wwMark(ang, '6', '#7C5BD6'));
+    } else {
+      // along the grass (to the rope for a four)
+      out.push(`<line class="aim-s" x1="${bx}" y1="${by}" x2="${end[0]}" y2="${end[1]}"/>`);
+      out.push(`<line class="aim-l ${kind}" x1="${bx}" y1="${by}" x2="${end[0]}" y2="${end[1]}"/>`);
+      if(kind === 'four') out.push(`<circle class="aim-r" cx="${end[0]}" cy="${end[1]}" r="7" stroke="#93C5FD" stroke-opacity=".35"/><circle class="aim-r" cx="${end[0]}" cy="${end[1]}" r="4.6" stroke="#93C5FD" stroke-opacity=".7"/>`);
+      out.push(`<circle class="aim-b" cx="${end[0]}" cy="${end[1]}" r="${final ? 3 : 2.7}"/>`);
+      if(kind === 'four') out.push(wwMark(ang, '4', '#1F6FEB'));
+    }
+    if(!final){
+      // the finger on the glass, and the spot's name above it (never under the finger)
+      const fx = r1(x), fy = r1(y);
+      out.push(`<circle class="aim-f2" cx="${fx}" cy="${fy}" r="15.5"/><circle class="aim-f" cx="${fx}" cy="${fy}" r="11"/>`);
+      const side = Math.abs(x) < 3 ? 'STRAIGHT' : ((x < 0) !== (svg.dataset.hand === 'L') ? 'OFF SIDE' : 'LEG SIDE');
+      const name = String(hit.label || '').toUpperCase();
+      const sub = side + ' · ' + (kind === 'six' ? 'SIX' : kind === 'four' ? 'BOUNDARY' : hit.depth === 'deep' ? 'DEEP' : 'INFIELD');
+      const w = Math.max(52, name.length * 6 + 16, sub.length * 3.6 + 14);
+      const below = fy - 41 < -108;
+      const cy = below ? fy + 30 : fy - 30;
+      const cx = r1(Math.max(-108 + w / 2, Math.min(108 - w / 2, fx)));
+      const tip = below ? `M${r1(fx - 3.4)} ${r1(cy - 11)}L${fx} ${r1(cy - 15)}L${r1(fx + 3.4)} ${r1(cy - 11)}Z` : `M${r1(fx - 3.4)} ${r1(cy + 11)}L${fx} ${r1(cy + 15)}L${r1(fx + 3.4)} ${r1(cy + 11)}Z`;
+      out.push(`<g class="aim-c"><rect x="${r1(cx - w / 2)}" y="${r1(cy - 11)}" width="${r1(w)}" height="22" rx="6"/><path d="${tip}"/>`
+        + `<rect class="tc" x="${r1(fx - 4)}" y="${r1(below ? cy - 11.9 : cy + 9.9)}" width="8" height="2"/>`
+        + `<text class="t1" x="${cx}" y="${r1(cy - 3)}">${esc(name)}</text><text class="t2" x="${cx}" y="${r1(cy + 5.6)}">${sub}</text></g>`);
+    }
+    g.innerHTML = out.join('');
+    if(svg.closest('#wwdock')) wwFoot(final ? '' : 'aim', final ? `📍 <b>${esc(hit.label)}</b> — saving…` : `<b>${esc(hit.label)}</b> · lift to save`);
+  }
+''')
+
+cut('''    if(!a.hit){
+      wwDraw(a.svg, 0, 0, null);''', '''  // no long-press menu / zoom gesture on the field''', r'''    if(!a.hit){
+      wwDraw(a.svg, 0, 0, null);
+      wwFoot('bad', 'Outside the field — nothing saved. Tap inside the ground.');
+      return;
+    }
+    a.svg.classList.add('done');
+    wwDraw(a.svg, a.x, a.y, a.hit, true);
+    const label = a.hit.label, id = a.svg.dataset.id || '', docked = !!a.svg.closest('#wwdock');
+    send({ t: 'ww', x: r1(a.x), y: r1(a.y), id: id || undefined }, null, { done: (res) => {
+      if(res && res.ok){
+        if(docked){ wwFoot('ok', `<b>${esc(label)}</b> — saved`, id); wwAfter(); }
+        // the laptop closes its wheel a moment later; the phone does not wait for it
+        const sig = sigOfModal(P.modal);
+        setTimeout(() => { if(P.modal && P.modal.id === 'ww-overlay' && sigOfModal(P.modal) === sig){ hiddenSig = sig; lastModalJson = ''; renderModal(P.modal); } }, 450);
+      } else {
+        a.svg.classList.remove('done'); wwDraw(a.svg, 0, 0, null);
+        wwFoot('bad', esc((res && res.message) || 'Not saved — tap again'));
+      }
+    } });
+  });
+''')
+
 open(DST, 'w').write(s)
 print('OK', len(s.splitlines()), 'lines')

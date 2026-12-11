@@ -296,7 +296,7 @@
         if(/^(SCRIPT|STYLE|TEMPLATE|DATALIST|A)$/.test(c.tagName) || !shown(c)) return;
         if(c.id === 'ww-svg'){
           // id: the delivery this wheel is for — a pick for any other ball is refused
-          push({ k: 'ww', ref: R(c), zones: wwZones(), boundary: c.classList.contains('boundary'), id: safe(() => (ww && ww.id) || null, null), hand: safe(() => (ww && ww.hand) || 'R', 'R') });
+          push({ k: 'ww', ref: R(c), zones: wwZones(), boundary: c.classList.contains('boundary'), id: safe(() => (ww && ww.id) || null, null), hand: safe(() => (ww && ww.hand) || 'R', 'R'), ball: wwBall(), hist: wwHist() });
           return;
         }
         if(c.tagName === 'svg' || c.tagName === 'SVG') return;
@@ -387,6 +387,30 @@
     return safe(() => {
       if(typeof WW_ZONES === 'undefined' || typeof wwRange !== 'function' || typeof ww === 'undefined' || !ww) return [];
       return WW_ZONES.map(z => { const [a0, a1] = wwRange(z, ww.hand); return { id: z.id, a0, a1, inner: z.inner, deep: z.deep }; });
+    }, []);
+  }
+  // The ball the wheel is open for, as the laptop's wheel heads it (who, off
+  // whom, what it was worth) — read only, for the phone's heading.
+  function wwBall(){
+    return safe(() => {
+      if(typeof ww === 'undefined' || !ww || typeof wwEntry !== 'function') return null;
+      const e = wwEntry(ww.id); if(!e) return null;
+      return { over: String(e.over || ''), bat: String(e.striker || ''), bowl: String(e.bowler || ''),
+        runs: typeof wwRunsText === 'function' ? String(wwRunsText(e)) : '',
+        six: typeof wwIsSix === 'function' ? !!wwIsSix(e) : false, boundary: typeof wwIsBoundary === 'function' ? !!wwIsBoundary(e) : false };
+    }, null);
+  }
+  // This batter's earlier shots in these innings (the spots saved on the ball
+  // log, in field units), so the phone can show them faintly — read only.
+  function wwHist(){
+    return safe(() => {
+      if(typeof ww === 'undefined' || !ww || typeof wwEntry !== 'function') return [];
+      const e = wwEntry(ww.id); if(!e) return [];
+      const same = (b) => b && b !== e && b.shot && isFinite(b.shot.x) && isFinite(b.shot.y) && b.innings === e.innings && b.battingTeam === e.battingTeam
+        && (e.strikerId && b.strikerId ? b.strikerId === e.strikerId : !!e.striker && b.striker === e.striker);
+      return (state.ballLog || []).filter(same).slice(-36).map(b => ({
+        x: Math.round(b.shot.x * 1000) / 10, y: Math.round(b.shot.y * 1000) / 10,
+        k: typeof wwIsSix === 'function' && wwIsSix(b) ? 6 : typeof wwIsBoundary === 'function' && wwIsBoundary(b) ? 4 : (b.runs || 0) }));
     }, []);
   }
   // a saved shot in words, as the wheel names it ("Deep cover", "Point")
