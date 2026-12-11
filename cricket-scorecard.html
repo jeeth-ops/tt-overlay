@@ -4278,33 +4278,45 @@ function howOutHtml(text){
   if(sfx) parts.push(`<span class="ho-part"><em>${escapeHtml(sfx.replace(/[()]/g,''))}</em></span>`);
   return `<span class="howout">${parts.join('')}</span>`;
 }
-/* 🩹 Owner only: a "retired hurt" line of a batter who has another line in
-   the same innings — Retired Hurt pressed by mistake, and the batter carried
-   on from 0 on a new line. One tap joins them on the server (the other line
-   keeps its dismissal and gets this line's runs, balls, 4s and 6s); see
-   joinRetiredHurtLine() in server.js. Finished matches only. */
+/* 🩹 Owner only, finished matches: Retired Hurt pressed by mistake.
+   • A "retired hurt" line of a batter who has another line in the same
+     innings (she carried on from 0 on a new line): "Join into one line" —
+     the other line keeps its dismissal and gets this line's runs, balls, 4s
+     and 6s.
+   • A batter's only line in the innings saying "(retired hurt, returned)":
+     "Remove this note" — runs, balls and dismissal stay as they are.
+   Both go to the server (fixRetiredHurtLine() in server.js). */
 function rhJoinHtml(b, rows, team, inn, matchId){
-  if(!isOwner || !b || !b.retiredHurt || !matchId || (team !== 'A' && team !== 'B')) return '';
+  if(!isOwner || !b || !matchId || (team !== 'A' && team !== 'B')) return '';
   const k = _apKey(b.name);
-  if(!(rows || []).some(r => r !== b && !r.retiredHurt && _apKey(r.name) === k)) return '';
-  return `<button type="button" class="rh-join" data-rh-join="${escapeHtml(b.name)}" data-team="${team}" data-inn="${Number(inn) || 1}" data-match="${escapeHtml(matchId)}">Pressed by mistake? Join into one line</button>`;
+  const mine = (rows || []).filter(r => _apKey(r.name) === k);
+  const at = `data-name="${escapeHtml(b.name)}" data-team="${team}" data-inn="${Number(inn) || 1}" data-match="${escapeHtml(matchId)}"`;
+  if(b.retiredHurt){
+    if(!mine.some(r => r !== b && !r.retiredHurt)) return '';
+    return `<button type="button" class="rh-join" data-rh-join="join" ${at}>Pressed by mistake? Join into one line</button>`;
+  }
+  if((b.retiredHurtCount || 0) > 0 && mine.length === 1){
+    return `<button type="button" class="rh-join" data-rh-join="clearNote" ${at}>Pressed by mistake? Remove this note</button>`;
+  }
+  return '';
 }
 document.addEventListener('click', (e) => {
   const btn = e.target.closest && e.target.closest('[data-rh-join]');
   if(!btn || !isOwner) return;
   e.preventDefault(); e.stopPropagation();
-  const name = btn.dataset.rhJoin, matchId = btn.dataset.match;
-  openConfirmModal(`
-    <div class="em-title">Join ${escapeHtml(name)}'s two lines?</div>
-    <div class="em-sub">Use this when Retired Hurt was pressed by mistake. The "retired hurt" line goes. Its runs, balls, 4s and 6s are added to ${escapeHtml(name)}'s other line in this innings, which keeps its dismissal. Nothing else on the scorecard changes.</div>`,
-    async () => {
-      const d = await adminApi(`/cricket/match/${encodeURIComponent(matchId)}/join-retired-hurt`, { method:'PUT', body: JSON.stringify({ team: btn.dataset.team, inningsNo: Number(btn.dataset.inn) || 1, name }) });
-      const j = d.joined || {};
-      emToast(`✓ ${name}: one line now, ${j.runs || 0} (${j.balls || 0})`);
-      lastSnapshotSignature = null;
-      if(isHistoryMode()) setTimeout(() => loadMatchSnapshot(getMatchId()), 300);
-    },
-    { confirmLabel: 'Join lines' });
+  const name = btn.dataset.name, matchId = btn.dataset.match, clear = btn.dataset.rhJoin === 'clearNote';
+  const html = clear
+    ? `<div class="em-title">Remove the "retired hurt" note from ${escapeHtml(name)}'s line?</div>
+       <div class="em-sub">Use this when Retired Hurt was pressed by mistake and ${escapeHtml(name)} carried on. Only the "(retired hurt, returned)" note goes. Runs, balls, 4s, 6s and the dismissal stay as they are. Nothing else on the scorecard changes.</div>`
+    : `<div class="em-title">Join ${escapeHtml(name)}'s two lines?</div>
+       <div class="em-sub">Use this when Retired Hurt was pressed by mistake. The "retired hurt" line goes. Its runs, balls, 4s and 6s are added to ${escapeHtml(name)}'s other line in this innings, which keeps its dismissal. Nothing else on the scorecard changes.</div>`;
+  openConfirmModal(html, async () => {
+    const d = await adminApi(`/cricket/match/${encodeURIComponent(matchId)}/${clear ? 'clear-retired-hurt-note' : 'join-retired-hurt'}`, { method:'PUT', body: JSON.stringify({ team: btn.dataset.team, inningsNo: Number(btn.dataset.inn) || 1, name }) });
+    const j = d.row || {};
+    emToast(clear ? `✓ ${name}: note removed` : `✓ ${name}: one line now, ${j.runs || 0} (${j.balls || 0})`);
+    lastSnapshotSignature = null;
+    if(isHistoryMode()) setTimeout(() => loadMatchSnapshot(getMatchId()), 300);
+  }, { confirmLabel: clear ? 'Remove note' : 'Join lines' });
 });
 function battingStatusHtml(b){
   const main = b.retiredHurt

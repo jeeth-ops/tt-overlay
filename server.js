@@ -10820,6 +10820,10 @@ adminRouter.put('/cricket/match/:matchId/apply-result', async (req, res) => {
 // balls under her name, so a later rebuild from it (any other correction)
 // gives the same single line.
 //
+// The same mistake, when the batter DID resume her own line: that line says
+// "(retired hurt, returned)". clearRetiredHurtNote() takes the note off that
+// one line; her runs, balls and dismissal stay exactly as they are.
+//
 // Finished matches only: a panel still scoring would save its own copy back.
 // The record is versioned before the write (writeMatchRecordSafely), and
 // the change is audited.
@@ -10837,12 +10841,27 @@ function joinRetiredHurtRows(card, inningsNo, name) {
     const n = (v) => Number(v) || 0;
     const joined = { ...r, runs: n(h.runs) + n(r.runs), balls: n(h.balls) + n(r.balls), fours: n(h.fours) + n(r.fours), sixes: n(h.sixes) + n(r.sixes) };
     if (!joined.id && h.id) joined.id = h.id;
-    return { card: rows.filter(x => x !== h).map(x => x === r ? joined : x), removed: h, kept: r, joined };
+    return { card: rows.filter(x => x !== h).map(x => x === r ? joined : x), removed: h, kept: r, row: joined };
 }
 
-async function joinRetiredHurtLine(matchId, input, actorEmail) {
+function clearRetiredHurtNote(card, inningsNo, name) {
+    const rows = Array.isArray(card) ? card : [];
+    const key = playerKey(name || '');
+    const inn = Number(inningsNo) || 1;
+    const mine = rows.filter(r => r && (Number(r.inningsNo) || 1) === inn && playerKey(r.name || '') === key);
+    if (mine.some(r => r.retiredHurt)) return { error: 'This batter has a retired-hurt line in this innings: join the lines instead' };
+    if (mine.length !== 1) return { error: mine.length ? 'This batter has more than one line in this innings' : 'This batter has no line in this innings' };
+    const r = mine[0];
+    if (!(Number(r.retiredHurtCount) > 0)) return { error: 'This line has no retired-hurt note' };
+    const row = { ...r, retiredHurtCount: 0 };
+    return { card: rows.map(x => x === r ? row : x), kept: r, row };
+}
+
+// input.action: 'join' (two lines → one) or 'clearNote' (one line, note off)
+async function fixRetiredHurtLine(matchId, input, actorEmail) {
     if (!matchRecordsCollection) return { status: 503, error: 'Database not configured' };
     input = input || {};
+    const clear = input.action === 'clearNote';
     const team = input.team === 'A' || input.team === 'B' ? input.team : null;
     const name = personName(input.name);
     const inningsNo = Number(input.inningsNo) || 1;
@@ -10850,10 +10869,10 @@ async function joinRetiredHurtLine(matchId, input, actorEmail) {
     const rec = await matchRecordsCollection.findOne({ $or: [{ matchId }, { roomId: matchId }] });
     if (!rec) return { status: 404, error: 'Match not found' };
     if (!(rec.winningTeam || rec.matchResultText)) {
-        return { status: 409, error: 'This match is still being scored. Join the lines once it has a result: the scoring panel would save its own copy back over it.' };
+        return { status: 409, error: 'This match is still being scored. Do this once it has a result: the scoring panel would save its own copy back over it.' };
     }
     const cards = rec.battingCard || {};
-    const res = joinRetiredHurtRows(cards[team], inningsNo, name);
+    const res = (clear ? clearRetiredHurtNote : joinRetiredHurtRows)(cards[team], inningsNo, name);
     if (res.error) return { status: 400, error: res.error };
     const battingCard = { A: cards.A || [], B: cards.B || [] };
     battingCard[team] = res.card;
@@ -10862,10 +10881,11 @@ async function joinRetiredHurtLine(matchId, input, actorEmail) {
     const now = Date.now();
     // ownerCorrectedAt: a later panel save keeps this card (see the panel
     // save route); liveSyncedAt: open scorecard pages see a change to redraw.
-    await writeMatchRecordSafely({ _id, matchId: rec.matchId }, { ...stored, battingCard, ownerCorrectedAt: now, liveSyncedAt: now }, { reason: 'owner joined a retired-hurt line' });
-    await logAuditAction(actorEmail, 'Owner joined a retired-hurt line',
+    const what = clear ? 'Owner removed a retired-hurt note' : 'Owner joined a retired-hurt line';
+    await writeMatchRecordSafely({ _id, matchId: rec.matchId }, { ...stored, battingCard, ownerCorrectedAt: now, liveSyncedAt: now }, { reason: what.toLowerCase() });
+    await logAuditAction(actorEmail, what,
         `Match ${rec.matchId} — ${name} (innings ${inningsNo})`,
-        { team, inningsNo, rows: [res.removed, res.kept] }, { team, inningsNo, row: res.joined }, { matchId: rec.matchId });
+        { team, inningsNo, rows: [res.removed, res.kept].filter(Boolean) }, { team, inningsNo, row: res.row }, { matchId: rec.matchId });
 
     // A ?room= scorecard (and the panel) read the match's room: give it the
     // corrected copy too, but only while that room still holds this match.
@@ -10885,24 +10905,26 @@ async function joinRetiredHurtLine(matchId, input, actorEmail) {
             roomUpdated = true;
         }
     }
-    return { matchId: rec.matchId, ownerUid: rec.ownerUid || null, leagueKey: rec.leagueKey || null, team, inningsNo, joined: res.joined, removed: res.removed, roomUpdated };
+    return { matchId: rec.matchId, ownerUid: rec.ownerUid || null, leagueKey: rec.leagueKey || null, team, inningsNo, row: res.row, removed: res.removed || null, roomUpdated };
 }
 
-adminRouter.put('/cricket/match/:matchId/join-retired-hurt', async (req, res) => {
+async function retiredHurtFixRoute(req, res, action) {
     try {
         const matchId = safeMatchId(req.params.matchId);
-        const result = await joinRetiredHurtLine(matchId, req.body || {}, req.ownerEmail);
+        const result = await fixRetiredHurtLine(matchId, { ...(req.body || {}), action }, req.ownerEmail);
         if (result.error) return res.status(result.status || 400).json({ success: false, error: result.error });
         if (leaguesCollection && result.ownerUid && result.leagueKey) {
             const league = await leaguesCollection.findOne({ ownerUid: result.ownerUid, leagueKey: result.leagueKey }, { projection: { publicToken: 1 } });
             if (league && league.publicToken) publicTournamentCache.delete(league.publicToken);
         }
-        res.json({ success: true, joined: result.joined, roomUpdated: result.roomUpdated });
+        res.json({ success: true, row: result.row, roomUpdated: result.roomUpdated });
     } catch (err) {
-        console.log('Join retired-hurt line error:', err);
-        res.status(500).json({ success: false, error: 'Could not join the lines' });
+        console.log('Retired-hurt line fix error:', err);
+        res.status(500).json({ success: false, error: 'Could not change the line' });
     }
-});
+}
+adminRouter.put('/cricket/match/:matchId/join-retired-hurt', (req, res) => retiredHurtFixRoute(req, res, 'join'));
+adminRouter.put('/cricket/match/:matchId/clear-retired-hurt-note', (req, res) => retiredHurtFixRoute(req, res, 'clearNote'));
 
 // ---- Dashboard ----
 // ================================================================
