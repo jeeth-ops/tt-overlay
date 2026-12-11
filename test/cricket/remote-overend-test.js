@@ -11,7 +11,9 @@
 //
 //   node test/cricket/remote-overend-test.js          (both panels, one process each)
 //   PANEL=cricket-panel3 node test/cricket/remote-overend-test.js
+//   NEXT=1 node test/cricket/remote-overend-test.js   (the same cases on the new phone page)
 const { rig, sleep, until } = require('./remote-diagnosis/remote-rig.js');
+const { overEnd } = require('./remote-diagnosis/overend-helpers.js');
 
 let passed = 0, failed = 0;
 function ok(name, cond, info){
@@ -19,102 +21,13 @@ function ok(name, cond, info){
   else { failed++; console.log('  ❌ ' + name + (info !== undefined ? '  →  ' + (typeof info === 'string' ? info : JSON.stringify(info)) : '')); }
 }
 
-const STEP_OF_OVERLAY = { 'ww-overlay': 'shot', 'newover-modal-overlay': 'bowler', 'midover-bowler-overlay': 'bowler',
-  'wd-overlay': 'wicket', 'wicket-modal-overlay': 'wicket', 'caught-modal-overlay': 'wicket', 'stumped-modal-overlay': 'wicket', 'runout-modal-overlay': 'wicket',
-  'newbat-modal-overlay': 'batter', 'extras-modal-overlay': 'extras', 'auto-card-modal-overlay': 'card' };
-
 async function suite(panel){
-  console.log(`\n######## ${panel} — the over ends on the phone ########`);
-  const R = await rig({ overs: 30, proxy: true, panel });
-  const { L, Ph, ppx, tap, laptopOpen } = R;
-  const T = (s) => `${panel === 'cricket-panel3' ? 'P3' : 'P1'}: ${s}`;
-  const qEmpty = () => until(async () => (await Ph.evaluate(() => window.__crPhone.queue.length)) === 0, 15000, 30);
-  // what the phone shows now, as a step
-  const phoneStep = () => Ph.evaluate(() => {
-    if(document.getElementById('wwdock').classList.contains('show')) return 'shot';
-    const sh = document.getElementById('sheet');
-    if(!sh.classList.contains('show')) return null;
-    const t = (document.querySelector('#sheet-body h3') || {}).textContent || '';
-    if(/card\?/i.test(t)) return 'card';
-    if(/where did it go|wagon/i.test(t)) return 'shot';
-    if(/over complete|bowler/i.test(t)) return 'bowler';
-    if(/wicket|dismiss|how out/i.test(t)) return 'wicket';
-    if(/bats|batter/i.test(t)) return 'batter';
-    if(/wide|no.?ball/i.test(t)) return 'extras';
-    return 'other:' + t;
-  });
-  // what the laptop operator sees on top (highest z-index, then the last in the page)
-  const laptopTop = () => L.evaluate((map) => {
-    const els = [...document.querySelectorAll('[id$="overlay"].show')].filter(e => e.id !== 'cr-remote-overlay');
-    let top = null, z = -Infinity;
-    els.forEach(e => { const zi = Number(getComputedStyle(e).zIndex) || 0; if(zi >= z){ z = zi; top = e; } });
-    return top ? (map[top.id] || top.id) : null;
-  }, STEP_OF_OVERLAY);
-  const lastBall = () => L.evaluate(() => { const l = state.ballLog || []; const e = l[l.length - 1]; return e ? { id: e.deliveryId, over: e.over, kind: e.ballType, striker: e.striker, strikerId: e.strikerId, shot: e.shot ? e.shot.zone + '/' + e.shot.depth : null } : null; });
-  const ballById = (id) => L.evaluate((id) => { const e = (state.ballLog || []).find(b => b.deliveryId === id); return e ? { over: e.over, striker: e.striker, strikerId: e.strikerId, shot: e.shot ? e.shot.zone + '/' + e.shot.depth : null, x: e.shot && e.shot.x, y: e.shot && e.shot.y } : null; }, id);
-  async function toFifthBall(){
-    for(let guard = 0; guard < 40; guard++){
-      const st = await L.evaluate(() => {
-        const open = [...document.querySelectorAll('[id$="overlay"].show')].map(e => e.id).filter(id => id !== 'cr-remote-overlay');
-        if(open.includes('ww-overlay')) closeWagonWheel();
-        if(open.includes('newover-modal-overlay')){ closeNewOverModal(); const b = state.bowler && state.bowler.id === 'b2' ? ['Lalit', 'b1'] : ['Manav', 'b2']; setLiveBowler(b[0], b[1]); renderPanel(); }
-        const left = [...document.querySelectorAll('[id$="overlay"].show')].map(e => e.id).filter(id => id !== 'cr-remote-overlay');
-        return { left, balls: state.score.balls };
-      });
-      if(st.left.length){ await sleep(300); continue; }
-      if(st.balls === 5) break;
-      await L.evaluate(() => recordBall('0'));
-      await sleep(100);
-    }
-    await sleep(900);
-  }
-  async function tapWheel(fx, fy){
-    const box = await Ph.locator('#wwdock svg#ww').boundingBox();
-    await Ph.mouse.click(box.x + box.width * (fx || 0.72), box.y + box.height * (fy || 0.25));
-  }
-  async function answer(step){
-    if(step === 'shot'){ await tapWheel(); return; }
-    if(step === 'bowler'){
-      await Ph.tap('#sheet-body [data-pick]', { timeout: 4000 }); await sleep(250);
-      const cur = await L.evaluate(() => state.bowler && state.bowler.name);
-      const rows = Ph.locator('#pk .pk-row'); const n = await rows.count();
-      for(let i = 0; i < n; i++){ const t = await rows.nth(i).textContent(); if(!t.includes(cur) && !/Bowling/.test(t)){ await rows.nth(i).tap(); break; } }
-      await sleep(350);
-      await Ph.tap('#sheet-body .sb.primary', { timeout: 4000 }).catch(() => {});
-      return;
-    }
-    if(step === 'wicket'){
-      await Ph.locator('#sheet-body [data-op]', { hasText: 'Bowled' }).first().tap(); await sleep(250);
-      await Ph.locator('#sheet-body .sb.primary').first().tap(); return;
-    }
-    if(step === 'batter'){
-      const p = Ph.locator('#sheet-body [data-pick]').first();
-      if(await p.count()){ await p.tap(); await sleep(250); await Ph.locator('#pk .pk-row').first().tap(); await sleep(250); }
-      await Ph.tap('#sheet-body .sb.primary'); return;
-    }
-    if(step === 'extras'){ await Ph.locator('#sheet-body [data-op]').filter({ hasText: /\+ ?0$/ }).first().tap(); return; }
-    if(step === 'card'){ await sleep(2500); return; }   // the automatic “show card?” prompt answers itself
-  }
-  // answer everything the phone shows, in its order; record the order and whether the laptop's top matched
-  async function walk(opts){
-    opts = opts || {};
-    const order = [], mismatches = [];
-    for(let i = 0; i < 8; i++){
-      await qEmpty();
-      // a picked shot closes the laptop's wheel 0.7 s later, then the next step shows
-      const step = await until(phoneStep, 2600, 100);
-      if(!step) break;
-      if(step !== 'card'){
-        const lt = await laptopTop();
-        if(lt !== step) mismatches.push(`phone ${step} / laptop ${lt}`);
-        order.push(step);
-      }
-      if(!(opts.onStep && await opts.onStep(step, order.length))) await answer(step);
-      // the answered step leaves the phone first (a picked shot stays on screen until the laptop closes its wheel)
-      await until(async () => (await phoneStep()) !== step, 5000, 80);
-    }
-    return { order, mismatches };
-  }
+  const next = !!process.env.NEXT;
+  console.log(`\n######## ${panel}${next ? ' · new phone page' : ''} — the over ends on the phone ########`);
+  const R = await rig({ overs: 30, proxy: true, panel, next });
+  const { L, Ph, ppx, tap } = R;
+  const T = (s) => `${panel === 'cricket-panel3' ? 'P3' : 'P1'}${next ? '·next' : ''}: ${s}`;
+  const { phoneStep, laptopTop, lastBall, ballById, toFifthBall, tapWheel, walk, qEmpty } = overEnd(R);
   async function lastBallCase(name, keys, expectOrder, extra){
     console.log(`\n— ${name}`);
     await toFifthBall();
@@ -194,7 +107,7 @@ async function suite(panel){
     await tap('2'); await qEmpty(); await sleep(500);
     ok(T('drop: the shot is asked first'), (await phoneStep()) === 'shot');
     ppx.kill(); ppx.drop(5000); await sleep(7000);
-    await until(async () => (await Ph.evaluate(() => window.__crPhone.state()[1])) === 'Synced', 25000);
+    await until(async () => /^(Synced|Weak connection)$/.test(await Ph.evaluate(() => window.__crPhone.state()[1])), 25000);
     await sleep(600);
     ok(T('drop: after reconnecting the phone is back on the shot'), (await phoneStep()) === 'shot', await phoneStep());
     const w = await walk();
@@ -208,7 +121,7 @@ async function suite(panel){
     await tap('4'); await qEmpty(); await sleep(500);
     const ball = await lastBall();
     await Ph.reload();
-    await until(async () => (await Ph.evaluate(() => window.__crPhone && window.__crPhone.state()[1])) === 'Synced', 20000);
+    await until(async () => /^(Synced|Weak connection)$/.test(await Ph.evaluate(() => window.__crPhone && window.__crPhone.state()[1])), 20000);
     await sleep(800);
     ok(T('refresh: the phone is back on the shot'), (await phoneStep()) === 'shot', await phoneStep());
     const w = await walk();
@@ -227,18 +140,18 @@ async function rawJoinParts(Ph){
     const s = io('/cricket-remote', { forceNew: true });
     await new Promise(r => s.on('connect', r));
     const session = localStorage.getItem('cricketRemoteSession');
-    const j = await new Promise(r => s.emit('remote:join', { session, label: 'Test' }, r));
+    const j = await new Promise(r => s.emit('remote:join', { session, label: 'Test', device: (window.__crPhone && window.__crPhone.device) || undefined }, r));
     s.close();
     return j && j.parts;
   });
 }
-// a command sent on a second connection of the same pairing (a late or repeated answer)
+// a command sent on a second connection of the same pairing and phone (a late or repeated answer)
 async function rawCmd(Ph, cmd){
   return Ph.evaluate(async (cmd) => {
     const s = io('/cricket-remote', { forceNew: true });
     await new Promise(r => s.on('connect', r));
     const session = localStorage.getItem('cricketRemoteSession');
-    const j = await new Promise(r => s.emit('remote:join', { session, label: 'Test' }, r));
+    const j = await new Promise(r => s.emit('remote:join', { session, label: 'Test', device: (window.__crPhone && window.__crPhone.device) || undefined }, r));
     if(!j || !j.ok){ s.close(); return { error: 'join', j }; }
     const res = await new Promise(r => s.timeout(9000).emit('remote:cmd', { cmdId: 'raw' + Math.random().toString(36).slice(2, 12), cmd }, (e, x) => r(e ? { error: 'timeout' } : x)));
     s.close();
