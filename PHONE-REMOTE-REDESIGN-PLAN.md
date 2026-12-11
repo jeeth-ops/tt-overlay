@@ -154,3 +154,64 @@ Root cause:
 ## 5. Not done without approval
 
 Nothing above is merged into production until it is explicitly approved.
+
+## 6. Phase 5 and 6 — what was built, and the test results
+
+### What was built (on the branch only)
+
+| Part | File | What it does |
+|---|---|---|
+| Laptop side (both panels load it) | `cricket-remote-host.js` | over-end order and its steps; Change shot; main scorer; who scored each ball; "was this press done?"; checks its own line and reconnects |
+| Server | `cricket-remote.js` | asks each laptop "are you there?" every 3 s; tells phones "laptop not answering"; passes "was it done?" questions on; device id on every press; disconnect one phone |
+| New phone page | `cricket-remote-next.html` at `/cricket-remote-next` | the redesign. It is generated from the current page by `test/cricket/remote-diagnosis/build-next-page.py`, so every existing flow, popup and picker is kept. |
+
+How to try it:
+- In the laptop's phone-remote window, tick **"New phone design (test)"**. The QR then opens the new page.
+- Untick it and the QR opens the current page again.
+
+Not changed:
+- `cricket-remote.html` (the current phone page), `cricket-panel.html` and `cricket-panel3.html`;
+- the scoring code, the ball log, ids, permissions, tournaments, overlays, vMix, highlights.
+
+The phone still only presses the laptop's own buttons.
+
+### Results (real Chromium, real server, both laptop panels, faults made by the network proxy)
+
+| Suite | Panel3 | Main panel |
+|---|---|---|
+| `remote-next-test.js` — the new page: pairing, double tap, press states, lost answer, never-arrived press, network switch, laptop not answering, undo, main scorer, over end, Change shot, refresh | 43 / 43 | 43 / 43 |
+| `remote-overend-test.js` — the 11 section-17 cases, current phone page | 41 / 41 | 41 / 41 |
+| same, `NEXT=1` — the 11 cases on the new page | 41 / 41 | 41 / 41 |
+| `remote-link-test.js` — connection module, main scorer, disconnect one phone, current page still works | 40 / 40 | 40 / 40 |
+| `remote-control-test.js` (existing) | 74 pass, 12 fail, then it stops at line 471 — **the same pass/fail list as on main** | not reached (stops before it, as on main) |
+| `undo-reconnect-test.js` (existing) | 25 / 25 (both panels in one run) | |
+| `publish-freeze-full-match-test.js` (existing) | 46 / 46 | |
+| `overlay-idle-test.js` (existing) | 23 / 23 | |
+| `test/homepage-streams-server.test.js` (existing) | 22 / 22 | |
+
+### Before and after
+
+| Case | Before (current page, measured in section 2) | After (new page, measured) |
+|---|---|---|
+| S2 · phone switches network, then presses 1 | reached the laptop after **25.5 s**; "Syncing 1" meanwhile | reached it in **5.6–5.8 s**, exactly once |
+| S3 / S4 · a Wide whose answer is lost on the way | "No answer" — reported as failed although the laptop did it | the phone asks the laptop and says **"done — confirmed after the line came back"** in **4.4 s** |
+| a Wide that never reached the laptop | reported the same as above | **"never reached the laptop — it was NOT done. Press it again"** |
+| S6 · the laptop's line goes silent | 28.6 s; the phone said "Syncing" | phones say **"Laptop not answering"** in **6–7.5 s**. The laptop drops the dead line itself and answers again in **10.6–12 s**. A saved run is then scored once. |
+| D1 · double tap on 1 | **2 balls** | 1 ball; "Second “1” ignored (double tap)" |
+| D6 · Undo | one tap, no question | asks first, naming the ball, bowler, striker and over, and who scored it. It warns if this phone did not score it. |
+| two phones | both could score | one **main scorer**; the others watch, with a banner. Take-over is asked and announced. The laptop can switch it, and is never blocked. |
+| over end, a run on the 6th ball | bowler → wheel | **shot → next bowler**, on both panels, on both pages; wides and no-balls never ask for a bowler |
+| change a saved shot | impossible | **Change shot** until the next ball; the new spot replaces the old one on the same ball and striker |
+| disconnect one phone | only "all phones" | one phone, from the laptop's list; the others stay |
+
+### Not in this branch
+- **Owner-level remote settings** (stored on the server, owner-only): not built.
+  - No new owner-only setting or screen was added.
+  - The owner rule, Gmail access and tournament privacy are untouched.
+  - The phone's own settings are kept on that phone: name, haptics, double-tap guard, keep screen on, and theme.
+- The double-tap window is fixed at 0.7 s. It can be switched on or off per phone, but it is not owner-configurable.
+- The 12 failures in `remote-control-test.js` are unchanged. They are the same list as on main, from checks that no longer match today's phone texts. The test was not updated in this branch.
+
+### Before any live match
+- **A full staging match.** When the laptop drops a dead line it reconnects the panel's main connection too: it is the same connection. Overlays, vMix and the stream engine should be watched once on staging while the laptop changes network.
+- Then use the new page for one real match with the current page as the fallback. The QR switch is per laptop.
