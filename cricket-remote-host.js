@@ -132,7 +132,7 @@
     const shotFor = safe(() => (ww && ww.id) || null, null);
     return {
       steps,
-      ball: last ? { id: last.deliveryId || null, over: last.over || '', kind: last.ballType || '', runs: last.runs || 0, striker: last.striker || '', strikerId: last.strikerId || '', shot: last.shot ? (last.shot.zone || '') : '' } : null,
+      ball: last ? { id: last.deliveryId || null, over: last.over || '', kind: last.ballType || '', runs: last.runs || 0, striker: last.striker || '', strikerId: last.strikerId || '', shot: shotName(last.shot) } : null,
       shotFor
     };
   }
@@ -388,6 +388,12 @@
       if(typeof WW_ZONES === 'undefined' || typeof wwRange !== 'function' || typeof ww === 'undefined' || !ww) return [];
       return WW_ZONES.map(z => { const [a0, a1] = wwRange(z, ww.hand); return { id: z.id, a0, a1, inner: z.inner, deep: z.deep }; });
     }, []);
+  }
+  // a saved shot in words, as the wheel names it ("Deep cover", "Point")
+  function shotName(sh){
+    if(!sh || !sh.zone) return '';
+    const z = safe(() => (typeof WW_ZONES !== 'undefined' ? WW_ZONES.find(q => q.id === sh.zone) : null), null);
+    return z ? String((sh.depth === 'inner' ? z.inner : z.deep) || sh.zone) : String(sh.zone);
   }
   function serializeOverlay(ov){
     const s = serialize([ov.el]);
@@ -998,7 +1004,8 @@
 
   /* ---------------- 🎯 main scorer (operator lock) ----------------
      One phone per match can be the MAIN SCORER: then only that phone's
-     presses are done, and other phones watch (they are told who scores).
+     scoring presses are done, and other phones watch the score (they are
+     told who scores) — graphics and clips work from any phone.
      A phone becomes it by asking ('op' claim) when nobody holds it, or the
      holder's phone is not connected; taking it from a connected phone needs
      the phone to say so (force) and the holder is told at once. The laptop
@@ -1035,11 +1042,22 @@
     }
     return fail('bad-request', 'Unknown action.');
   }
+  // what the lock covers: the score — balls, undo, strike, the shot, the
+  // scoring popups (wicket details, next bowler, …) and the match cards.
+  // Graphics and clips stay open to every phone (a second phone running the
+  // graphics never fights the scorer).
+  const SCORING_CMDS = new Set(['ball', 'undo', 'swap', 'ww', 'wwedit', 'quick']);
+  function isScoringCmd(cmd){
+    if(!cmd) return false;
+    if(SCORING_CMDS.has(cmd.t)) return true;
+    if(cmd.t === 'ui') return !cmd.sec || !!(SEC[cmd.sec] && SEC[cmd.sec].tab === 'match');
+    return false;
+  }
   function notOperator(msg){
     const o = operator();
-    if(!o || !msg.cmd || msg.cmd.t === 'op') return null;
+    if(!o || !isScoringCmd(msg.cmd)) return null;
     if(msg.from && msg.from.device && msg.from.device === o.device) return null;
-    return Object.assign(fail('not-operator', `${o.label || 'Another phone'} is the main scorer for this match — this phone can watch. To score here, take over on this phone (or change it on the laptop).`), { holder: o.label || 'Phone', recorded: false });
+    return Object.assign(fail('not-operator', `${o.label || 'Another phone'} is the main scorer for this match — this phone can watch (graphics and clips still work here). To score here, take over on this phone, or change it on the laptop.`), { holder: o.label || 'Phone', recorded: false });
   }
 
   /* ---------------- who scored each ball (for Undo) ----------------
@@ -1302,6 +1320,7 @@
     .cr-op{color:#4ade80;font-size:12px}
     .cr-how{font-size:12.5px;opacity:.85;line-height:1.45;margin:6px 0 0}
     .cr-row{display:flex;gap:8px;justify-content:flex-end;flex-wrap:wrap;margin-top:12px}
+    .cr-next{display:flex;align-items:center;gap:8px;font-size:12.5px;margin:8px 0 0;opacity:.9;cursor:pointer}
   `;
   document.head.appendChild(css);
 
@@ -1328,6 +1347,7 @@
       <div class="cr-link"><input type="text" id="cr-link" readonly><button type="button" class="small ghost" id="cr-copy">Copy</button></div>
       <div class="wm-sub" style="margin-top:10px"><b>Connected phones</b></div>
       <ul class="cr-phones" id="cr-phones"></ul>
+      <label class="cr-next"><input type="checkbox" id="cr-next"> New phone design (test) — the code opens the redesigned phone page</label>
       <p class="cr-how">One QR code pairs one phone and works for 10 minutes. A paired phone reconnects by itself for 24 hours. The phone never records video — clips are cut here, from this laptop's recording.</p>
       <div class="cr-row">
         <button type="button" class="ghost" id="cr-revoke">Disconnect all phones</button>
@@ -1399,7 +1419,9 @@
     if(!rs || !rs.connected || registeredFor !== mid()) return;
     rs.emit('remoteHost:pair', {}, (res) => {
       if(!res || !res.ok){ qr = null; drawQr(); regError = (res && res.error) || 'error'; renderModal(); return; }
-      qr = { token: res.token, expiresAt: res.expiresAt, url: `${location.origin}/cricket-remote?pair=${encodeURIComponent(res.token)}` };
+      // the redesigned phone page while it is tested (same pairing, same messages)
+      const page = store.get('cricketRemoteNextUi') ? '/cricket-remote-next' : '/cricket-remote';
+      qr = { token: res.token, expiresAt: res.expiresAt, url: `${location.origin}${page}?pair=${encodeURIComponent(res.token)}` };
       drawQr();
     });
   }
@@ -1417,6 +1439,8 @@
   $('cr-close').addEventListener('click', closeModal);
   ovl.addEventListener('click', (e) => { if(e.target === ovl) closeModal(); });
   $('cr-new').addEventListener('click', () => { qr = null; drawQr(); newQr(); });
+  $('cr-next').checked = !!store.get('cricketRemoteNextUi');
+  $('cr-next').addEventListener('change', (e) => { store.set('cricketRemoteNextUi', e.target.checked ? 1 : null); qr = null; drawQr(); newQr(); });
   $('cr-copy').addEventListener('click', () => {
     const v = $('cr-link').value;
     if(!v) return;

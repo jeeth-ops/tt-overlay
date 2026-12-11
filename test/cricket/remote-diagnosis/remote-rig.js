@@ -1,5 +1,6 @@
-// Scratch rig: the real server, the real laptop panel (cricket-panel3) and the
-// real phone page (cricket-remote.html) in Chromium, paired by the QR link.
+// Scratch rig: the real server, the real laptop panel (cricket-panel3, or
+// opts.panel) and the real phone page (cricket-remote.html, or with opts.next
+// the redesigned cricket-remote-next.html) in Chromium, paired by the QR link.
 const fs = require('fs');
 const path = require('path');
 const REPO = require('path').resolve(__dirname, '../../..');
@@ -60,6 +61,8 @@ async function rig(opts){
   }, { overs: opts.overs || 5 });
   await sleep(400);
   // pair: the laptop's 📱 window → its QR link → the phone opens it
+  // (opts.next: the laptop's "New phone design (test)" switch is on — the code opens /cricket-remote-next)
+  if(opts.next) await L.evaluate(() => localStorage.setItem('cricketRemoteNextUi', '1'));
   await L.click('#cr-remote-btn');
   const link = await until(() => L.evaluate(() => document.getElementById('cr-link') && document.getElementById('cr-link').value), 8000);
   await L.evaluate(() => { const o = document.getElementById('cr-remote-overlay'); if(o) o.classList.remove('show'); });
