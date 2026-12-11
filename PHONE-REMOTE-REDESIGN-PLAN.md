@@ -1,6 +1,6 @@
 # Phone scoring remote — diagnosis and redesign plan
 
-Status: **proposal, waiting for approval**. Nothing in production has changed.
+Status: **built and tested on branch `claude/eager-galileo-yvwase`, waiting for approval** (phase 5 and 6 results in section 6). Nothing in production has changed.
 
 The phone stays a remote for the laptop panel: every press is still done by the laptop's own buttons and scoring code. Nothing here changes how a ball is scored, the ball log, player or match ids, permissions, tournament privacy, overlays, Panel3 / Stream Engine, vMix or highlights.
 

@@ -1977,6 +1977,13 @@
   }
   $('sheet-hide').addEventListener('click', hideSheet);
   $('sheet-bg').addEventListener('click', () => { if($('sheet').classList.contains('show')) hideSheet(); });
+  $('sheet-bg').addEventListener('pointerdown', (e) => {
+    if(!$('sheet-bg').classList.contains('shield') || $('sheet').classList.contains('show')) return;
+    const svg = document.querySelector('#wwdock.show svg#ww'); if(!svg) return;
+    const r = svg.getBoundingClientRect();
+    if(e.clientX < r.left || e.clientX > r.right || e.clientY < r.top || e.clientY > r.bottom) return;
+    const lbl = $('wwd-lbl'); if(lbl){ lbl.className = 'bad'; lbl.textContent = 'The wheel just opened — tap the spot again'; }
+  });
 
   /* ---------------- the phone's own question: a centred dialog ----------------
      (the laptop's confirm(), a discard, unpairing). Irreversible ones are red;
@@ -2388,10 +2395,13 @@
   let lostPress = null;
   function emitPress(data, ms){
     return new Promise((resolve) => {
-      let over = false;
-      const fin = (v) => { if(over) return; over = true; if(lostPress === lose) lostPress = null; resolve(v); };
+      let over = false, slow = null;
+      const fin = (v) => { if(over) return; over = true; clearTimeout(slow); if(lostPress === lose) lostPress = null; resolve(v); };
       const lose = () => fin({ lost: true });
       lostPress = lose;
+      // a press is answered in 0.1–1 s, even on a slow line: no answer in 2 s → check the line now
+      // (the check is answered by the server, not the laptop: a busy laptop never counts as a dead line)
+      slow = setTimeout(() => { if(!over) beat(true); }, 2000);
       sock.timeout(ms).emit('remote:cmd', data, (err, res) => fin(err ? null : res));
     });
   }

@@ -216,7 +216,13 @@ function ok(name, cond, info){
   await Ph.tap('#sheet-body [data-wwedit]');
   await until(async () => (await O.phoneStep()) === 'shot', 5000, 100);
   ok('“Change shot” → the wheel again, for the same ball', (await O.phoneStep()) === 'shot' && (await L.evaluate(() => ww && ww.id)) === ball.id);
-  await sleep(600);             // for 0.4 s after the sheet closes a tap is shielded (a double tap's 2nd tap must not land on a key)
+  // for 0.4 s after the sheet closes a tap is shielded (a double tap's 2nd tap must not land on a key):
+  // a tap on the wheel then is not lost without a word
+  const shielded = await Ph.evaluate(() => document.getElementById('sheet-bg').classList.contains('shield'));
+  if(shielded){ await O.tapWheel(0.25, 0.3); await sleep(150); }
+  const sl = await Ph.evaluate(() => (document.getElementById('wwd-lbl') || {}).textContent || '');
+  ok(shielded ? 'a tap on the wheel the moment it is back (still shielded) says “tap the spot again”' : 'the wheel was back after the 0.4 s shield (nothing to check)', !shielded || /tap the spot again/.test(sl), { shielded, sl });
+  await sleep(600);
   await O.tapWheel(0.25, 0.3);
   await until(async () => (await O.phoneStep()) === 'bowler', 5000, 100);
   const second = await O.ballById(ball.id);

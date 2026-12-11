@@ -413,10 +413,13 @@ rep('''  function emitAck(ev, data, ms){
   let lostPress = null;
   function emitPress(data, ms){
     return new Promise((resolve) => {
-      let over = false;
-      const fin = (v) => { if(over) return; over = true; if(lostPress === lose) lostPress = null; resolve(v); };
+      let over = false, slow = null;
+      const fin = (v) => { if(over) return; over = true; clearTimeout(slow); if(lostPress === lose) lostPress = null; resolve(v); };
       const lose = () => fin({ lost: true });
       lostPress = lose;
+      // a press is answered in 0.1–1 s, even on a slow line: no answer in 2 s → check the line now
+      // (the check is answered by the server, not the laptop: a busy laptop never counts as a dead line)
+      slow = setTimeout(() => { if(!over) beat(true); }, 2000);
       sock.timeout(ms).emit('remote:cmd', data, (err, res) => fin(err ? null : res));
     });
   }
@@ -645,6 +648,19 @@ rep('''  async function keepAwake(){ try{ if(navigator.wakeLock && document.visi
 '''  async function keepAwake(){ try{ if(wakeOn && navigator.wakeLock && document.visibilityState === 'visible' && !wake){''')
 rep('''  document.addEventListener('visibilitychange', () => { keepAwake(); if(document.visibilityState === 'visible' && !sock.connected) sock.connect(); });''',
 '''  document.addEventListener('visibilitychange', () => { keepAwake(); if(document.visibilityState === 'visible') probeNow(); });''')
+# for 0.4 s after the sheet closes a full-screen shield takes taps (a double
+# tap's second tap must not land on a scoring key). When the sheet closed
+# because the docked wheel came back ("Change shot"), a quick tap on the wheel
+# landed on the shield with nothing said: say it, as the sheet's wheel does.
+rep('''  $('sheet-bg').addEventListener('click', () => { if($('sheet').classList.contains('show')) hideSheet(); });''',
+'''  $('sheet-bg').addEventListener('click', () => { if($('sheet').classList.contains('show')) hideSheet(); });
+  $('sheet-bg').addEventListener('pointerdown', (e) => {
+    if(!$('sheet-bg').classList.contains('shield') || $('sheet').classList.contains('show')) return;
+    const svg = document.querySelector('#wwdock.show svg#ww'); if(!svg) return;
+    const r = svg.getBoundingClientRect();
+    if(e.clientX < r.left || e.clientX > r.right || e.clientY < r.top || e.clientY > r.bottom) return;
+    const lbl = $('wwd-lbl'); if(lbl){ lbl.className = 'bad'; lbl.textContent = 'The wheel just opened — tap the spot again'; }
+  });''')
 
 open(DST, 'w').write(s)
 print('OK', len(s.splitlines()), 'lines')
