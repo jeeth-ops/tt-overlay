@@ -8033,6 +8033,7 @@
        chooseBowler(name, id)         the panel's own Set Bowler
        profiles        createProfileStore(...)
        toast(msg, ms)
+       teamName(key)   optional: { name, short } of a ball's battingTeam (for the Super Over tabs)
      ================================================================ */
   function createPanelUI(host) {
     var doc = host.doc || document;
@@ -8293,8 +8294,11 @@
           var i = list.filter(function (x) { return num(x.no) === num(e.innings || 1); })[0] || { no: num(e.innings || 1), label: 'Innings ' + num(e.innings || 1) };
           out.push({ key: key, label: i.label, short: i.short || i.label });
         } else {
+          // "…-SO2-I1": the second Super Over, its first innings
           so++;
-          out.push({ key: key, label: 'Super Over · ' + (e.battingTeam || ('innings ' + so)), short: 'Super Over ' + so });
+          var m = /-SO(\d+)(?:-I\d+)?$/.exec(str(e.superOverInningsId || e.superOverId)), n = m ? m[1] : String(so);
+          var team = (host.teamName && e.battingTeam && host.teamName(e.battingTeam)) || null;
+          out.push({ key: key, label: 'Super Over ' + n + (team ? ' · ' + team.name + ' batting' : ''), short: 'SO ' + n + (team ? ' · ' + team.short : '') });
         }
       });
       var liveKey = 'R' + num(host.innings() || 1);
