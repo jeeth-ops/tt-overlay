@@ -1131,10 +1131,6 @@ rep(r'''  .mrow .act-b.pri{background:var(--acc);border-color:transparent;color:
   .pms-pitch .pmap-view{width:fit-content;max-width:100%;margin:0 auto}
   .pms-pitch .pmap-svg{width:auto;max-width:100%;height:min(42vh,400px);margin:0 auto}
   .pms-pitch .pmap-readout{backdrop-filter:none;-webkit-backdrop-filter:none;background:rgba(15,20,34,.94)}
-  /* the phone's pitch is drawn smaller than the laptop's: its words a size up, to be read at a glance */
-  .pms-pitch .pmap-svg .pmap-len-t{font-size:8.2px;letter-spacing:1.1px}
-  .pms-pitch .pmap-svg .pmap-rail-m{font-size:7.6px}
-  .pms-pitch .pmap-svg .pmap-rail-h{font-size:5.2px}
   .pms-load{text-align:center;color:var(--tx-3);font-size:13px;font-weight:650}
   .pms-read{display:flex;align-items:center;gap:10px;margin-top:12px;padding:10px 12px;border-radius:14px;background:var(--chip-bg);border:1px solid var(--line-2)}
   .pms-read .r{flex:1;min-width:0;display:flex;flex-direction:column;gap:1px}

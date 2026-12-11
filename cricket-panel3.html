@@ -7921,11 +7921,11 @@
       var tint = ZONE_TINT[z.id] || '#ffffff', ym = (y0 + y1) / 2;
       p.push('<rect class="pmap-len" data-len="' + z.id + '" x="' + F(-pw) + '" y="' + F(y0) + '" width="' + F(pw * 2) + '" height="' + F(y1 - y0) + '" fill="' + tint + '"/>');
       if (i) p.push('<line class="pmap-len-edge" x1="' + F(-pw) + '" y1="' + F(y0) + '" x2="' + F(pw) + '" y2="' + F(y0) + '" pointer-events="none"/>');
-      if (y1 - y0 >= 15) p.push('<text class="pmap-len-t" data-len="' + z.id + '" x="0" y="' + F(ym + 2.3) + '" text-anchor="middle" pointer-events="none">' + esc(z.label.toUpperCase()) + '</text>');
+      if (y1 - y0 >= 15) p.push('<text class="pmap-len-t" data-len="' + z.id + '" x="0" y="' + F(ym) + '" text-anchor="middle" dominant-baseline="central" pointer-events="none">' + esc(z.label.toUpperCase()) + '</text>');
       if (o.rail) {
         rail.push('<g class="pmap-rail" data-len="' + z.id + '" pointer-events="none">'
           + '<line x1="' + (VIEW.half + 6) + '" y1="' + F(y0 + 1.2) + '" x2="' + (VIEW.half + 6) + '" y2="' + F(y1 - 1.2) + '" class="pmap-rail-bar" stroke="' + tint + '"/>'
-          + '<text x="' + (VIEW.half + 12) + '" y="' + F(ym + 2.4) + '" class="pmap-rail-m">' + (z.from === -Infinity ? '0' : fx(z.from, z.from % 1 ? 1 : 0)) + (z.to === Infinity ? '+ m' : '–' + fx(z.to, z.to % 1 ? 1 : 0) + ' m') + '</text></g>');
+          + '<text x="' + (VIEW.half + 12) + '" y="' + F(ym) + '" dominant-baseline="central" class="pmap-rail-m">' + (z.from === -Infinity ? '0' : fx(z.from, z.from % 1 ? 1 : 0)) + (z.to === Infinity ? '+ m' : '–' + fx(z.to, z.to % 1 ? 1 : 0) + ' m') + '</text></g>');
       }
     });
     if (o.rail) rail.push('<text x="' + (VIEW.half + 4) + '" y="' + F(Y(0) - 3.2) + '" class="pmap-rail-h" pointer-events="none">FROM THE STUMPS</text>');
@@ -8007,7 +8007,7 @@
       var key = [o.range, o.rail, o.hand, o.k, o.uid].join('|');
       if (key === sceneKey && svg) return;
       sceneKey = key;
-      wrap.innerHTML = '<svg class="pmap-svg' + (o.rail ? ' pmap-railed' : '') + '" viewBox="' + vb.x + ' ' + vb.y + ' ' + F(vb.w) + ' ' + F(vb.h) + '" style="aspect-ratio:' + F(vb.w) + '/' + F(vb.h) + '" role="img" aria-label="Pitch map">'
+      wrap.innerHTML = '<svg class="pmap-svg' + (o.rail ? ' pmap-railed' : '') + (o.range === 'full' ? ' pmap-full' : '') + '" viewBox="' + vb.x + ' ' + vb.y + ' ' + F(vb.w) + ' ' + F(vb.h) + '" style="aspect-ratio:' + F(vb.w) + '/' + F(vb.h) + '" role="img" aria-label="Pitch map">'
         + sceneSvg(o) + '<g class="pmap-marks"></g><g class="pmap-ghost"></g></svg><div class="pmap-readout" hidden></div>';
       svg = wrap.querySelector('svg');
       marks = svg.querySelector('.pmap-marks');
@@ -9080,9 +9080,11 @@
     '.pmap-svg .pmap-len{fill-opacity:.3;transition:fill-opacity .18s ease;}',
     '.pmap-svg .pmap-len.pmap-hot{fill-opacity:.62;}',
     '.pmap-svg .pmap-len-edge{stroke:rgba(255,255,255,.62);stroke-width:.5;}',
-    '.pmap-svg .pmap-len-t{fill:#fff;font:800 6.2px system-ui,-apple-system,"SF Pro Text",sans-serif;letter-spacing:.9px;paint-order:stroke;stroke:rgba(58,38,12,.42);stroke-width:1.15px;stroke-linejoin:round;opacity:.95;}',
-    '.pmap-svg .pmap-rail-m{fill:var(--text,#f2f4f8);font:700 5.6px system-ui,-apple-system,"SF Pro Text",sans-serif;}',
-    '.pmap-svg .pmap-rail-h{fill:var(--text-dim,#8892a6);font:800 4.3px system-ui,-apple-system,sans-serif;letter-spacing:.5px;}',
+    '.pmap-svg .pmap-len-t{fill:#fff;font:800 8.2px system-ui,-apple-system,"SF Pro Text",sans-serif;letter-spacing:1.1px;paint-order:stroke;stroke:rgba(58,38,12,.42);stroke-width:1.15px;stroke-linejoin:round;opacity:.95;}',
+    '.pmap-svg .pmap-rail-m{fill:var(--text,#f2f4f8);font:700 7.6px system-ui,-apple-system,"SF Pro Text",sans-serif;}',
+    '.pmap-svg .pmap-rail-h{fill:var(--text-dim,#8892a6);font:800 5.2px system-ui,-apple-system,sans-serif;letter-spacing:.5px;}',
+    // the whole pitch is drawn smaller for its size: its words a size up, to be read at a glance
+    '.pmap-svg.pmap-full .pmap-len-t{font-size:9.6px;}.pmap-svg.pmap-full .pmap-rail-m{font-size:8.8px;}.pmap-svg.pmap-full .pmap-rail-h{font-size:6px;}',
     '.pmap-svg .pmap-rail{transition:opacity .2s;}',
     '.pmap-svg .pmap-rail-bar{stroke-width:2.2;opacity:.9;stroke-linecap:round;}',
     '.pmap-svg .pmap-side{fill:rgba(255,255,255,.88);font:800 5.4px system-ui,-apple-system,sans-serif;letter-spacing:.6px;paint-order:stroke;stroke:rgba(0,0,0,.28);stroke-width:.8px;}',
