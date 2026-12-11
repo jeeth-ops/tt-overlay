@@ -185,7 +185,7 @@
   ];
   function typeOf(id) { for (var i = 0; i < TYPES.length; i++) if (TYPES[i].id === id) return TYPES[i]; return null; }
   function variationOf(id) { for (var i = 0; i < VARIATIONS.length; i++) if (VARIATIONS[i].id === id) return VARIATIONS[i]; return null; }
-  function cleanText(s, max) { return str(s).replace(/[\u0000-\u001f\u007f<>]/g, ' ').replace(/\s+/g, ' ').trim().slice(0, max); }
+  function cleanText(s, max) { return str(s).replace(/<[^<>]*>/g, ' ').replace(/[\u0000-\u001f\u007f<>]/g, ' ').replace(/\s+/g, ' ').trim().slice(0, max); }
   // A profile as it is stored — only known values; null when nothing is set.
   function cleanProfile(p) {
     if (!p || typeof p !== 'object') return null;
