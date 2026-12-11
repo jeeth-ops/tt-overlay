@@ -121,6 +121,10 @@
     ]
   };
   var FULL_TOSS = { id: 'fulltoss', label: 'Full toss' };
+  // each length's colour on the pitch (Apple's system colours, as tints):
+  // the coaching chart's green good length, yellow full, orange short, and
+  // red at both ends — the yorker at the batter's feet, the bouncer
+  var ZONE_TINT = { yorker: '#ff375f', full: '#ffd60a', good: '#30d158', back: '#00c7be', short: '#ff9f0a', bouncer: '#ff453a' };
   var LENGTH_ORDER = ['fulltoss', 'yorker', 'full', 'good', 'back', 'short', 'bouncer'];
   // Replace the zone tables (each list must cover -Infinity..Infinity in order).
   function configure(cfg) {
@@ -502,21 +506,25 @@
     p.push('<rect x="' + F(-pw - 1.6) + '" y="0" width="' + F(pw * 2 + 3.2) + '" height="' + F(bottomY) + '" fill="rgba(0,0,0,.16)" rx="2"/>');
     p.push('<rect class="pmap-strip" x="' + F(-pw) + '" y="0" width="' + F(pw * 2) + '" height="' + F(bottomY) + '" fill="url(#' + uid + '-strip)"/>');
     p.push('<rect x="' + F(-pw) + '" y="0" width="' + F(pw * 2) + '" height="' + F(bottomY) + '" fill="url(#' + uid + '-sheen)" pointer-events="none"/>');
-    // the length zones down the striker's half
+    // the length zones down the striker's half, as on a coaching chart: each
+    // its own colour (green good length, yellow full, orange short, red at the
+    // two ends), a soft tint on the strip, named inside its band; the rail
+    // (big views) gives each one's distance from the stumps
     var zones = LENGTHS[k], zTop = Y(0), zEnd = Math.min(vb.bottom - 0.6, 14.4);
     zones.forEach(function (z, i) {
       var y0 = Y(Math.max(0, z.from)), y1 = Y(Math.min(zEnd, z.to));
       if (y1 <= y0) return;
-      p.push('<rect class="pmap-len" data-len="' + z.id + '" x="' + F(-pw) + '" y="' + F(y0) + '" width="' + F(pw * 2) + '" height="' + F(y1 - y0) + '" fill="' + (i % 2 ? 'rgba(255,255,255,.075)' : 'rgba(80,52,20,.07)') + '"/>');
-      if (i) p.push('<line x1="' + F(-pw) + '" y1="' + F(y0) + '" x2="' + F(pw) + '" y2="' + F(y0) + '" stroke="rgba(255,255,255,.55)" stroke-width=".45" stroke-dasharray="2.2 1.8" pointer-events="none"/>');
+      var tint = ZONE_TINT[z.id] || '#ffffff', ym = (y0 + y1) / 2;
+      p.push('<rect class="pmap-len" data-len="' + z.id + '" x="' + F(-pw) + '" y="' + F(y0) + '" width="' + F(pw * 2) + '" height="' + F(y1 - y0) + '" fill="' + tint + '"/>');
+      if (i) p.push('<line class="pmap-len-edge" x1="' + F(-pw) + '" y1="' + F(y0) + '" x2="' + F(pw) + '" y2="' + F(y0) + '" pointer-events="none"/>');
+      if (y1 - y0 >= 15) p.push('<text class="pmap-len-t" data-len="' + z.id + '" x="0" y="' + F(ym + 2.3) + '" text-anchor="middle" pointer-events="none">' + esc(z.label.toUpperCase()) + '</text>');
       if (o.rail) {
-        var ym = (y0 + y1) / 2, rx = VIEW.half + 10;
         rail.push('<g class="pmap-rail" data-len="' + z.id + '" pointer-events="none">'
-          + '<line x1="' + (VIEW.half + 5) + '" y1="' + F(y0 + 1) + '" x2="' + (VIEW.half + 5) + '" y2="' + F(y1 - 1) + '" class="pmap-rail-bar"/>'
-          + '<text x="' + rx + '" y="' + F(ym - 1.2) + '" class="pmap-rail-t">' + esc(z.label.toUpperCase()) + '</text>'
-          + '<text x="' + rx + '" y="' + F(ym + 6.4) + '" class="pmap-rail-s">' + (z.from === -Infinity ? '0' : fx(z.from, z.from % 1 ? 1 : 0)) + (z.to === Infinity ? '+ m' : '–' + fx(z.to, z.to % 1 ? 1 : 0) + ' m') + '</text></g>');
+          + '<line x1="' + (VIEW.half + 6) + '" y1="' + F(y0 + 1.2) + '" x2="' + (VIEW.half + 6) + '" y2="' + F(y1 - 1.2) + '" class="pmap-rail-bar" stroke="' + tint + '"/>'
+          + '<text x="' + (VIEW.half + 12) + '" y="' + F(ym + 2.4) + '" class="pmap-rail-m">' + (z.from === -Infinity ? '0' : fx(z.from, z.from % 1 ? 1 : 0)) + (z.to === Infinity ? '+ m' : '–' + fx(z.to, z.to % 1 ? 1 : 0) + ' m') + '</text></g>');
       }
     });
+    if (o.rail) rail.push('<text x="' + (VIEW.half + 4) + '" y="' + F(Y(0) - 3.2) + '" class="pmap-rail-h" pointer-events="none">FROM THE STUMPS</text>');
     // the line guides: the stumps' corridor, its bands, the edge of "outside"
     var corridor = X(0.15);
     p.push('<rect x="' + F(-corridor) + '" y="' + F(zTop) + '" width="' + F(corridor * 2) + '" height="' + F(Y(zEnd) - zTop) + '" fill="rgba(255,255,255,.07)" pointer-events="none"/>');
@@ -1590,11 +1598,62 @@
       }
     }
 
+    /* ---------------- 📱 the phone remote ----------------
+       What a paired phone shows (cricket-remote-host.js passes it on) and a
+       mark it sends back: the newest balls of what is being bowled now, each
+       named by its delivery id. A mark for a ball that is no longer one of
+       them is refused, never put on another ball. */
+    function remoteBall(e) {
+      var f = factsOf(e), p = cleanPitch(e.pitch), k = kindOfName(e.bowler, e) || (p && p.k) || 'pace';
+      var out = { id: str(e.deliveryId), over: overText(e), glyph: ballGlyph(e, f), result: resultText(e, f), outcome: outcomeOf(f),
+        striker: str(e.striker), hand: handOfEntry(e), bowler: str(e.bowler), k: k, mark: null };
+      if (p && p.ft) out.mark = { ft: true, hand: p.hand, length: 'fulltoss', text: 'Full toss', sub: 'did not pitch' };
+      else if (p) {
+        var ln = classifyLine(p.x, p.hand), lg = classifyLength(p.y, k);
+        out.mark = { x: p.x, y: p.y, hand: p.hand, line: ln, length: lg, text: lengthZone(lg, k).label, sub: lineZone(ln).label };
+      }
+      return out;
+    }
+    function remoteView() {
+      if (!on()) return null;
+      var list = recent(6).filter(function (e) { return e && e.deliveryId; });
+      var cur = host.current() || {}, b = cur.bowler && cur.bowler.name ? cur.bowler : null, prof = b ? host.profiles.get(b) : null;
+      var e = list.length ? list[list.length - 1] : null, inn = e ? analyse(balls(), { phaseKey: phaseKeyOf(e), superOver: true }) : null;
+      return {
+        v: 1,
+        bowler: b ? { name: str(b.name), type: prof ? profileText(prof) : '', k: prof ? groupOf(prof) : '' } : null,
+        balls: list.map(remoteBall),
+        marked: inn ? inn.mapped : 0, total: inn ? inn.total : 0,
+        scope: e && !isRegulation(e) ? 'this Super Over' : 'this innings'
+      };
+    }
+    // pick: { x, y, hand } (metres, as drawn on the phone for that hand) | { ft: true } | { clear: true }
+    function remoteMark(id, pick) {
+      pick = pick || {};
+      if (!on()) return { ok: false, error: 'disabled', message: 'The pitch map is switched off on the laptop.' };
+      var list = recent(6), e = null;
+      for (var i = 0; i < list.length; i++) if (id && str(list[i].deliveryId) === str(id)) e = list[i];
+      if (!e) return { ok: false, error: 'stale', message: 'That ball is no longer one of the last balls — nothing was saved.' };
+      var hand = handOfEntry(e), k = kindOfName(e.bowler, e) || 'pace';
+      if (pick.clear) markEntry(e, null);
+      else if (pick.ft) markEntry(e, { ft: true, hand: hand, k: k });
+      else {
+        var x = typeof pick.x === 'number' ? pick.x : NaN, y = typeof pick.y === 'number' ? pick.y : NaN;
+        if (!isFinite(x) || !isFinite(y) || Math.abs(x) > GEOM.maxX + 0.01 || y < -1.25 || y > VIEW.full) return { ok: false, error: 'bad-request', message: 'Tap on the pitch.' };
+        // drawn on the phone for the other hand: the same side of the stumps for the batter
+        markEntry(e, { x: pick.hand === 'L' || pick.hand === 'R' ? stored(x, hand, pick.hand) : x, y: y, hand: hand, k: k });
+      }
+      render(true);
+      return { ok: true, ball: remoteBall(e) };
+    }
+
     return {
       render: render,
       openSheet: openSheet,
       closeSheet: closeSheet,
       openProfile: openProfile,
+      remoteView: remoteView,
+      remoteMark: remoteMark,
       // a new bowler: their profile comes from the server once (never a prompt)
       bowlerSet: function (p) { if (p && p.name && on()) host.profiles.lookup([p]).then(function () { render(true); }); },
       sheetOpen: function () { return sh.open; },
@@ -1614,12 +1673,14 @@
     '.pmap-svg .pmap-edge{fill:none;stroke:rgba(255,255,255,.1);stroke-width:1;}',
     'html[data-theme="light"] .pmap-svg .pmap-edge{stroke:rgba(15,23,42,.16);}',
     '.pmap-svg.pmap-capture{cursor:crosshair;}',
-    '.pmap-svg .pmap-len{transition:fill .18s ease;}',
-    '.pmap-svg .pmap-len.pmap-hot{fill:rgba(255,255,255,.2);}',
-    '.pmap-svg .pmap-rail-t{fill:var(--text,#f2f4f8);font:800 6.2px system-ui,-apple-system,"SF Pro Text",sans-serif;letter-spacing:.35px;}',
-    '.pmap-svg .pmap-rail-s{fill:var(--text-dim,#8892a6);font:600 5.2px system-ui,-apple-system,sans-serif;}',
+    '.pmap-svg .pmap-len{fill-opacity:.3;transition:fill-opacity .18s ease;}',
+    '.pmap-svg .pmap-len.pmap-hot{fill-opacity:.62;}',
+    '.pmap-svg .pmap-len-edge{stroke:rgba(255,255,255,.62);stroke-width:.5;}',
+    '.pmap-svg .pmap-len-t{fill:#fff;font:800 6.2px system-ui,-apple-system,"SF Pro Text",sans-serif;letter-spacing:.9px;paint-order:stroke;stroke:rgba(58,38,12,.42);stroke-width:1.15px;stroke-linejoin:round;opacity:.95;}',
+    '.pmap-svg .pmap-rail-m{fill:var(--text,#f2f4f8);font:700 5.6px system-ui,-apple-system,"SF Pro Text",sans-serif;}',
+    '.pmap-svg .pmap-rail-h{fill:var(--text-dim,#8892a6);font:800 4.3px system-ui,-apple-system,sans-serif;letter-spacing:.5px;}',
     '.pmap-svg .pmap-rail{transition:opacity .2s;}',
-    '.pmap-svg .pmap-rail-bar{stroke:var(--text-dim,#8892a6);stroke-width:1;opacity:.45;stroke-linecap:round;}',
+    '.pmap-svg .pmap-rail-bar{stroke-width:2.2;opacity:.9;stroke-linecap:round;}',
     '.pmap-svg .pmap-side{fill:rgba(255,255,255,.88);font:800 5.4px system-ui,-apple-system,sans-serif;letter-spacing:.6px;paint-order:stroke;stroke:rgba(0,0,0,.28);stroke-width:.8px;}',
     '.pmap-svg .pmap-end{fill:rgba(255,255,255,.78);font:800 5px system-ui,-apple-system,sans-serif;letter-spacing:.8px;paint-order:stroke;stroke:rgba(0,0,0,.25);stroke-width:.8px;}',
     '.pmap-m{pointer-events:none;transition:opacity .28s cubic-bezier(.2,.8,.2,1);}',
@@ -1856,7 +1917,7 @@
     'html[data-theme="light"] .pmap-ui .pmap-ball.pmap-mapped{color:#fff;}',
     'html[data-theme="light"] .pmap-live{color:#15803d;background:rgba(34,197,94,.12);}',
     'html[data-theme="light"] .pmap-bw-now{color:#15803d;}',
-    'html[data-theme="light"] .pmap-svg .pmap-rail-t,html[data-theme="light"] .pmap-ring-t{fill:#0f172a;}',
+    'html[data-theme="light"] .pmap-svg .pmap-rail-m,html[data-theme="light"] .pmap-ring-t{fill:#0f172a;}',
     'html[data-theme="light"] .pmap-res{background:rgba(15,23,42,.06);}',
     'html[data-theme="light"] .pmap-o-wicket.pmap-res,html[data-theme="light"] .pmap-o-t.pmap-o-wicket{color:#dc2626;}',
     'html[data-theme="light"] .pmap-o-four.pmap-res,html[data-theme="light"] .pmap-o-t.pmap-o-four{color:#b45309;}',
@@ -1881,7 +1942,7 @@
 
   return {
     version: 1,
-    GEOM: GEOM, LINES: LINES, LENGTHS: LENGTHS, FULL_TOSS: FULL_TOSS, LENGTH_ORDER: LENGTH_ORDER,
+    GEOM: GEOM, LINES: LINES, LENGTHS: LENGTHS, FULL_TOSS: FULL_TOSS, LENGTH_ORDER: LENGTH_ORDER, ZONE_TINT: ZONE_TINT,
     ARMS: ARMS, TYPES: TYPES, VARIATIONS: VARIATIONS, OUTCOMES: OUTCOMES, VIEW: VIEW,
     configure: configure,
     lineZone: lineZone, lengthZone: lengthZone, classifyLine: classifyLine, classifyLength: classifyLength, classify: classify, offOffset: offOffset,

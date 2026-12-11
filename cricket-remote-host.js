@@ -44,6 +44,10 @@
     'fo-overlay']);
   // Open, but never in the way of the next delivery (it answers itself).
   const NONBLOCKING = new Set(['auto-card-modal-overlay']);
+  // Not popups at all: this window, and the pitch map's full view (a tool on
+  // the laptop — open there, it never holds up a ball from a phone, never
+  // hides a scoring popup from it, and is never sent to it).
+  const NOT_POPUPS = new Set(['cr-remote-overlay', 'pmap-overlay']);
   const BALL_KINDS = ['0', '1', '2', '3', '4', '5', '6', 'W', 'Wd', 'Nb', 'B', 'LB', 'OT'];
   // WICKET straight into one dismissal of the panel's own Wicket Details.
   const BALL_PICKS = ['Run Out'];
@@ -106,7 +110,7 @@
   // step (a stale "Set bowler") finds nothing to press while the shot is open.
   const STEP_RANK = { 'ww-overlay': 2, 'newover-modal-overlay': 3, 'midover-bowler-overlay': 3, 'auto-card-modal-overlay': 4 };
   function openOverlay(){
-    const list = Array.prototype.filter.call(document.querySelectorAll('[id$="overlay"].show'), el => el.id !== 'cr-remote-overlay');
+    const list = Array.prototype.filter.call(document.querySelectorAll('[id$="overlay"].show'), el => !NOT_POPUPS.has(el.id));
     let el = null, best = Infinity;
     // lowest rank first; among equals, the last in page order (as before)
     list.forEach(x => { const r = STEP_RANK[x.id] || 1; if(r <= best){ best = r; el = x; } });
@@ -139,7 +143,7 @@
   // A popup that stops the next delivery until it is answered.
   function blockingOverlay(){
     const list = Array.prototype.filter.call(document.querySelectorAll('[id$="overlay"].show'),
-      el => el.id !== 'cr-remote-overlay' && el.id !== 'ww-overlay' && !NONBLOCKING.has(el.id));
+      el => !NOT_POPUPS.has(el.id) && el.id !== 'ww-overlay' && !NONBLOCKING.has(el.id));
     const el = list[list.length - 1];
     return el ? { el, id: el.id, title: overlayTitle(el) } : null;
   }
@@ -960,6 +964,7 @@
         case 'gfxoff': r = await gfxOff(String(cmd.id)); break;
         case 'ww': r = wwPick(cmd); break;
         case 'wwedit': r = await wwEdit(cmd); break;
+        case 'pmap': r = pmapMark(cmd); break;
         case 'op': r = operatorCmd(cmd, curFrom); break;
         default: r = fail('bad-request', 'Unknown command.');
       }
@@ -1006,6 +1011,18 @@
     if(isOpen()) await waitFor(() => !isOpen(), 1500);
     openWagonWheel(cmd.id);
     return isOpen() ? { ok: true } : fail('not-done', 'The wagon wheel did not open on the laptop.');
+  }
+
+  // 🎯 Where a ball pitched (Bowler Type & Pitch Map on): the ball is named by
+  // its delivery id and must still be one of the panel's last few — a late
+  // tap is refused, never put on the next ball. Saved by the panel exactly as
+  // a mark made on its own card (ball log, server, the card itself).
+  function pmapMark(cmd){
+    if(typeof pmapRemoteMark !== 'function') return fail('missing', 'No pitch map on this panel.');
+    if(!cmd.id || typeof cmd.id !== 'string') return fail('bad-request', 'Which ball?');
+    const r = safe(() => pmapRemoteMark({ id: cmd.id, x: cmd.x, y: cmd.y, hand: cmd.hand, ft: !!cmd.ft, clear: !!cmd.clear }), null);
+    if(!r) return fail('not-done', 'The mark was not saved.');
+    return r.ok ? { ok: true, ball: r.ball || null } : fail(r.error || 'not-done', r.message || 'The mark was not saved.');
   }
 
   // One at a time, in the order they came; a repeated id answers from memory.
@@ -1070,7 +1087,7 @@
   // scoring popups (wicket details, next bowler, …) and the match cards.
   // Graphics and clips stay open to every phone (a second phone running the
   // graphics never fights the scorer).
-  const SCORING_CMDS = new Set(['ball', 'undo', 'swap', 'ww', 'wwedit', 'quick']);
+  const SCORING_CMDS = new Set(['ball', 'undo', 'swap', 'ww', 'wwedit', 'pmap', 'quick']);
   function isScoringCmd(cmd){
     if(!cmd) return false;
     if(SCORING_CMDS.has(cmd.t)) return true;
@@ -1155,11 +1172,11 @@
   function describe(cmd){
     if(!cmd) return '';
     if(cmd.t === 'ball') return cmd.pick || { W: 'WICKET', Wd: 'Wide', Nb: 'No Ball', B: 'Bye', LB: 'Leg Bye', OT: 'Overthrow' }[cmd.v] || String(cmd.v);
-    return { undo: 'Undo', swap: 'Swap strike', quick: cmd.id, highlight: 'Highlight', hl: 'Highlight answer', ui: cmd.sec ? 'Panel: ' + cmd.sec : 'Popup', gfxoff: 'Off air', ww: 'Wagon wheel', wwedit: 'Change shot' }[cmd.t] || '';
+    return { undo: 'Undo', swap: 'Swap strike', quick: cmd.id, highlight: 'Highlight', hl: 'Highlight answer', ui: cmd.sec ? 'Panel: ' + cmd.sec : 'Popup', gfxoff: 'Off air', ww: 'Wagon wheel', wwedit: 'Change shot', pmap: 'Pitch map' }[cmd.t] || '';
   }
 
   /* ---------------- publishing to the phones, in parts ----------------
-     score · modal · onair · clips · match · gfxlog · sections · sec:<id>.
+     score · modal · onair · clips · match · gfxlog · pmap · sections · sec:<id>.
      A part goes out only when it changed; a card is re-read when something
      on the page moved (or every 2 s, for values set without a DOM change). */
   const sent = new Map();   // part -> json
@@ -1186,6 +1203,8 @@
   function parts(full){
     armObservers();
     const out = { score: summary(), onair: onAirList(), clips: clipsPart(), gfxlog: gfxLog.slice(0, 8), match: matchPart(), op: opPart() };
+    // 🎯 the pitch map's last balls — only while the panel's switch is on (else null: the phone shows nothing)
+    out.pmap = safe(() => (typeof pmapRemoteView === 'function' ? pmapRemoteView() : null), null);
     const ov = openOverlay();
     out.modal = ov && MIRROR.has(ov.id) ? serializeOverlay(ov) : null;
     if(out.modal){ const f = safe(() => overEndFlow(ov), null); if(f) out.modal.flow = f; }

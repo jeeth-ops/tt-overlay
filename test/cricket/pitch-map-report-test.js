@@ -128,9 +128,10 @@ function pdfSuite(ctx){
   if(!jspdf){ console.log('  SKIP  PDF checks — jspdf not installed (set MR_LIBS)'); return; }
   // every text drawn, with its page; the page titles (drawn at y = 25)
   function run(model){
-    const out = { texts: [], titles: {}, images: [], pages: 0 };
+    const out = { texts: [], titles: {}, images: [], fills: [], pages: 0 };
     function S(o){
-      const d = new jspdf.jsPDF(o), tx = d.text.bind(d), ai = d.addImage.bind(d);
+      const d = new jspdf.jsPDF(o), tx = d.text.bind(d), ai = d.addImage.bind(d), sf = d.setFillColor.bind(d);
+      d.setFillColor = function(r, g, b){ out.fills.push({ pg: d.internal.getCurrentPageInfo().pageNumber, c: [r, g, b].join() }); return sf.apply(null, arguments); };
       d.text = function(t, x, yy){
         const pg = d.internal.getCurrentPageInfo().pageNumber;
         out.texts.push({ t: String(t), pg });
@@ -180,6 +181,12 @@ function pdfSuite(ctx){
   eq('the scale named on each card: spin for a spinner, pace for a quick', [txt.filter(t => /on the spin lengths$/.test(t)).length, txt.filter(t => /on the pace lengths$/.test(t)).length],
     [all.filter(w => w.pitch.a.mapped && w.pitch.kind === 'spin').length, all.filter(w => w.pitch.a.mapped && w.pitch.kind !== 'spin').length]);
   eq('the spin scale\'s own last length, "Short ball", on a spinner\'s rail', txt.includes('SHORT BALL'), true);
+  // each length in its own colour, the one the screen gives it (the rail's bar), on every pitch page with a map
+  const tint = (hex) => [1, 3, 5].map(i => parseInt(hex.slice(i, i + 2), 16)).join();
+  const pmFills = on.fills.filter(f => /^PITCH MAPS/.test(on.titles[f.pg] || '')).map(f => f.c);
+  eq('every length its own colour, as on the screen (yorker … bouncer)', PM.LENGTH_ORDER.filter(id => PM.ZONE_TINT[id]).map(id => pmFills.includes(tint(PM.ZONE_TINT[id]))),
+    PM.LENGTH_ORDER.filter(id => PM.ZONE_TINT[id]).map(() => true));
+  eq('…and none of them on a page without a pitch map', off.fills.some(f => Object.values(PM.ZONE_TINT).map(tint).includes(f.c)), false);
   eq('drawn as vectors: no picture embedded for a pitch map', on.images.filter(n => n !== 'brand' && !/^logo/.test(n || '')).length, 0);
   eq('a real PDF file, still small (' + Math.round(on.bytes.length / 1024) + ' KB)', [on.bytes.slice(0, 5).toString(), on.bytes.length < 1400 * 1024], ['%PDF-', true]);
 

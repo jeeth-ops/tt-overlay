@@ -3,7 +3,9 @@
 // the bowler card, a mark kept on its own delivery and sent by its id, a
 // bowler's type kept on the player, the match report's pitch map pages (on:
 // the saved types of every bowler of the match, one lookup for any never
-// asked about; off: none, nothing asked), and the scoring never touched.
+// asked about; off: none, nothing asked), what a paired phone is shown and
+// the marks it sends (by the ball's id: a ball no longer one of the last few,
+// or a spot off the pitch, refused), and the scoring never touched.
 // Both panels, each on its own.
 //
 //   node test/cricket/pitch-map-panel-test.js            (both panels)
@@ -275,6 +277,30 @@ async function panelSuite(file, label){
   await P.w.eval(`mrExport(['pdf'])`);
   eq(L('report, switch off: no pitch map pages, nothing asked'), [P.J('mrSnapshot().pitchMap'), P.J('window.__pdf[2].on'), lookups().length - before0], [null, false, 1]);
   eq(L('… and the scoring is what it was'), P.J('[state.score.runs, state.ballLog.length]'), [1, 2]);
+
+  /* ---------- the phone remote (what cricket-remote-host.js passes on) ---------- */
+  const lastId = P.J('state.ballLog[state.ballLog.length - 1].deliveryId');
+  const mark = (o) => P.J(`pmapRemoteMark(${JSON.stringify(o)})`);
+  eq(L('phone: nothing to show while off, a mark refused (nothing saved)'), [P.J('pmapRemoteView()'), mark({ id: lastId, x: 0, y: 7 }).error, lastBall(P).pitch === undefined], [null, 'disabled', true]);
+  P.E(`pmapSetOn(true)`); await sleep(20);
+  const pv = P.J('pmapRemoteView()');
+  eq(L('phone: on — the last balls by their delivery ids, the newest last, nothing marked yet'), [pv && pv.v, pv && pv.balls[pv.balls.length - 1].id === lastId, pv && pv.balls.every(b => b.mark === null), pv && pv.scope], [1, true, true, 'this innings']);
+  const n0 = pitchEmits(P).length, sc0 = scoreNow(P);
+  const r1 = mark({ id: lastId, x: -0.3, y: 7, hand: 'R' });
+  await sleep(20);
+  eq(L('phone: a mark is saved on that ball by its id, as the card saves one (and sent to the server)'),
+    [r1.ok, r1.ball.id, r1.ball.mark.text, r1.ball.mark.sub, lastBall(P).pitch.line, pitchEmits(P).length > n0 && pitchEmits(P).slice(-1)[0].payload.ballUid],
+    [true, lastId, 'Good length', 'Outside off', 'outoff', lastId]);
+  const r2 = mark({ id: lastId, x: 0.3, y: 7, hand: 'L' });
+  eq(L('phone: drawn for the other hand, the same side of the stumps for this batter (off stays off)'), [r2.ok, lastBall(P).pitch.x, lastBall(P).pitch.line], [true, -0.3, 'outoff']);
+  const r3 = mark({ id: lastId, ft: true });
+  eq(L('phone: a full toss'), [r3.ok, r3.ball.mark.ft, lastBall(P).pitch.ft], [true, true, true]);
+  const r4 = mark({ id: lastId, clear: true });
+  eq(L('phone: cleared'), [r4.ok, r4.ball.mark, lastBall(P).pitch === undefined], [true, null, true]);
+  eq(L('phone: a ball that is not one of the last balls is refused, never put on another'), [mark({ id: 'gone-ball', x: 0, y: 7 }).error, lastBall(P).pitch === undefined], ['stale', true]);
+  eq(L('phone: a spot off the pitch is refused'), [mark({ id: lastId, x: 5, y: 7 }).error, mark({ id: lastId, x: 0, y: 40 }).error, mark({ id: lastId, x: 'a', y: 7 }).error, mark({ id: lastId, x: null, y: null }).error, mark({ id: lastId }).error], ['bad-request', 'bad-request', 'bad-request', 'bad-request', 'bad-request']);
+  eq(L('phone: none of it changes the score'), scoreNow(P), sc0);
+  P.E(`pmapSetOn(false)`); await sleep(20);
 
   /* ---------- a new match ---------- */
   P.E(`state.pitchMapOn = true; pushState(true)`);

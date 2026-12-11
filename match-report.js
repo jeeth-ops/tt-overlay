@@ -1485,19 +1485,22 @@
       fill(PC.grass); doc.roundedRect(x, yy, wdt, hgt, 2, 2, 'F');
       var s0 = X(-1.525), s1 = X(1.525);
       fill(PC.strip); doc.rect(s0, yy, s1 - s0, hgt, 'F');
-      // the length bands: each other one shaded, the edges drawn, the names on the rail
-      var zones = P.LENGTHS[pm.kind === 'spin' ? 'spin' : 'pace'];
+      // the length bands: each in its own colour (a light tint of the one on
+      // the screen), white edges between them, the names on the rail
+      var zones = P.LENGTHS[pm.kind === 'spin' ? 'spin' : 'pace'], TINT = P.ZONE_TINT || {};
       zones.forEach(function (z, i) {
         var a = Math.max(z.from, 0), b = Math.min(z.to, PY1);
         if (b <= a) return;
-        if (i % 2 === 1) { fill(PC.band); doc.rect(s0, Y(a), s1 - s0, Y(b) - Y(a), 'F'); }
-        if (i > 0) { draw(PC.edge); doc.setLineWidth(0.12); doc.line(s0, Y(a), s1, Y(a)); }
+        var tint = hexRgb(TINT[z.id]);
+        if (tint) { fill(mix(tint, PC.strip, 0.26)); doc.rect(s0, Y(a), s1 - s0, Y(b) - Y(a), 'F'); }
+        else if (i % 2 === 1) { fill(PC.band); doc.rect(s0, Y(a), s1 - s0, Y(b) - Y(a), 'F'); }
+        if (i > 0) { draw(tint ? C.white : PC.edge); doc.setLineWidth(tint ? 0.22 : 0.12); doc.line(s0, Y(a), s1, Y(a)); }
         if (railW) {
           // the zone's name (two lines when it is long), then its metres
           font(5.2, true);
           var nm = pdfSafe(z.label.toUpperCase()), rows = doc.getTextWidth(nm) <= railW - 3.2 ? [nm] : doc.splitTextToSize(nm, railW - 3.2).slice(0, 2);
           var ty = (Y(a) + Y(b)) / 2 - (rows.length - 1) * 1.1;
-          fill(i % 2 === 1 ? PC.band : PC.strip); doc.rect(x + wdt + 1.2, Y(a) + 0.25, 0.9, Math.max(0.5, Y(b) - Y(a) - 0.5), 'F');
+          fill(tint || (i % 2 === 1 ? PC.band : PC.strip)); doc.rect(x + wdt + 1.2, Y(a) + 0.25, 0.9, Math.max(0.5, Y(b) - Y(a) - 0.5), 'F');
           rows.forEach(function (t, j) { T(t, x + wdt + 3, ty - 0.2 + j * 2.2, { size: 5.2, bold: true, color: C.ink, maxW: railW - 3.2 }); });
           T(isFinite(z.to) ? metres(a) + '-' + metres(z.to) + ' m' : metres(a) + '+ m', x + wdt + 3, ty + 2.2 + (rows.length - 1) * 2.2, { size: 4.8, color: C.dim, maxW: railW - 3.2 });
         }

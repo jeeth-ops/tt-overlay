@@ -184,6 +184,18 @@ function drawSuite(){
   eq('the stumps take a quarter of the width (±15 cm → ±26 of ±100)', [PM.mapX(0.15), PM.mapX(-0.15)], [26, -26]);
   const svg = PM.sceneSvg({ range: 'full', rail: true, hand: 'R', k: 'pace', uid: 't' });
   eq('the scene: both sets of stumps, the length zones, the rail', [(svg.match(/url\(#t-stump\)/g) || []).length, /data-len="good"/.test(svg), /GOOD LENGTH/.test(svg)], [6, true, true]);
+  // each length: its own colour, its name inside its own band, its metres on the rail — where the rules put it
+  for(const k of ['pace', 'spin']){
+    const sc = PM.sceneSvg({ range: 'full', rail: true, hand: 'R', k, uid: 'z' }), zones = PM.LENGTHS[k];
+    const rects = [...sc.matchAll(/<rect class="pmap-len" data-len="(\w+)" x="[^"]*" y="([\d.]+)" width="[^"]*" height="([\d.]+)" fill="(#[0-9a-f]+)"/g)].map(m => ({ id: m[1], y0: +m[2], y1: +m[2] + +m[3], fill: m[4] }));
+    eq(`${k}: six bands, each in its own colour`, rects.map(r => r.id + ' ' + r.fill), zones.map(z => z.id + ' ' + PM.ZONE_TINT[z.id]));
+    eq(`${k}: each band starts and ends at its length's metres`, rects.slice(1).map(r => r.y0), zones.slice(1).map(z => PM.mapY(z.from)));
+    const names = [...sc.matchAll(/<text class="pmap-len-t" data-len="(\w+)" x="[^"]*" y="([\d.]+)"[^>]*>([^<]*)</g)].map(m => ({ id: m[1], y: +m[2], t: m[3] }));
+    eq(`${k}: every name inside its own band`, [names.map(n => n.t), names.every(n => { const r = rects.find(q => q.id === n.id); return !!r && n.y > r.y0 && n.y < r.y1; })], [zones.map(z => z.label.toUpperCase()), true]);
+    const rail = [...sc.matchAll(/class="pmap-rail-bar" stroke="(#[0-9a-f]+)"\/><text[^>]*class="pmap-rail-m">([^<]*)</g)].map(m => m[2] + ' ' + m[1]);
+    eq(`${k}: the rail, in metres from the stumps, in the same colours`, [rail, /FROM THE STUMPS/.test(sc)],
+      [zones.map(z => (isFinite(z.to) ? (Math.max(0, z.from)) + '–' + z.to + ' m' : z.from + '+ m') + ' ' + PM.ZONE_TINT[z.id]), true]);
+  }
   eq('a marker: halo, ring, dot; a wicket gets the cross', [/pmap-m-halo/.test(PM.markerSvg({ id: 'a', x: 0, y: 5, outcome: 'dot' })), /pmap-m-x/.test(PM.markerSvg({ id: 'b', x: 0, y: 5, outcome: 'wicket', wicket: true }))], [true, true]);
 }
 
