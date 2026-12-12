@@ -270,7 +270,7 @@ async function panelSuite(file, label){
   eq(L('… then the PDF is built with the pitch map pages on'), P.J('window.__pdf[0].on'), true);
   const rep = P.J('mrSnapshot().pitchMap');
   eq(L('… each bowler of the match with their saved type (both spells)'), [rep && rep.on, rep && rep.profiles.map(p => [p.name, p.profile.arm, p.profile.type]).sort()],
-    [true, [['Arjun Mehra', 'R', 'fastmed'], ['Old Spinner', 'L', 'legspin']]]);
+    [true, [['Arjun Mehra', 'R', 'fastmed'], ['Old Spinner', 'L', 'lawrist']]]);
   await P.w.eval(`mrExport(['pdf'])`);
   eq(L('… a second report asks the server nothing more'), [lookups().length - before0, P.J('window.__pdf.length')], [1, 2]);
   P.E(`pmapSetOn(false)`); await sleep(20);

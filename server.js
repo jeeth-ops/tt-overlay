@@ -39,6 +39,10 @@ const PlayerIdentity = require('./player-identity');
 // here it only cleans what is stored (a ball's pitch spot, a bowler's
 // profile). See pitch-map.js and the BOWLER PROFILE section further down.
 const PitchMap = require('./pitch-map.js');
+// 🏏 Ball-by-ball delivery analysis (over / around the wicket, the variation,
+// what the batter did, the shot and its direction) — the same module both
+// panels inline; here it only cleans what is stored on a delivery.
+const DeliveryAnalysis = require('./delivery-analysis.js');
 const ScorecardImport = require('./scorecard-import');
 const ScorecardExtract = require('./scorecard-extract');
 if (R2_PUBLIC_URL && /\.r2\.dev(\/|$)/i.test(R2_PUBLIC_URL)) {
@@ -2568,6 +2572,9 @@ function panelStateFromSavedMatch(rec, balls, prevRev) {
             // 🎯 where it pitched (Bowler Type & Pitch Map), so a resumed
             // match keeps its pitch map
             ...(b.pitch && sanitizePitch(b.pitch) ? { pitch: sanitizePitch(b.pitch) } : {}),
+            // 🏏 …and each delivery's analysis (over / around, the variation,
+            // what the batter did, the shot and where it went)
+            ...(b.kind !== 'PEN' && b.analysis && sanitizeAnalysis(b.analysis) ? { analysis: sanitizeAnalysis(b.analysis) } : {}),
             timestamp: b.timestamp || 0
         };
     });
@@ -2865,8 +2872,8 @@ const MATCH_LOCKED_EVENTS = new Set(['updateCricketScore', 'liveCricketScore', '
     'cricketInningsSummary', 'cricketMatchSummary', 'cricketHideInningsSummary', 'cricketHideMatchSummary',
     'cricketPlayerStat', 'cricketHidePlayerStat', 'cricketBowlerStat', 'cricketHideBowlerStat', 'cricketTeamStat', 'cricketHideTeamStat',
     'cricketPointsTable', 'cricketHidePointsTable', 'cricketPlayerHistory', 'cricketHidePlayerHistory', 'cricketTeamHistory', 'cricketHideTeamHistory',
-    'cricketOverSummary', 'logBall', 'reassignBowler', 'setBallShot', 'setBallPitch', 'undoBall']);
-const MATCH_ID_EVENTS = new Set(['logBall', 'reassignBowler', 'setBallShot', 'setBallPitch', 'undoBall']);
+    'cricketOverSummary', 'logBall', 'reassignBowler', 'setBallShot', 'setBallPitch', 'setBallAnalysis', 'undoBall']);
+const MATCH_ID_EVENTS = new Set(['logBall', 'reassignBowler', 'setBallShot', 'setBallPitch', 'setBallAnalysis', 'undoBall']);
 function lockTargetRoomId(ev, data, fallback) {
     const d = data && typeof data === 'object' ? data : {};
     const strip = (v) => safeMatchId(String(v || '').replace(/^room-/, ''));
@@ -8442,6 +8449,13 @@ function sanitizeShot(s) {
 function sanitizePitch(p) {
     try { return PitchMap.cleanPitch(p); } catch (e) { return null; }
 }
+// 🏏 DELIVERY ANALYSIS — what the scorer tagged on a delivery beyond its
+// score (delivery-analysis.js cleanAnalysis): only known tags, a direction
+// whose region is worked out again from its spot, short own words. Never
+// touches the score.
+function sanitizeAnalysis(a) {
+    try { return DeliveryAnalysis.cleanAnalysis(a); } catch (e) { return null; }
+}
 // 🎯 WAGON WHEEL SHOTS, HEALED FROM THE PANEL'S OWN BALL LOG.
 // A shot marked on the panel goes two ways: onto that delivery in the
 // panel's ball log (the room's live state: what live commentary shows) and,
@@ -8507,6 +8521,7 @@ function mapBallForPublic(b) {
         ...(b.nbRunsAs ? { nbRunsAs: b.nbRunsAs } : {}),
         ...(sanitizeShot(b.shot) ? { shot: sanitizeShot(b.shot) } : {}),
         ...(b.pitch && sanitizePitch(b.pitch) ? { pitch: sanitizePitch(b.pitch) } : {}),
+        ...(b.analysis && sanitizeAnalysis(b.analysis) ? { analysis: sanitizeAnalysis(b.analysis) } : {}),
         // When it was bowled: the scorecard tells a new match from an old one by
         // its first ball (per-over wagon wheels show only on new ones).
         ...(Number(b.timestamp) > 0 ? { timestamp: Number(b.timestamp) } : {})
@@ -13871,6 +13886,8 @@ function ballDocsFromPanelState(st, matchId, ownerUid) {
             ...(sanitizeShot(b.shot) ? { shot: sanitizeShot(b.shot) } : {}),
             // where it pitched, as setBallPitch stores it
             ...(kind !== 'PEN' && b.pitch && sanitizePitch(b.pitch) ? { pitch: sanitizePitch(b.pitch) } : {}),
+            // the delivery's analysis, as setBallAnalysis stores it
+            ...(kind !== 'PEN' && b.analysis && sanitizeAnalysis(b.analysis) ? { analysis: sanitizeAnalysis(b.analysis) } : {}),
             timestamp: Number(b.timestamp) || 0,
             recoveredAt: Date.now()
         };
@@ -13960,12 +13977,17 @@ function panelStateFromMatchRecord(rec, balls, previous) {
     const running = {};
     // 🎯 a pitch spot the room's live ball log holds for a delivery whose
     // stored row missed it (by the delivery's own id — never by over.ball)
-    const livePitch = new Map();
-    ((previous && Array.isArray(previous.ballLog)) ? previous.ballLog : []).forEach(e => { if (e && e.deliveryId && e.pitch) livePitch.set(String(e.deliveryId), e.pitch); });
+    // 🏏 …and its delivery analysis, the same way
+    const livePitch = new Map(), liveAnalysis = new Map();
+    ((previous && Array.isArray(previous.ballLog)) ? previous.ballLog : []).forEach(e => {
+        if (e && e.deliveryId && e.pitch) livePitch.set(String(e.deliveryId), e.pitch);
+        if (e && e.deliveryId && e.analysis) liveAnalysis.set(String(e.deliveryId), e.analysis);
+    });
     const ballLog = balls.map(b => {
         const inn = b.innings || 1;
         const bt = b.battingTeam === 'B' ? 'B' : 'A';
         const spot = b.pitch || (b.ballUid ? livePitch.get(String(b.ballUid)) : null);
+        const an = b.analysis || (b.ballUid ? liveAnalysis.get(String(b.ballUid)) : null);
         if (!running[inn]) running[inn] = { runs: 0, wickets: 0 };
         running[inn].runs += b.runs || 0;
         if (b.dismissal) running[inn].wickets++;
@@ -13988,6 +14010,7 @@ function panelStateFromMatchRecord(rec, balls, previous) {
             // 🎯 where it pitched (Bowler Type & Pitch Map), so a corrected
             // match keeps its pitch map
             ...(spot && b.kind !== 'PEN' && sanitizePitch(spot) ? { pitch: sanitizePitch(spot) } : {}),
+            ...(an && b.kind !== 'PEN' && sanitizeAnalysis(an) ? { analysis: sanitizeAnalysis(an) } : {}),
             timestamp: b.timestamp || 0
         };
     });
@@ -15184,6 +15207,9 @@ io.on('connection', async (socket) => {
                 // 🎯 where it pitched, when it was marked before the ball left
                 // the panel (otherwise setBallPitch adds it afterwards)
                 ...(data.kind !== 'PEN' && data.pitch && sanitizePitch(data.pitch) ? { pitch: sanitizePitch(data.pitch) } : {}),
+                // 🏏 its analysis, when it was tagged before the ball left the
+                // panel (otherwise setBallAnalysis adds it afterwards)
+                ...(data.kind !== 'PEN' && data.analysis && sanitizeAnalysis(data.analysis) ? { analysis: sanitizeAnalysis(data.analysis) } : {}),
                 dismissedPlayerId: dismissedPlayerId || null,
                 // The roster ids exactly as the panel sent them (the
                 // *PlayerId fields above are the resolved global ids) —
@@ -15311,6 +15337,32 @@ io.on('connection', async (socket) => {
             reply(gone ? { ok: true, undone: true } : { ok: false, retry: true, error: 'not-found' });
         } catch (err) {
             console.log('setBallPitch error:', err);
+            reply({ ok: false, retry: true });
+        }
+    });
+
+    // 🏏 DELIVERY ANALYSIS — over / around the wicket, the variation, what the
+    // batter did, the shot and where it went (the Bowler Type & Pitch Map
+    // switch), tagged on the panel after the ball was logged or corrected
+    // later: attached to that delivery's row by its own id, exactly like the
+    // pitch spot. Never touches the score — only the `analysis` field;
+    // `analysis: null` takes it off. Not found yet → retry; undone → done.
+    socket.on('setBallAnalysis', async (data, ack) => {
+        const reply = (payload) => { if (typeof ack === 'function') { try { ack(payload); } catch (e) {} } };
+        if (!ballsCollection) return reply({ ok: false, retry: true });
+        const matchId = safeMatchId((data && data.matchId) || matchIdForClient);
+        const ballUid = String((data && data.ballUid) || '');
+        if (!matchId || !ballUid) return reply({ ok: false, retry: false, error: 'no-ball' });
+        const analysis = sanitizeAnalysis(data && data.analysis);
+        if (data && data.analysis && !analysis) return reply({ ok: false, retry: false, error: 'bad-analysis' });
+        if (isBallUndone(matchId, ballUid)) return reply({ ok: true, undone: true });
+        try {
+            const r = await ballsCollection.updateOne({ matchId, ballUid }, analysis ? { $set: { analysis } } : { $unset: { analysis: '' } });
+            if (r && r.matchedCount) return reply({ ok: true });
+            const gone = ballsArchiveCollection ? await ballsArchiveCollection.findOne({ matchId, ballUid }, { projection: { _id: 1 } }) : null;
+            reply(gone ? { ok: true, undone: true } : { ok: false, retry: true, error: 'not-found' });
+        } catch (err) {
+            console.log('setBallAnalysis error:', err);
             reply({ ok: false, retry: true });
         }
     });

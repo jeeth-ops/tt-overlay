@@ -159,10 +159,14 @@ function ok(name, cond, info){
   ok('…the arm is not asked again, the type is', s.secs && !s.secs.arm && s.secs.type, s.secs);
   ok('…and says what is missing and what is saved', /type/i.test(s.lead || '') && /Left arm/i.test(s.have || ''), { lead: s.lead, have: s.have });
   await shot('3-partial');
-  await L.click('#pmap-prof [data-type="legspin"]');
+  ok('…a left-arm bowler is offered the left-arm spin types, never the right-arm ones', await L.evaluate(() => {
+    const ids = Array.from(document.querySelectorAll('#pmap-prof [data-type]')).map(b => b.getAttribute('data-type'));
+    return ids.includes('lao') && ids.includes('lawrist') && !ids.includes('offspin') && !ids.includes('legspin') && ids.includes('fast');
+  }));
+  await L.click('#pmap-prof [data-type="lawrist"]');
   await L.click('#pmap-prof [data-pmap-save]');
   await shut();
-  ok('saved: arm kept, type added', await until(async () => { const b = await serverBowling('b4'); return b && b.arm === 'L' && b.type === 'legspin'; }, 6000, 100), await serverBowling('b4'));
+  ok('saved: arm kept, type added', await until(async () => { const b = await serverBowling('b4'); return b && b.arm === 'L' && b.type === 'lawrist'; }, 6000, 100), await serverBowling('b4'));
 
   console.log('\n— who\'s bowling next: the chosen bowler\'s profile');
   const nextInfo = (id) => L.evaluate((id) => {

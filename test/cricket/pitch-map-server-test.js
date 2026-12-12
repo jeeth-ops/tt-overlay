@@ -178,7 +178,7 @@ async function serverSuite(){
   eq('each player answered on its own, in the order sent', (res.players || []).map(p => p.ok), [true, true, true, true, false, false, false]);
   eq('…success only when every one was stored', res.success, false);
   const am1 = await players().findOne({ playerId: 'AM1' });
-  eq('stored cleaned: known variations once, the scorer\'s own kept (no markup)', res.players[0].profile, { arm: 'R', type: 'fastmed', typeOther: '', variations: ['yorker', 'bouncer'], extra: ['Knuckle ball', 'x'] });
+  eq('stored cleaned: known variations once, the scorer\'s own kept (no markup); own words for a listed one read as it', res.players[0].profile, { arm: 'R', type: 'fastmed', typeOther: '', variations: ['yorker', 'bouncer', 'knuckle'], extra: ['x'] });
   eq('…on the player\'s own profile (by id), with when it was set', [res.players[0].playerId, typeof am1.bowlingAt], ['AM1', 'number']);
   eq('…nothing else on the profile changed', [am1.displayName, am1.nameKeys, am1.playerId], [before.displayName, before.nameKeys, before.playerId]);
   const tg = await players().findOne({ ownerUid: OWNER, nameKeys: 'tanmay ghosh' });

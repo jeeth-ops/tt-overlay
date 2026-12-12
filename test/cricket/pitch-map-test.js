@@ -100,12 +100,19 @@ function profileSuite(){
   eq('only known values are kept', c({ arm: 'R', type: 'fastmed', variations: ['yorker', 'bogus', 'yorker', 'bouncer'], extra: [] }), { arm: 'R', type: 'fastmed', typeOther: '', variations: ['yorker', 'bouncer'], extra: [] });
   eq('left-arm orthodox / wrist spin are left-arm by name', [c({ arm: 'R', type: 'lao' }).arm, c({ type: 'lawrist' }).arm], ['L', 'L']);
   eq('the scorer\'s own type and variations: kept, cleaned of markup, no duplicates of a known one', c({ type: 'other', typeOther: ' <i>Round-arm</i>  slingers ', extra: ['Knuckle ball', 'knuckle BALL', 'Yorker', '<b>Wobble seam</b>', ''] }),
-    { arm: '', type: 'other', typeOther: 'Round-arm slingers', variations: [], extra: ['Knuckle ball', 'Wobble seam'] });
+    { arm: '', type: 'other', typeOther: 'Round-arm slingers', variations: ['knuckle', 'yorker'], extra: ['Wobble seam'] });
   eq('at most 8 of the scorer\'s own', c({ arm: 'L', extra: ['a', 'b', 'c', 'd', 'e', 'f', 'g', 'h', 'i', 'j'] }).extra.length, 8);
   eq('nothing set → no profile', [c({}), c(null), c({ arm: 'X', type: 'nope' })], [null, null, null]);
   eq('how it reads', [PM.profileText({ arm: 'R', type: 'fastmed' }), PM.profileText({ type: 'lao' }), PM.profileText({ type: 'lawrist' }), PM.profileText({ arm: 'L' }), PM.profileText({ arm: 'R', type: 'other', typeOther: 'Slinger' })],
     ['Right-arm fast medium', 'Left-arm orthodox', 'Left-arm wrist spin (Chinaman)', 'Left-arm bowler', 'Right-arm slinger']);
-  eq('short form', [PM.profileShort({ arm: 'R', type: 'fastmed' }), PM.profileShort({ arm: 'L', type: 'legspin' })], ['RA · Fast-med', 'LA · Leg spin']);
+  eq('short form (left-arm leg spin reads as wrist spin)', [PM.profileShort({ arm: 'R', type: 'fastmed' }), PM.profileShort({ arm: 'L', type: 'legspin' })], ['RA · Fast-med', 'LA · Wrist spin']);
+  eq('the categories: medium slow and other spin; off / leg spin are right-arm by name',
+    [c({ arm: 'L', type: 'medslow' }).type, PM.groupOf({ type: 'medslow' }), PM.groupOf({ type: 'otherspin' }), c({ type: 'offspin' }).arm, c({ type: 'legspin' }).arm, c({ arm: 'L', type: 'offspin' }).type, c({ arm: 'L', type: 'legspin' }).type],
+    ['medslow', 'pace', 'spin', 'R', 'R', 'lao', 'lawrist']);
+  eq('how the new ones read', [PM.profileText({ type: 'offspin' }), PM.profileText({ type: 'legspin' }), PM.profileText({ arm: 'L', type: 'medslow' }), PM.profileText({ arm: 'R', type: 'otherspin', typeOther: 'Flat darts' })],
+    ['Right-arm off spin', 'Right-arm leg spin', 'Left-arm medium slow', 'Right-arm other spin (Flat darts)']);
+  eq('the scorer\'s own description: kept, cleaned, alone it is a profile', [c({ arm: 'R', type: 'fast', desc: ' Skiddy, <b>hits</b> the deck ' }).desc, c({ desc: 'Tall' }), c({ desc: '   ' })],
+    ['Skiddy, hits the deck', { arm: '', type: '', typeOther: '', variations: [], extra: [], desc: 'Tall' }, null]);
   eq('variation labels: known first, then the scorer\'s own', PM.variationLabels({ type: 'legspin', variations: ['googly', 'topspinner'], extra: ['Flipper'] }), ['Googly', 'Top spinner', 'Flipper']);
   eq('pace / spin scale from the type (no type → pace)', ['legspin', 'offspin', 'lao', 'lawrist', 'fast', 'medium', 'other'].map(t => PM.groupOf({ type: t })).concat([PM.groupOf({ arm: 'R' }), PM.groupOf(null)]),
     ['spin', 'spin', 'spin', 'spin', 'pace', 'pace', 'pace', 'pace', 'pace']);

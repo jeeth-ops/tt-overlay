@@ -164,28 +164,54 @@
     return { line: classifyLine(p.x, p.hand), length: classifyLength(p.y, p.k) };
   }
 
+  // The middle of a zone — where a ball tagged by its length and line
+  // (the quick choices) is put: a length's middle (the open ends a little
+  // inside), a line's middle; the lines the quick choices offer, coarser
+  // than the zones (middle & off / middle & leg read as middle).
+  var QUICK_LINES = ['wideoff', 'outoff', 'off', 'middle', 'leg', 'outleg', 'wideleg'];
+  var QUICK_LINE_LABEL = { wideoff: 'Wide off', outoff: 'Outside off', off: 'Off stump', middle: 'Middle', leg: 'Leg stump', outleg: 'Outside leg', wideleg: 'Wide leg' };
+  var QUICK_LINE_OF = { midoff: 'middle', midleg: 'middle' };
+  function quickY(lengthId, k) {
+    var z = lengthZone(lengthId, k);
+    if (!z || lengthId === 'fulltoss') return null;
+    if (!isFinite(z.from)) return r2(z.to * 0.55);
+    if (!isFinite(z.to)) return r2(z.from + 1);
+    return r2((z.from + z.to) / 2);
+  }
+  function quickX(lineId, hand) {
+    var z = lineZone(lineId);
+    if (!z) return null;
+    var o = !isFinite(z.to) ? r2(z.from + 0.2) : (!isFinite(z.from) ? r2(z.to - 0.2) : r2((z.from + z.to) / 2));
+    return hand === 'L' ? o : -o;
+  }
+
   /* ================================================================
      3. THE BOWLER'S PROFILE
      ================================================================ */
   var ARMS = [{ id: 'R', label: 'Right arm', short: 'RA' }, { id: 'L', label: 'Left arm', short: 'LA' }];
+  // The permanent bowling type (the delivery's own variation is tagged ball
+  // by ball — delivery-analysis.js). Off spin and leg spin are right-arm by
+  // name, left-arm orthodox and wrist spin left-arm: picking one sets the arm.
   var TYPES = [
     { id: 'fast', label: 'Fast', group: 'pace', short: 'Fast' },
     { id: 'fastmed', label: 'Fast medium', group: 'pace', short: 'Fast-med' },
     { id: 'medfast', label: 'Medium fast', group: 'pace', short: 'Med-fast' },
     { id: 'medium', label: 'Medium', group: 'pace', short: 'Medium' },
-    { id: 'offspin', label: 'Off spin', group: 'spin', short: 'Off spin' },
-    { id: 'legspin', label: 'Leg spin', group: 'spin', short: 'Leg spin' },
+    { id: 'medslow', label: 'Medium slow', group: 'pace', short: 'Med-slow' },
+    { id: 'offspin', label: 'Right-arm off spin', group: 'spin', short: 'Off spin', arm: 'R' },
+    { id: 'legspin', label: 'Right-arm leg spin', group: 'spin', short: 'Leg spin', arm: 'R' },
     { id: 'lao', label: 'Left-arm orthodox', group: 'spin', short: 'Orthodox', arm: 'L' },
     { id: 'lawrist', label: 'Left-arm wrist spin', group: 'spin', short: 'Wrist spin', arm: 'L', aka: 'Chinaman' },
+    { id: 'otherspin', label: 'Other spin', group: 'spin', short: 'Other spin' },
     { id: 'other', label: 'Other', group: '', short: 'Other' }
   ];
   var VARIATIONS = [
-    { id: 'yorker', label: 'Yorker' }, { id: 'toecrusher', label: 'Toe crusher' }, { id: 'bouncer', label: 'Bouncer' },
+    { id: 'yorker', label: 'Yorker' }, { id: 'toecrusher', label: 'Toe crusher' }, { id: 'wideyorker', label: 'Wide yorker' }, { id: 'bouncer', label: 'Bouncer' },
     { id: 'slower', label: 'Slower ball' }, { id: 'cutter', label: 'Cutter' }, { id: 'offcutter', label: 'Off cutter' },
-    { id: 'legcutter', label: 'Leg cutter' }, { id: 'swing', label: 'Swing' }, { id: 'reverse', label: 'Reverse swing' },
-    { id: 'inswing', label: 'Inswing' }, { id: 'outswing', label: 'Outswing' }, { id: 'googly', label: 'Googly' },
+    { id: 'legcutter', label: 'Leg cutter' }, { id: 'knuckle', label: 'Knuckle ball' }, { id: 'swing', label: 'Swing' }, { id: 'reverse', label: 'Reverse swing' },
+    { id: 'inswing', label: 'Inswing' }, { id: 'outswing', label: 'Outswing' }, { id: 'seam', label: 'Seam movement' }, { id: 'googly', label: 'Googly' },
     { id: 'doosra', label: 'Doosra' }, { id: 'armball', label: 'Arm ball' }, { id: 'carrom', label: 'Carrom ball' },
-    { id: 'topspinner', label: 'Top spinner' }
+    { id: 'topspinner', label: 'Top spinner' }, { id: 'slider', label: 'Slider' }, { id: 'flipper', label: 'Flipper' }
   ];
   function typeOf(id) { for (var i = 0; i < TYPES.length; i++) if (TYPES[i].id === id) return TYPES[i]; return null; }
   function variationOf(id) { for (var i = 0; i < VARIATIONS.length; i++) if (VARIATIONS[i].id === id) return VARIATIONS[i]; return null; }
@@ -194,19 +220,29 @@
   function cleanProfile(p) {
     if (!p || typeof p !== 'object') return null;
     var out = { arm: p.arm === 'L' ? 'L' : (p.arm === 'R' ? 'R' : ''), type: typeOf(p.type) ? p.type : '', typeOther: '', variations: [], extra: [] };
-    if (out.type === 'other') out.typeOther = cleanText(p.typeOther, 40);
-    // left-arm orthodox and left-arm wrist spin are left-arm by name
+    if (out.type === 'other' || out.type === 'otherspin') out.typeOther = cleanText(p.typeOther, 40);
+    // finger spin and wrist spin from the left arm have their own names: a
+    // profile saved as left-arm off / leg spin reads as exactly that
+    if (out.arm === 'L' && out.type === 'offspin') out.type = 'lao';
+    if (out.arm === 'L' && out.type === 'legspin') out.type = 'lawrist';
+    // off spin and leg spin are right-arm by name, orthodox and wrist spin left-arm
     if (out.type && typeOf(out.type).arm) out.arm = typeOf(out.type).arm;
     var seen = {};
     (Array.isArray(p.variations) ? p.variations : []).forEach(function (v) { if (variationOf(v) && !seen[v]) { seen[v] = 1; out.variations.push(v); } });
     var known = {};
-    VARIATIONS.forEach(function (v) { known[lower(v.label)] = 1; });
+    VARIATIONS.forEach(function (v) { known[lower(v.label)] = v.id; });
     var seenX = {};
     (Array.isArray(p.extra) ? p.extra : []).forEach(function (s) {
       var t = cleanText(s, 30), k = lower(t);
-      if (t && !known[k] && !seenX[k] && out.extra.length < 8) { seenX[k] = 1; out.extra.push(t); }
+      if (!t) return;
+      // the scorer's own words for a variation the list now has: that variation
+      if (known[k]) { if (!seen[known[k]]) { seen[known[k]] = 1; out.variations.push(known[k]); } return; }
+      if (!seenX[k] && out.extra.length < 8) { seenX[k] = 1; out.extra.push(t); }
     });
-    if (!out.arm && !out.type && !out.variations.length && !out.extra.length) return null;
+    // the scorer's own description of the bowler (optional)
+    var desc = cleanText(p.desc, 60);
+    if (desc) out.desc = desc;
+    if (!out.arm && !out.type && !out.variations.length && !out.extra.length && !out.desc) return null;
     return out;
   }
   function groupOf(p) { var t = p && typeOf(p.type); return t && t.group === 'spin' ? 'spin' : 'pace'; }
@@ -215,7 +251,7 @@
     p = cleanProfile(p);
     if (!p) return '';
     var t = typeOf(p.type), arm = p.arm === 'L' ? 'Left-arm' : (p.arm === 'R' ? 'Right-arm' : '');
-    var type = t ? (t.id === 'other' ? (p.typeOther || 'other') : t.label) : '';
+    var type = t ? (t.id === 'other' ? (p.typeOther || 'other') : (t.id === 'otherspin' && p.typeOther ? 'Other spin (' + p.typeOther + ')' : t.label)) : '';
     if (t && t.arm) return t.label + (t.aka ? ' (' + t.aka + ')' : '');
     if (!type) return arm ? arm + ' bowler' : '';
     return arm ? arm + ' ' + type.charAt(0).toLowerCase() + type.slice(1) : type;
@@ -1670,7 +1706,8 @@
           + (f.anyWicket ? '<div class="pmap-wide"><span>Wicket</span><b>' + esc((f.how || 'Out') + ' — ' + (e.dismissedPlayer || e.striker || 'batter') + (f.wicket ? ' · the bowler\'s wicket' : ' · not credited to the bowler')) + '</b></div>' : '')
           + (!m.ft ? '<div class="pmap-wide"><span>Where</span><b>' + fx(m.y, 1) + ' m from the stumps · ' + (Math.abs(m.x) < 0.005 ? 'on the middle-stump line' : fx(Math.abs(m.x) * 100, 0) + ' cm to the ' + (offOffset(m.x, m.hand) > 0 ? 'off side' : 'leg side')) + '</b></div>' : '')
           + '</div>'
-          + '<div class="pmap-det-a"><button type="button" class="pmap-btn pmap-soft" data-place="' + esc(m.id) + '">Move</button><button type="button" class="pmap-btn pmap-soft" data-ftfor="' + esc(m.id) + '"' + (m.ft ? ' disabled' : '') + '>Full toss</button><button type="button" class="pmap-btn pmap-danger" data-clearfor="' + esc(m.id) + '">Remove location</button></div>'
+          + (host.detailExtra ? str(host.detailExtra(e)) : '')
+          + '<div class="pmap-det-a">' + (host.openAnalysis ? '<button type="button" class="pmap-btn" data-anfor="' + esc(m.id) + '">Analysis</button>' : '') + '<button type="button" class="pmap-btn pmap-soft" data-place="' + esc(m.id) + '">Move</button><button type="button" class="pmap-btn pmap-soft" data-ftfor="' + esc(m.id) + '"' + (m.ft ? ' disabled' : '') + '>Full toss</button><button type="button" class="pmap-btn pmap-danger" data-clearfor="' + esc(m.id) + '">Remove location</button></div>'
           + '</div>';
       }
       setHtml(box, h);
@@ -1710,6 +1747,7 @@
         else if (e) { sh.placeFor = id; sh.sel = null; host.toast('📍 Tap the pitch where ' + overText(e) + ' pitched (Esc cancels)', 3500); }
         renderSheet(); return;
       }
+      if (t.hasAttribute('data-anfor')) { if (host.openAnalysis) host.openAnalysis(t.getAttribute('data-anfor')); return; }
       if (t.hasAttribute('data-place')) { sh.placeFor = t.getAttribute('data-place'); host.toast('📍 Tap the pitch where it pitched (Esc cancels) — or drag the ball', 3000); renderSheet(); return; }
       if (t.hasAttribute('data-ftfor')) { var e2 = entryById(t.getAttribute('data-ftfor')); if (e2) { markEntry(e2, { ft: true, hand: handOfEntry(e2), k: kindOfName(e2.bowler, e2) || 'pace' }); renderSheet(); render(true); } return; }
       if (t.hasAttribute('data-clearfor')) { var e3 = entryById(t.getAttribute('data-clearfor')); if (e3) { markEntry(e3, null); sh.sel = null; host.toast('Location removed — the ball itself is unchanged', 2500); renderSheet(); render(true); } return; }
@@ -1737,6 +1775,7 @@
         + '<input type="text" id="pmap-type-other" class="pmap-in" maxlength="40" placeholder="Describe the bowling type" hidden></div>'
         + '<div class="pmap-psec" id="pmap-psec-vars"><div class="pmap-psec-t">Variations <small id="pmap-vars-hint">pick any — change them any time</small></div><div class="pmap-vars" id="pmap-vars"></div>'
         + '<div class="pmap-add"><input type="text" id="pmap-var-new" class="pmap-in" maxlength="30" placeholder="Add your own variation"><button type="button" class="pmap-btn pmap-soft" data-var-add>Add</button></div></div>'
+        + '<div class="pmap-psec" id="pmap-psec-desc"><div class="pmap-psec-t">Description <small>optional — in your own words</small></div><input type="text" id="pmap-desc" class="pmap-in" maxlength="60" placeholder="e.g. Skiddy, hits the deck hard"></div>'
         + '<div class="pmap-note pmap-pnote" id="pmap-prof-note"></div>'
         + '<div class="pmap-pfoot"><button type="button" class="pmap-btn pmap-soft" data-pmap-close id="pmap-prof-skip">Not now</button><button type="button" class="pmap-btn" data-pmap-save>Save profile</button></div>'
         + '</div>';
@@ -1744,6 +1783,7 @@
       ui.prof = ov;
       ov.addEventListener('click', onProfClick);
       ov.querySelector('#pmap-type-other').addEventListener('input', function (e2) { if (pf.draft) { pf.draft.typeOther = e2.target.value; pf.touched = true; } });
+      ov.querySelector('#pmap-desc').addEventListener('input', function (e2) { if (pf.draft) { pf.draft.desc = e2.target.value; pf.touched = true; } });
       ov.querySelector('#pmap-var-new').addEventListener('keydown', function (e2) { if (e2.key === 'Enter') { e2.preventDefault(); addCustomVar(); } });
       doc.addEventListener('keydown', function (ev) {
         if (!ov.classList.contains('show')) return;
@@ -1763,7 +1803,7 @@
     }
     function fillDraft() {
       var cur = host.profiles.get(pf.player) || {};
-      pf.draft = { arm: cur.arm || '', type: cur.type || '', typeOther: cur.typeOther || '', variations: (cur.variations || []).slice(), extra: (cur.extra || []).slice() };
+      pf.draft = { arm: cur.arm || '', type: cur.type || '', typeOther: cur.typeOther || '', variations: (cur.variations || []).slice(), extra: (cur.extra || []).slice(), desc: cur.desc || '' };
       pf.status = profileStatus(host.profiles.get(pf.player));
       // what the setup asks: only what the saved profile is missing (the
       // variations too when none are saved — they stay optional)
@@ -1833,6 +1873,7 @@
       ov.querySelector('#pmap-psec-arm').hidden = !askArm;
       ov.querySelector('#pmap-psec-type').hidden = !askType;
       ov.querySelector('#pmap-psec-vars').hidden = !askVars;
+      ov.querySelector('#pmap-psec-desc').hidden = !askVars;
       var kick = ov.querySelector('#pmap-prof-kick'), lead = ov.querySelector('#pmap-prof-lead'), have = ov.querySelector('#pmap-prof-have');
       if (pf.setup) {
         kick.textContent = st.state === 'partial' ? 'Bowler profile · finish setting up' : 'New bowler · set up once';
@@ -1857,13 +1898,18 @@
       ov.querySelector('#pmap-vars-hint').textContent = pf.setup ? 'optional — pick any, or none' : 'pick any — change them any time';
       Array.prototype.forEach.call(ov.querySelectorAll('#pmap-arm [data-arm]'), function (b) { b.classList.toggle('on', b.getAttribute('data-arm') === d.arm); });
       var groups = [['pace', 'Pace'], ['spin', 'Spin'], ['', 'Other']];
+      // a type named for one arm is offered only for that arm (a left-arm
+      // spinner sees orthodox and wrist spin, never "right-arm off spin")
       setHtml(ov.querySelector('#pmap-types'), groups.map(function (g) {
-        return '<div class="pmap-tg">' + g[1] + '</div>' + TYPES.filter(function (t) { return t.group === g[0]; }).map(function (t) {
+        return '<div class="pmap-tg">' + g[1] + '</div>' + TYPES.filter(function (t) { return t.group === g[0] && !(d.arm && t.arm && t.arm !== d.arm); }).map(function (t) {
           return '<button type="button" data-type="' + t.id + '" class="pmap-type' + (d.type === t.id ? ' on' : '') + '"><b>' + esc(t.label) + '</b><span>' + esc(t.aka || (t.group || 'custom')) + '</span></button>';
         }).join('');
       }).join(''));
       var other = ov.querySelector('#pmap-type-other');
-      other.hidden = d.type !== 'other';
+      other.hidden = d.type !== 'other' && d.type !== 'otherspin';
+      other.placeholder = d.type === 'otherspin' ? 'Describe the spin (optional)' : 'Describe the bowling type';
+      var dsc = ov.querySelector('#pmap-desc');
+      if (dsc && dsc.value !== (d.desc || '') && doc.activeElement !== dsc) dsc.value = d.desc || '';
       if (other.value !== d.typeOther) other.value = d.typeOther;
       setHtml(ov.querySelector('#pmap-vars'), VARIATIONS.map(function (v) { return '<button type="button" data-var="' + v.id + '" class="pmap-var' + (d.variations.indexOf(v.id) >= 0 ? ' on' : '') + '">' + esc(v.label) + '</button>'; }).join('')
         + d.extra.map(function (x, i) { return '<button type="button" data-xvar="' + i + '" class="pmap-var on pmap-xvar" title="Remove">' + esc(x) + ' ✕</button>'; }).join(''));
@@ -1888,8 +1934,8 @@
       if (t.hasAttribute('data-prof-all')) { pf.showAll = true; renderProf(); return; }
       if (t.hasAttribute('data-arm')) {
         d.arm = d.arm === t.getAttribute('data-arm') ? '' : t.getAttribute('data-arm');
-        // a left-arm-only type does not stay on a right-arm bowler
-        if (d.arm === 'R' && typeOf(d.type) && typeOf(d.type).arm === 'L') d.type = '';
+        // a type named for one arm (off spin, orthodox…) does not stay on the other
+        if (d.arm && typeOf(d.type) && typeOf(d.type).arm && typeOf(d.type).arm !== d.arm) d.type = '';
         pf.touched = true; renderProf(); return;
       }
       if (t.hasAttribute('data-type')) {
@@ -2329,6 +2375,7 @@
     typeOf: typeOf, variationOf: variationOf, cleanProfile: cleanProfile, groupOf: groupOf,
     profileText: profileText, profileShort: profileShort, variationLabels: variationLabels, profileStatus: profileStatus,
     cleanPitch: cleanPitch, samePitch: samePitch, describe: describe,
+    QUICK_LINES: QUICK_LINES, QUICK_LINE_LABEL: QUICK_LINE_LABEL, QUICK_LINE_OF: QUICK_LINE_OF, quickX: quickX, quickY: quickY,
     factsOf: factsOf, outcomeOf: outcomeOf, outcomeColor: outcomeColor, resultText: resultText, ballGlyph: ballGlyph, batRunsOf: batRunsOf,
     isDelivery: isDelivery, isRegulation: isRegulation, phaseKeyOf: phaseKeyOf,
     deliveries: deliveries, analyse: analyse,
