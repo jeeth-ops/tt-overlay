@@ -1022,8 +1022,13 @@ function createPlayerIdentity(deps) {
         if (!batHand) { const h = mergedProfiles.find(p => p.batHand === 'L' || p.batHand === 'R'); if (h) batHand = h.batHand; }
         const handsDiffer = [primary, ...mergedProfiles].map(p => p.batHand).filter(h => h === 'L' || h === 'R');
         if (new Set(handsDiffer).size > 1) warnings.push({ code: 'HANDS_DIFFER', text: `The records have different batting hands — the master keeps ${batHand === 'L' ? 'left' : 'right'}-handed.` });
+        // 🎯 the bowling profile (players.bowling — arm, type, variations): the
+        // master keeps its own; a master that was never told takes one from
+        // a duplicate, so removing the duplicates never loses it
+        let bowling;
+        if (primary.bowling === undefined) { const b = mergedProfiles.find(p => p.bowling && typeof p.bowling === 'object'); if (b) bowling = b.bowling; }
         mergedProfiles.forEach(p => plan.players.push({ role: 'merged', before: p, after: { ...p, nameKeys: [T.retiredKey(p.playerId)], mergedInto: primaryId, mergedAt: now(), updatedAt: now() } }));
-        const primaryAfter = { ...primary, displayName: finalName, nameKeys: [...newKeys], updatedAt: now(), ...(batHand ? { batHand } : {}) };
+        const primaryAfter = { ...primary, displayName: finalName, nameKeys: [...newKeys], updatedAt: now(), ...(batHand ? { batHand } : {}), ...(bowling ? { bowling } : {}) };
         if (T.stable({ ...primaryAfter, updatedAt: 0 }) !== T.stable({ ...primary, updatedAt: 0 })) plan.players.push({ role: 'primary', before: primary, after: primaryAfter });
         if (kind === 'rename' && primary.displayName === finalName && !plan.records.length && !plan.balls.length && !plan.clips.length && !plan.teams.length) {
             blockers.push({ code: 'NOTHING', text: 'That is already the player’s name everywhere.' });

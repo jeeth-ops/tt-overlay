@@ -35,6 +35,10 @@ const TournamentMerge = require('./tournament-merge');
 // 🧬 Player Merge & Management — see player-identity.js and the PLAYER
 // MERGE & MANAGEMENT section further down.
 const PlayerIdentity = require('./player-identity');
+// 🎯 Bowler profile & pitch map — the same module both cricket panels inline;
+// here it only cleans what is stored (a ball's pitch spot, a bowler's
+// profile). See pitch-map.js and the BOWLER PROFILE section further down.
+const PitchMap = require('./pitch-map.js');
 const ScorecardImport = require('./scorecard-import');
 const ScorecardExtract = require('./scorecard-extract');
 if (R2_PUBLIC_URL && /\.r2\.dev(\/|$)/i.test(R2_PUBLIC_URL)) {
@@ -2561,6 +2565,9 @@ function panelStateFromSavedMatch(rec, balls, prevRev) {
             dismissalType: b.dismissal ? (b.dismissal.type || null) : null,
             fielderName: b.dismissal ? (b.dismissal.fielder || null) : null,
             scoreAfter: `${running[inn].runs}-${running[inn].wickets}`,
+            // 🎯 where it pitched (Bowler Type & Pitch Map), so a resumed
+            // match keeps its pitch map
+            ...(b.pitch && sanitizePitch(b.pitch) ? { pitch: sanitizePitch(b.pitch) } : {}),
             timestamp: b.timestamp || 0
         };
     });
@@ -2858,8 +2865,8 @@ const MATCH_LOCKED_EVENTS = new Set(['updateCricketScore', 'liveCricketScore', '
     'cricketInningsSummary', 'cricketMatchSummary', 'cricketHideInningsSummary', 'cricketHideMatchSummary',
     'cricketPlayerStat', 'cricketHidePlayerStat', 'cricketBowlerStat', 'cricketHideBowlerStat', 'cricketTeamStat', 'cricketHideTeamStat',
     'cricketPointsTable', 'cricketHidePointsTable', 'cricketPlayerHistory', 'cricketHidePlayerHistory', 'cricketTeamHistory', 'cricketHideTeamHistory',
-    'cricketOverSummary', 'logBall', 'reassignBowler', 'setBallShot', 'undoBall']);
-const MATCH_ID_EVENTS = new Set(['logBall', 'reassignBowler', 'setBallShot', 'undoBall']);
+    'cricketOverSummary', 'logBall', 'reassignBowler', 'setBallShot', 'setBallPitch', 'undoBall']);
+const MATCH_ID_EVENTS = new Set(['logBall', 'reassignBowler', 'setBallShot', 'setBallPitch', 'undoBall']);
 function lockTargetRoomId(ev, data, fallback) {
     const d = data && typeof data === 'object' ? data : {};
     const strip = (v) => safeMatchId(String(v || '').replace(/^room-/, ''));
@@ -3762,6 +3769,86 @@ async function setPlayerBatHand(ownerUid, id, name, hand) {
     let r = await playersCollection.updateOne({ ownerUid, playerId }, set);
     if (!r.matchedCount && String(name || '').trim()) {
         // (an id that is another account's player is left alone)
+        if (await playersCollection.findOne({ playerId }, { projection: { _id: 1 } })) return null;
+        await resolvePlayerIdExplicit(ownerUid, playerId, name);
+        r = await playersCollection.updateOne({ ownerUid, playerId }, set);
+    }
+    return r.matchedCount ? playerId : null;
+}
+
+// 🎯 BOWLER PROFILE — arm, type (fast … left-arm wrist spin, or the scorer's
+// own) and variations are the player's own, permanent profile, exactly like
+// the batting hand: it lives on their profile (players.bowling), keyed by
+// playerId — never on a team or a match — so a bowler set up once comes up
+// the same in every later match and tournament. Only known values are
+// stored (pitch-map.js cleanProfile); a profile cleared by the scorer is
+// stored as null (told: nothing), a profile never set has no field.
+// Spelling corrections and merges: an id that was merged into another
+// profile reads and writes the surviving one, and when the surviving one
+// was never told, a profile left on a duplicate that was merged into it
+// (whose document a merge keeps) is read in its place.
+function cleanBowlingProfile(p) {
+    try { return PitchMap.cleanProfile(p); } catch (e) { return null; }
+}
+// [{ id?, name? }] → in the same order: { playerId, profile } (null, null when
+// unknown). Read-only: never creates a profile. An id is looked up by id only
+// (following merges) — two players sharing a name never borrow each other's
+// profile; a name with no id reads the profile that name resolves to.
+async function bowlingProfilesFor(ownerUid, list) {
+    const rows = (list || []).map(p => ({ id: p && p.id ? String(p.id) : null, key: p && !p.id ? playerKey(p.name) : null, doc: null }));
+    if (!playersCollection || !ownerUid || !rows.length) return rows.map(() => ({ playerId: null, profile: null }));
+    const proj = { projection: { playerId: 1, bowling: 1, mergedInto: 1 } };
+    const at = new Map(rows.filter(r => r.id).map(r => [r.id, r.id])); // asked id -> profile looked at (follows merges)
+    const found = new Map();
+    for (let hop = 0; hop < 5 && at.size; hop++) {
+        const want = [...new Set(at.values())];
+        const byId = new Map((await playersCollection.find({ ownerUid, playerId: { $in: want } }, proj).toArray()).map(d => [d.playerId, d]));
+        const missing = want.filter(x => !byId.has(x));
+        if (missing.length && playerTombstonesCollection) {
+            (await playerTombstonesCollection.find({ ownerUid, playerId: { $in: missing } }).toArray()).forEach(t => byId.set(t.playerId, { playerId: t.playerId, mergedInto: t.mergedInto, gone: true }));
+        }
+        for (const [id, cur] of [...at]) {
+            const d = byId.get(cur);
+            if (d && d.mergedInto && d.mergedInto !== cur) { at.set(id, d.mergedInto); continue; }
+            if (d && !d.gone) found.set(id, d);
+            at.delete(id);
+        }
+    }
+    const keys = [...new Set(rows.filter(r => r.key).map(r => r.key))];
+    const byKey = new Map();
+    if (keys.length) {
+        (await playersCollection.find({ ownerUid, nameKeys: { $in: keys } }, { projection: { playerId: 1, bowling: 1, nameKeys: 1 } }).toArray())
+            .forEach(d => (d.nameKeys || []).forEach(k => { if (keys.includes(k) && !byKey.has(k)) byKey.set(k, d); }));
+    }
+    rows.forEach(r => { r.doc = r.id ? (found.get(r.id) || null) : (byKey.get(r.key) || null); });
+    // never told on the surviving profile: one left on a duplicate merged into it
+    const untold = [...new Set(rows.filter(r => r.doc && r.doc.bowling === undefined).map(r => r.doc.playerId))];
+    const fromMerged = new Map();
+    if (untold.length) {
+        (await playersCollection.find({ ownerUid, mergedInto: { $in: untold }, bowling: { $type: 'object' } }, { projection: { mergedInto: 1, bowling: 1, bowlingAt: 1 } }).toArray())
+            .sort((a, b) => (Number(b.bowlingAt) || 0) - (Number(a.bowlingAt) || 0))
+            .forEach(d => { if (!fromMerged.has(d.mergedInto)) fromMerged.set(d.mergedInto, d.bowling); });
+    }
+    return rows.map(r => {
+        if (!r.doc) return { playerId: null, profile: null };
+        const own = r.doc.bowling === undefined ? fromMerged.get(r.doc.playerId) : r.doc.bowling;
+        return { playerId: r.doc.playerId, profile: cleanBowlingProfile(own) };
+    });
+}
+// Stores a bowler's profile (or clears it: profile null) — the same rules as
+// setPlayerBatHand: an id the panel made (added offline) gets its profile
+// under that same id, a name with no id goes through the usual find-or-
+// create, an id that is another account's player is left alone. Returns the
+// profile's playerId, or null when it could not be stored.
+async function setPlayerBowling(ownerUid, id, name, profile) {
+    if (!playersCollection || !ownerUid) return null;
+    let playerId = typeof id === 'string' && id.trim() ? id.trim().slice(0, 64) : null;
+    playerId = playerId ? await canonicalPlayerId(ownerUid, playerId) : await resolvePlayerId(ownerUid, name);
+    if (!playerId) return null;
+    const now = Date.now();
+    const set = { $set: { bowling: cleanBowlingProfile(profile), bowlingAt: now, updatedAt: now } };
+    let r = await playersCollection.updateOne({ ownerUid, playerId }, set);
+    if (!r.matchedCount && String(name || '').trim()) {
         if (await playersCollection.findOne({ playerId }, { projection: { _id: 1 } })) return null;
         await resolvePlayerIdExplicit(ownerUid, playerId, name);
         r = await playersCollection.updateOne({ ownerUid, playerId }, set);
@@ -6919,6 +7006,56 @@ app.post('/api/players/hand', requireAuthorizedCreator, async (req, res) => {
     res.json({ success: players.every(p => p.ok), players });
 });
 
+// POST /api/players/bowling?uid=  { players: [{ id?, name?, profile }] }
+// — the scorer set up (or changed) a bowler's profile: arm, type, variations
+// (see BOWLER PROFILE above). Stored on that player's profile, so every later
+// match knows it; `profile: null` clears it. Each player is answered on its
+// own, in the order sent (ok + the profile's playerId); success is true only
+// when every one was stored.
+app.post('/api/players/bowling', requireAuthorizedCreator, async (req, res) => {
+    if (!playersCollection) return res.status(503).json({ success: false, error: 'Database not configured' });
+    const ownerUid = ownerUidFrom(req);
+    const list = Array.isArray(req.body && req.body.players) ? req.body.players.slice(0, 60) : [];
+    if (!list.length) return res.status(400).json({ success: false, error: 'players required' });
+    const players = [];
+    for (const p of list) {
+        const id = p && typeof p.id === 'string' && p.id.trim() ? p.id.trim().slice(0, 64) : null;
+        const name = String(personName(p && p.name) || '').replace(/\s+/g, ' ').slice(0, 60);
+        const sent = p ? p.profile : undefined;
+        if (!id && !name) { players.push({ id, name, ok: false, error: 'a player is required' }); continue; }
+        if (sent === undefined || (sent !== null && typeof sent !== 'object')) { players.push({ id, name, ok: false, error: 'profile required' }); continue; }
+        const profile = cleanBowlingProfile(sent);
+        try {
+            const playerId = await setPlayerBowling(ownerUid, id, name, profile);
+            players.push(playerId ? { id, name, playerId, profile, ok: true } : { id, name, ok: false, error: 'Player not found' });
+        } catch (err) {
+            console.log('Bowler profile save error:', err);
+            players.push({ id, name, ok: false, error: 'Could not save' });
+        }
+    }
+    res.json({ success: players.every(p => p.ok), players });
+});
+
+// POST /api/players/bowling/lookup?uid=  { players: [{ id?, name? }] } — the
+// bowlers' saved profiles, in the order asked: { id, name, playerId, profile }
+// (profile null: never set up). Read-only — never creates a profile; follows
+// merges (see bowlingProfilesFor).
+app.post('/api/players/bowling/lookup', requireAuthorizedCreator, async (req, res) => {
+    const ownerUid = ownerUidFrom(req);
+    const list = (Array.isArray(req.body && req.body.players) ? req.body.players.slice(0, 60) : []).map(p => ({
+        id: p && typeof p.id === 'string' && p.id.trim() ? p.id.trim().slice(0, 64) : null,
+        name: String(personName(p && p.name) || '').replace(/\s+/g, ' ').slice(0, 60)
+    }));
+    if (!list.length) return res.json({ success: true, players: [] });
+    try {
+        const found = await bowlingProfilesFor(ownerUid, list);
+        res.json({ success: true, players: list.map((p, i) => ({ id: p.id, name: p.name, playerId: found[i].playerId, profile: found[i].profile })) });
+    } catch (err) {
+        console.log('Bowler profile lookup error:', err);
+        res.status(500).json({ success: false, error: 'Could not read bowler profiles' });
+    }
+});
+
 // POST /api/players/:playerId/merge  { uid, intoNameKeys: [...] } — folds
 // another set of nameKeys (typically every alias of a duplicate playerId
 // created by mistake) into this playerId, then leaves the duplicate doc's
@@ -8297,6 +8434,14 @@ function sanitizeShot(s) {
     const num = (v) => (typeof v === 'number' && isFinite(v)) ? Math.max(-1.2, Math.min(1.2, Math.round(v * 1000) / 1000)) : null;
     return { zone: String(s.zone), depth: s.depth === 'deep' ? 'deep' : 'inner', hand: s.hand === 'L' ? 'L' : 'R', x: num(s.x), y: num(s.y) };
 }
+// 🎯 PITCH MAP — where the scorer said the ball pitched (Bowler Type & Pitch
+// Map switch): metres on the pitch, never screen pixels, with the striker's
+// hand and the length scale; line and length are worked out again from
+// those (pitch-map.js cleanPitch). A full toss is its own kind, with no spot.
+// Anything else is dropped, never stored as sent.
+function sanitizePitch(p) {
+    try { return PitchMap.cleanPitch(p); } catch (e) { return null; }
+}
 // 🎯 WAGON WHEEL SHOTS, HEALED FROM THE PANEL'S OWN BALL LOG.
 // A shot marked on the panel goes two ways: onto that delivery in the
 // panel's ball log (the room's live state: what live commentary shows) and,
@@ -8361,6 +8506,7 @@ function mapBallForPublic(b) {
         ...(typeof b.boundary === 'boolean' ? { boundary: b.boundary } : {}),
         ...(b.nbRunsAs ? { nbRunsAs: b.nbRunsAs } : {}),
         ...(sanitizeShot(b.shot) ? { shot: sanitizeShot(b.shot) } : {}),
+        ...(b.pitch && sanitizePitch(b.pitch) ? { pitch: sanitizePitch(b.pitch) } : {}),
         // When it was bowled: the scorecard tells a new match from an old one by
         // its first ball (per-over wagon wheels show only on new ones).
         ...(Number(b.timestamp) > 0 ? { timestamp: Number(b.timestamp) } : {})
@@ -13723,6 +13869,8 @@ function ballDocsFromPanelState(st, matchId, ownerUid) {
             dismissalFielderKey: playerKey(personName(b.fielderName)),
             // the wagon wheel shot marked on this delivery, as setBallShot stores it
             ...(sanitizeShot(b.shot) ? { shot: sanitizeShot(b.shot) } : {}),
+            // where it pitched, as setBallPitch stores it
+            ...(kind !== 'PEN' && b.pitch && sanitizePitch(b.pitch) ? { pitch: sanitizePitch(b.pitch) } : {}),
             timestamp: Number(b.timestamp) || 0,
             recoveredAt: Date.now()
         };
@@ -13810,9 +13958,14 @@ function panelStateFromMatchRecord(rec, balls, previous) {
     // The panel's own ball log, rebuilt from the canonical deliveries — this
     // is what its commentary, over summary and Excel export read.
     const running = {};
+    // 🎯 a pitch spot the room's live ball log holds for a delivery whose
+    // stored row missed it (by the delivery's own id — never by over.ball)
+    const livePitch = new Map();
+    ((previous && Array.isArray(previous.ballLog)) ? previous.ballLog : []).forEach(e => { if (e && e.deliveryId && e.pitch) livePitch.set(String(e.deliveryId), e.pitch); });
     const ballLog = balls.map(b => {
         const inn = b.innings || 1;
         const bt = b.battingTeam === 'B' ? 'B' : 'A';
+        const spot = b.pitch || (b.ballUid ? livePitch.get(String(b.ballUid)) : null);
         if (!running[inn]) running[inn] = { runs: 0, wickets: 0 };
         running[inn].runs += b.runs || 0;
         if (b.dismissal) running[inn].wickets++;
@@ -13832,6 +13985,9 @@ function panelStateFromMatchRecord(rec, balls, previous) {
             dismissalType: b.dismissal ? (b.dismissal.type || null) : null,
             fielderName: b.dismissal ? (b.dismissal.fielder || null) : null,
             scoreAfter: `${running[inn].runs}-${running[inn].wickets}`,
+            // 🎯 where it pitched (Bowler Type & Pitch Map), so a corrected
+            // match keeps its pitch map
+            ...(spot && b.kind !== 'PEN' && sanitizePitch(spot) ? { pitch: sanitizePitch(spot) } : {}),
             timestamp: b.timestamp || 0
         };
     });
@@ -15025,6 +15181,9 @@ io.on('connection', async (socket) => {
                 ...((data.kind === 'Wd' || data.kind === 'Nb') && typeof data.boundary === 'boolean' ? { boundary: data.boundary } : {}),
                 ...(data.kind === 'Nb' && (data.nbRunsAs === 'bye' || data.nbRunsAs === 'legbye' || data.nbRunsAs === 'bat') ? { nbRunsAs: data.nbRunsAs } : {}),
                 ...(sanitizeShot(data.shot) ? { shot: sanitizeShot(data.shot) } : {}),
+                // 🎯 where it pitched, when it was marked before the ball left
+                // the panel (otherwise setBallPitch adds it afterwards)
+                ...(data.kind !== 'PEN' && data.pitch && sanitizePitch(data.pitch) ? { pitch: sanitizePitch(data.pitch) } : {}),
                 dismissedPlayerId: dismissedPlayerId || null,
                 // The roster ids exactly as the panel sent them (the
                 // *PlayerId fields above are the resolved global ids) —
@@ -15124,6 +15283,34 @@ io.on('connection', async (socket) => {
             reply({ ok: true });
         } catch (err) {
             console.log('setBallShot error:', err);
+            reply({ ok: false, retry: true });
+        }
+    });
+
+    // 🎯 PITCH MAP — where the ball pitched (the Bowler Type & Pitch Map
+    // switch), marked on the panel after the ball was logged, or corrected
+    // later: attached to that delivery's row by its own id, so it can never
+    // land on another ball (a wide and the ball re-bowled after it share an
+    // over.ball, never an id). Never touches the score — only the `pitch`
+    // field; `pitch: null` takes it off. Not found yet (the ball itself is
+    // still on its way) → retry; the ball was undone and archived → done,
+    // so the panel's queue lets go of it.
+    socket.on('setBallPitch', async (data, ack) => {
+        const reply = (payload) => { if (typeof ack === 'function') { try { ack(payload); } catch (e) {} } };
+        if (!ballsCollection) return reply({ ok: false, retry: true });
+        const matchId = safeMatchId((data && data.matchId) || matchIdForClient);
+        const ballUid = String((data && data.ballUid) || '');
+        if (!matchId || !ballUid) return reply({ ok: false, retry: false, error: 'no-ball' });
+        const pitch = sanitizePitch(data && data.pitch);
+        if (data && data.pitch && !pitch) return reply({ ok: false, retry: false, error: 'bad-pitch' });
+        if (isBallUndone(matchId, ballUid)) return reply({ ok: true, undone: true });
+        try {
+            const r = await ballsCollection.updateOne({ matchId, ballUid }, pitch ? { $set: { pitch } } : { $unset: { pitch: '' } });
+            if (r && r.matchedCount) return reply({ ok: true });
+            const gone = ballsArchiveCollection ? await ballsArchiveCollection.findOne({ matchId, ballUid }, { projection: { _id: 1 } }) : null;
+            reply(gone ? { ok: true, undone: true } : { ok: false, retry: true, error: 'not-found' });
+        } catch (err) {
+            console.log('setBallPitch error:', err);
             reply({ ok: false, retry: true });
         }
     });

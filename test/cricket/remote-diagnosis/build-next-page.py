@@ -1100,5 +1100,217 @@ rep('''      const g = svg.querySelector('.aim'); if(g) g.innerHTML = '';
       wwShown(svg);
     });''')
 
+# ---------------------------------------------------------------- 🎯 pitch map
+# The laptop's Bowler Type & Pitch Map switch on: one row on the score card for
+# the last ball (and a "🎯 Pitch" on the docked wagon wheel, which covers that
+# row), and a sheet with the pitch — the laptop's /pitch-map.js, loaded only
+# then. A tap is where the ball pitched, saved on the laptop by its id.
+rep(r'''  .mrow .act-b.pri{background:var(--acc);border-color:transparent;color:#fff}''', r'''  .mrow .act-b.pri{background:var(--acc);border-color:transparent;color:#fff}
+  /* 🎯 pitch map (the laptop's Bowler Type & Pitch Map switch on): one row on
+     the score card for the last ball; the pitch itself in a sheet */
+  .pmrow{display:flex;align-items:center;gap:9px;width:100%;margin-top:10px;min-height:40px;padding:0 10px 0 7px;border-radius:13px;background:var(--chip-bg);border:1px solid var(--line-2);color:var(--tx);font:inherit;text-align:left;transition:background .18s var(--ease),border-color .18s var(--ease)}
+  .pmrow[hidden]{display:none}
+  .pmrow:active{background:var(--acc-soft)}
+  .pmrow .pm-ic{flex:none;width:26px;height:26px;border-radius:9px;display:grid;place-items:center;background:var(--acc-soft);font-size:14px}
+  .pmrow .pm-t{flex:none;font-size:13px;font-weight:800}
+  .pmrow .pm-s{flex:1;min-width:0;font-size:12.5px;font-weight:650;color:var(--tx-2);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  .pmrow.done .pm-s{color:var(--ok-tx)}
+  .pmrow .pm-go{flex:none;width:16px;height:16px;opacity:.55}
+  .pms-sub{margin:-2px 0 12px;font-size:12.5px;font-weight:600;color:var(--tx-2);line-height:1.5}
+  .pms-sub b{color:var(--tx);font-weight:800}
+  .pms-balls{display:flex;gap:6px;overflow-x:auto;margin:0 -2px 12px;padding:0 2px 2px;scrollbar-width:none}
+  .pms-balls:empty{display:none}
+  .pms-balls::-webkit-scrollbar{display:none}
+  .pms-balls button{flex:none;display:flex;flex-direction:column;align-items:center;gap:4px;min-width:52px;padding:7px 6px 6px;border-radius:13px;background:var(--chip-bg);border:1px solid var(--line-2);color:var(--tx-2);font:inherit;font-size:11px;font-weight:750;transition:background .18s var(--ease),border-color .18s var(--ease),transform .12s var(--ease)}
+  .pms-balls button:active{transform:scale(.96)}
+  .pms-balls button.on{background:var(--acc-soft);border-color:var(--acc-line);color:var(--tx)}
+  .pms-balls i{display:grid;place-items:center;min-width:24px;height:24px;padding:0 5px;border-radius:12px;font-style:normal;font-size:11px;font-weight:850;color:#fff;background:#94a3b8}
+  .pms-balls i.o-wicket{background:#ef4444} .pms-balls i.o-six{background:#ec4899} .pms-balls i.o-four{background:#f59e0b} .pms-balls i.o-runs{background:#38bdf8} .pms-balls i.o-extra{background:#a855f7}
+  .pms-balls button.mk i{box-shadow:0 0 0 2px var(--sheet),0 0 0 3.5px var(--ok)}
+  .pms-pitch{position:relative;min-height:180px;display:flex;flex-direction:column;justify-content:center}
+  .pms-pitch .pmap-view{width:fit-content;max-width:100%;margin:0 auto}
+  .pms-pitch .pmap-svg{width:auto;max-width:100%;height:min(42vh,400px);margin:0 auto}
+  .pms-pitch .pmap-readout{backdrop-filter:none;-webkit-backdrop-filter:none;background:rgba(15,20,34,.94)}
+  .pms-load{text-align:center;color:var(--tx-3);font-size:13px;font-weight:650}
+  .pms-read{display:flex;align-items:center;gap:10px;margin-top:12px;padding:10px 12px;border-radius:14px;background:var(--chip-bg);border:1px solid var(--line-2)}
+  .pms-read .r{flex:1;min-width:0;display:flex;flex-direction:column;gap:1px}
+  .pms-read b{font-size:14.5px;font-weight:800}
+  .pms-read span{font-size:12px;font-weight:600;color:var(--tx-2)}
+  .pms-read em{flex:none;font-style:normal;font-size:12px;font-weight:800;color:var(--ok-tx)}
+  .pms-read em.wait{color:var(--tx-3)}
+  .pms-acts{display:flex;gap:8px;margin-top:10px}
+  .pms-acts button{flex:1;height:46px;border-radius:14px;background:var(--s3);border:1px solid var(--line-2);font:inherit;font-size:14px;font-weight:800;color:var(--tx);transition:transform .12s var(--ease),opacity .18s}
+  .pms-acts button:active{transform:scale(.97)}
+  .pms-acts button:disabled{opacity:.4}
+  .pms-acts .pri{background:var(--acc);border-color:transparent;color:var(--acc-ink)}
+  /* the wagon wheel docked over the score card covers the row: the way to the pitch is on the wheel then */
+  .wwd-pm{position:absolute;right:0;bottom:0;z-index:1;display:flex;align-items:center;gap:5px;height:30px;padding:0 12px 0 9px;border-radius:999px;font:inherit;font-size:12px;font-weight:800;color:var(--tx);background:var(--s3);border:1px solid var(--line-2);transition:transform .12s var(--ease),background .18s var(--ease),border-color .18s var(--ease)}
+  .wwd-pm:active{transform:scale(.96);background:var(--acc-soft)}
+  .wwd-pm.done{color:var(--ok-tx);border-color:color-mix(in srgb,var(--ok) 45%,transparent)}''')
+
+rep(r'''        <div class="ovrow"><span class="ovl" id="ovl">This over</span><div class="pips" id="pips"></div><span class="lastb" id="lastball"></span></div>''', r'''        <div class="ovrow"><span class="ovl" id="ovl">This over</span><div class="pips" id="pips"></div><span class="lastb" id="lastball"></span></div>
+        <button type="button" class="pmrow" id="pmrow" hidden aria-label="Pitch map: where the last ball pitched"><span class="pm-ic" aria-hidden="true">🎯</span><span class="pm-t">Pitch</span><span class="pm-s" id="pm-s"></span><svg class="ic pm-go" viewBox="0 0 24 24"><path d="m9 6 6 6-6 6"/></svg></button>''')
+
+rep(r'''  // laptop's own popups do not — they are answered, or closed on the laptop
+  const LAYERED = (m) => !!m && (m.startsWith('sec:') || m === 'settings');''', r'''  // laptop's own popups do not — they are answered, or closed on the laptop
+  const LAYERED = (m) => !!m && (m.startsWith('sec:') || m === 'settings' || m === 'pmap');''')
+
+rep(r'''    setHtml(d, html);
+    d.classList.add('show');''', r'''    setHtml(d, html);
+    if(typeof pmDock === 'function') pmDock();
+    d.classList.add('show');''')
+
+rep(r'''  /* ---------------- the phone's own question: a centred dialog ----------------''', r'''  /* ---------------- 🎯 PITCH MAP ----------------
+     While the laptop's Bowler Type & Pitch Map switch is on, the score card
+     has one row: where the last ball pitched, or a tap to mark it. The pitch
+     opens in a sheet — the laptop's own drawing (/pitch-map.js, loaded only
+     then): a tap is where it pitched, saved on the laptop by the ball's id.
+     Optional: scoring never waits for it, and a tap for a ball that is no
+     longer one of the last few is refused there, never put on another. */
+  let pmLoading = null, pmView = null, pmSel = null, pmHeld = null, pmCloseT = 0, pmBusy = null;
+  function pmLoad(){
+    if(window.PitchMap && window.PitchMap.createView) return Promise.resolve(window.PitchMap);
+    if(!pmLoading) pmLoading = new Promise((resolve, reject) => {
+      const sc = document.createElement('script');
+      sc.src = '/pitch-map.js'; sc.async = true;
+      sc.onload = () => (window.PitchMap && window.PitchMap.createView ? resolve(window.PitchMap) : reject(new Error('missing')));
+      sc.onerror = () => reject(new Error('load'));
+      document.head.appendChild(sc);
+    }).then(PM => { try{ PM.injectCss(document); }catch(e){} return PM; }, (e) => { pmLoading = null; throw e; });
+    return pmLoading;
+  }
+  const pmBalls = () => (P.pmap && Array.isArray(P.pmap.balls) ? P.pmap.balls : []);
+  const pmNewest = () => { const b = pmBalls(); return b.length ? b[b.length - 1] : null; };
+  const pmTarget = () => (pmSel && pmBalls().find(b => b.id === pmSel)) || pmNewest();
+  const pmWords = (m) => !m ? '' : m.ft ? 'Full toss' : `${m.text} · ${m.sub}`;
+  renderers.pmap = function(){
+    const v = P.pmap, row = $('pmrow');
+    pmDock();
+    if(!v){
+      if(!row.hidden) row.hidden = true;
+      if(sheetMode === 'pmap') closeSheet();
+      return;
+    }
+    const b = pmNewest();
+    row.hidden = false;
+    row.classList.toggle('done', !!(b && b.mark));
+    $('pm-s').textContent = !b ? 'After a ball, tap here to mark where it pitched' : b.mark ? `${b.over} · ${pmWords(b.mark)} ✓` : `${b.over} · tap to mark where it pitched`;
+    if(sheetMode === 'pmap') pmRender();
+  };
+  // the wheel docked over the score card (the row under it): its ball's pitch is one tap on the wheel
+  function pmDock(){
+    const field = document.querySelector('#wwdock .wwd-field');
+    if(!field) return;
+    const svg = field.querySelector('svg#ww'), id = svg ? svg.dataset.id || '' : '';
+    const list = P.pmap && Array.isArray(P.pmap.balls) ? P.pmap.balls : [];
+    const b = id ? list.find(x => x.id === id) : null;
+    let btn = field.querySelector('.wwd-pm');
+    if(!b){ if(btn) btn.remove(); return; }
+    if(!btn){ btn = document.createElement('button'); btn.type = 'button'; btn.className = 'wwd-pm'; field.appendChild(btn); }
+    btn.dataset.pmOpen = b.id;
+    btn.classList.toggle('done', !!b.mark);
+    const txt = b.mark ? '🎯 Pitch ✓' : '🎯 Pitch';
+    if(btn.textContent !== txt) btn.textContent = txt;
+    btn.setAttribute('aria-label', b.mark ? `Pitch of ${b.over}: ${b.mark.text}, ${b.mark.sub} — change it` : `Mark where ${b.over} pitched`);
+  }
+  function pmOpen(id){
+    if(!P.pmap) return;
+    pmSel = typeof id === 'string' && id ? id : null; pmHeld = null; pmBusy = null; pmView = null; clearTimeout(pmCloseT);
+    openSheet(`<h3>🎯 Where did it pitch?</h3><div class="pms-sub" id="pms-sub"></div><div class="pms-balls" id="pms-balls"></div>`
+      + `<div class="pms-pitch" id="pms-pitch"><div class="pms-load">Loading the pitch…</div></div>`
+      + `<div class="pms-read" id="pms-read"></div>`
+      + `<div class="pms-acts"><button type="button" data-pm="ft">Full toss</button><button type="button" data-pm="clear">Clear</button><button type="button" class="pri" data-pm="done">Done</button></div>`, 'pmap', { closable: true });
+    pmRender();
+    pmLoad().then(() => { if(sheetMode === 'pmap') pmRender(); }, () => {
+      const box = $('pms-pitch');
+      if(box && sheetMode === 'pmap') box.innerHTML = '<div class="pms-load">The pitch could not load — check the connection, then open it again.</div>';
+    });
+  }
+  function pmRender(){
+    const box = $('pms-pitch');
+    if(!box || sheetMode !== 'pmap') return;
+    const v = P.pmap || {}, list = pmBalls();
+    if(pmSel && !list.some(b => b.id === pmSel)) pmSel = null;   // no longer one of the last balls: the newest again
+    const t = pmTarget(), bw = v.bowler;
+    $('pms-sub').innerHTML = t
+      ? `<b>${esc(t.over)}</b> · ${esc(t.result)} · ${esc(t.bowler || (bw && bw.name) || 'Bowler')} to ${esc(t.striker || 'the batter')} (${t.hand === 'L' ? 'left' : 'right'}-handed)<br>`
+        + `${bw && bw.type ? esc(bw.type) : 'Bowling type not set (set it on the laptop)'} · ${v.marked || 0} of ${v.total || 0} marked ${esc(v.scope || '')}`
+      : 'No ball bowled yet — the pitch is ready for the first one.';
+    setHtml($('pms-balls'), list.length > 1 ? list.map(b => `<button type="button" data-pm-ball="${esc(b.id)}" class="${t && b.id === t.id ? 'on' : ''}${b.mark ? ' mk' : ''}" aria-pressed="${!!(t && b.id === t.id)}"><i class="o-${esc(b.outcome)}">${esc(b.glyph)}</i>${esc(b.over)}</button>`).join('') : '');
+    const m = t && t.mark, busy = !!(pmBusy && t && pmBusy.id === t.id);
+    $('pms-read').innerHTML = busy ? `<div class="r"><b>${esc(pmBusy.text || 'Saving')}</b><span>${esc(pmBusy.sub || '')}</span></div><em class="wait">saving…</em>`
+      : m ? `<div class="r"><b>${esc(m.text)}</b><span>${esc(m.sub)}</span></div><em>✓ saved</em>`
+      : `<div class="r"><b>${t ? 'Tap where it pitched' : 'Nothing to mark yet'}</b><span>Optional — scoring never waits</span></div>`;
+    const ft = document.querySelector('#sheet-body [data-pm="ft"]'), cl = document.querySelector('#sheet-body [data-pm="clear"]');
+    if(ft) ft.disabled = !t;
+    if(cl) cl.disabled = !(t && m);
+    const PM = window.PitchMap;
+    if(!PM || !PM.createView) return;
+    const hand = t ? t.hand : 'R', k = t ? t.k : ((bw && bw.k) || 'pace');
+    if(!pmView || !box.contains(pmView.el)){
+      box.innerHTML = '';
+      pmView = PM.createView(box, { range: 'batting', rail: true, uid: 'pmr', hand, k, mode: t ? 'capture' : 'static', onPick: pmPick });
+    } else pmView.update({ hand, k, mode: t ? 'capture' : 'static' });
+    // the other balls' marks faint, the one being marked picked (where the finger put it while it saves)
+    const flip = (mk) => (mk.hand && mk.hand !== hand ? -mk.x : mk.x);
+    const marks = list.filter(b => b.mark && !b.mark.ft && !(busy && b.id === t.id)).map(b => ({ id: b.id, x: flip(b.mark), y: b.mark.y, hand, outcome: b.outcome, faint: !t || b.id !== t.id }));
+    if(busy && pmBusy.x != null) marks.push({ id: t.id, x: pmBusy.x, y: pmBusy.y, hand, outcome: t.outcome });
+    pmView.setMarkers(marks, (busy && pmBusy.x != null) || (m && !m.ft) ? t.id : null);
+  }
+  function pmPick(pt){
+    const PM = window.PitchMap, id = pmHeld || (pmTarget() && pmTarget().id);
+    pmHeld = null;
+    const t = pmBalls().find(b => b.id === id);
+    if(!t || !PM){ toast('That ball is no longer one of the last balls — nothing was saved', 'bad', 3000); return; }
+    const c = PM.cleanPitch({ x: pt.x, y: pt.y, hand: t.hand, k: t.k });
+    const lz = c && PM.lengthZone(c.length, c.k), ln = c && c.line ? PM.lineZone(c.line) : null;
+    pmBusy = { id: t.id, x: pt.x, y: pt.y, text: lz ? lz.label : '', sub: ln ? ln.label : '' };
+    pmSend({ t: 'pmap', id: t.id, x: pt.x, y: pt.y, hand: t.hand }, t, null);
+  }
+  function pmSend(cmd, t, btn){
+    clearTimeout(pmCloseT);
+    const newest = pmNewest(), wasNewest = !!(newest && newest.id === t.id);
+    send(cmd, btn, { label: `Pitch ${t.over}`, done: (res) => {
+      if(pmBusy && pmBusy.id === t.id) pmBusy = null;
+      if(res && res.ok && res.ball && P.pmap && Array.isArray(P.pmap.balls)) P.pmap = Object.assign({}, P.pmap, { balls: P.pmap.balls.map(b => (b.id === res.ball.id ? res.ball : b)) });
+      renderers.pmap();
+      // the newest ball marked: back to the scoring keys
+      if(res && res.ok && !cmd.clear && wasNewest && sheetMode === 'pmap') pmCloseT = setTimeout(() => { if(sheetMode === 'pmap') closeSheet(); }, 850);
+    } });
+    // refused before it went (another phone is the main scorer, no line to the laptop): nothing is on its way
+    if(!queue.some(it => it.cmd === cmd) && pmBusy && pmBusy.id === t.id) pmBusy = null;
+    if(sheetMode === 'pmap') pmRender();
+  }
+  $('pmrow').addEventListener('click', () => pmOpen());
+  document.addEventListener('click', (e) => { const b = e.target.closest && e.target.closest('[data-pm-open]'); if(b){ vibrate(6); pmOpen(b.dataset.pmOpen); } });
+  // the ball under the finger is the one shown when it went down (a new ball arriving mid-tap never takes the mark)
+  $('sheet-body').addEventListener('pointerdown', (e) => {
+    if(sheetMode !== 'pmap' || !(e.target.closest && e.target.closest('#pms-pitch svg'))) return;
+    const t = pmTarget(); pmHeld = t ? t.id : null; clearTimeout(pmCloseT);
+  }, true);
+  $('sheet-body').addEventListener('click', (e) => {
+    if(sheetMode !== 'pmap') return;
+    const ball = e.target.closest && e.target.closest('[data-pm-ball]');
+    if(ball){ pmSel = ball.dataset.pmBall; clearTimeout(pmCloseT); vibrate(6); pmRender(); return; }
+    const b = e.target.closest && e.target.closest('[data-pm]');
+    if(!b || b.disabled) return;
+    if(b.dataset.pm === 'done'){ closeSheet(); return; }
+    const t = pmTarget();
+    if(!t) return;
+    if(b.dataset.pm === 'ft'){ pmBusy = { id: t.id, text: 'Full toss', sub: 'did not pitch' }; pmSend({ t: 'pmap', id: t.id, ft: true }, t, b); }
+    else if(b.dataset.pm === 'clear') pmSend({ t: 'pmap', id: t.id, clear: true }, t, b);
+  });
+
+  /* ---------------- the phone's own question: a centred dialog ----------------''')
+
+rep(r'''    if(cmd.t === 'ball') return cmd.pick || DESC[cmd.v] || String(cmd.v);
+    return { undo: 'Undo', swap: 'Swap strike', highlight: 'Clip', hl: 'Highlight answer', ww: 'Shot', wwedit: 'Change shot', op: 'Main scorer', quick: cmd.id, gfxoff: 'Off air', ui: 'Tap' }[cmd.t] || cmd.t;''', r'''    if(cmd.t === 'ball') return cmd.pick || DESC[cmd.v] || String(cmd.v);
+    return { undo: 'Undo', swap: 'Swap strike', highlight: 'Clip', hl: 'Highlight answer', ww: 'Shot', wwedit: 'Change shot', pmap: 'Pitch', op: 'Main scorer', quick: cmd.id, gfxoff: 'Off air', ui: 'Tap' }[cmd.t] || cmd.t;''')
+
+rep(r'''  // scoring presses — the ones the main-scorer lock covers
+  const isScoring = (cmd) => !!cmd && (['ball', 'undo', 'swap', 'ww', 'wwedit', 'quick'].includes(cmd.t) || (cmd.t === 'ui' && (!cmd.sec || ((P['sec:' + cmd.sec] || {}).tab === 'match'))));''', r'''  // scoring presses — the ones the main-scorer lock covers
+  const isScoring = (cmd) => !!cmd && (['ball', 'undo', 'swap', 'ww', 'wwedit', 'pmap', 'quick'].includes(cmd.t) || (cmd.t === 'ui' && (!cmd.sec || ((P['sec:' + cmd.sec] || {}).tab === 'match'))));''')
+
+
 open(DST, 'w').write(s)
 print('OK', len(s.splitlines()), 'lines')

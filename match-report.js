@@ -192,6 +192,33 @@
     return f;
   }
 
+  /* ---------- the bowlers' pitch maps (Bowler Type & Pitch Map on) ----------
+     Only for a match that had the switch on (snapshot.pitchMap.on). The
+     zones, the geometry and every number come from the panel's own
+     /pitch-map.js (PitchMap) and the saved deliveries — nothing is guessed:
+     a ball nobody marked is counted as not marked. */
+  function pitchModule() {
+    if (typeof PitchMap !== 'undefined' && PitchMap && PitchMap.analyse) return PitchMap;
+    try { if (typeof require === 'function') return require('./pitch-map.js'); } catch (e) { /* not available here */ }
+    return null;
+  }
+  function profileFrom(list, name, id) {
+    list = Array.isArray(list) ? list : [];
+    var i;
+    if (id) for (i = 0; i < list.length; i++) if (list[i] && list[i].profile && list[i].id && str(list[i].id) === str(id)) return list[i].profile;
+    for (i = 0; i < list.length; i++) if (list[i] && list[i].profile && sameName(list[i].name, name)) return list[i].profile;
+    return null;
+  }
+  function bowlerPitch(PM, inp, balls, inn, name) {
+    var id = null, profs = inp.pitchMap.profiles;
+    for (var i = 0; i < balls.length; i++) { var b = balls[i]; if ((b.innings || 1) === inn.no && sameName(b.bowler, name) && b.bowlerId) { id = str(b.bowlerId); break; } }
+    var prof = PM.cleanProfile(profileFrom(profs, name, id));
+    var kindOf = function (nm, e) { var p = PM.cleanProfile(profileFrom(profs, nm, e && e.bowlerId)); return p ? PM.groupOf(p) : null; };
+    var a = PM.analyse(balls, { innings: inn.no, bowler: name, bowlerId: id }, { kindOf: kindOf });
+    var kind = prof ? PM.groupOf(prof) : (a.markers.length && a.markers.every(function (m) { return m.k === 'spin'; }) ? 'spin' : 'pace');
+    return { id: id, profile: prof, text: prof ? PM.profileText(prof) : '', vars: prof ? PM.variationLabels(prof) : [], kind: kind, a: a };
+  }
+
   function buildInnings(inp, inn, balls, idx) {
     var team = inn.team, opp = team === 'A' ? 'B' : 'A';
     var teamObj = (inp.teams && inp.teams[team]) || {};
@@ -268,6 +295,9 @@
           .map(function (b) { return { name: b.name, runs: b.runs, balls: b.balls, status: b.status }; })
       };
     });
+    // Bowler Type & Pitch Map on: each bowler's own pitch map and profile
+    var PMOD = inp.pitchMap && inp.pitchMap.on ? pitchModule() : null;
+    if (PMOD) bowling.forEach(function (w) { try { w.pitch = bowlerPitch(PMOD, inp, balls, inn, w.name); } catch (e) { w.pitch = null; } });
 
     var ex = inn.extras || {};
     var extras = { b: num(ex.b), lb: num(ex.lb), wd: num(ex.wd), nb: num(ex.nb), pen: num(ex.pen) };
@@ -484,7 +514,9 @@
       },
       teams: teams, innings: innings,
       best: { batters: batters.slice(0, 3), bowlers: bowlers.slice(0, 3) },
-      star: star, numbers: numbers, wagon: wagon, players: players
+      star: star, numbers: numbers, wagon: wagon, players: players,
+      // the bowlers' pitch maps: only when the match had the switch on
+      pitch: { on: !!(inp.pitchMap && inp.pitchMap.on && pitchModule()) }
     };
   }
 
@@ -1432,6 +1464,191 @@
       if (star) potmTag(x + wdt - 4, yy + h - 5);
     };
 
+    /* ---- a bowler's pitch map, drawn as vectors (sharp in print) ----
+       The panel's own picture: the batting end at the top, the bowler
+       running in from below, the length bands of the bowler's own pace or
+       spin scale (labelled on the rail beside it), the stumps' line down
+       the pitch. Every ball the scorer marked, where it pitched, in its
+       outcome's colour — a wicket with a cross. A left-hander's ball is
+       mirrored, so the off side is always on the left (as the panel shows
+       all batters together). A ball nobody marked is not drawn anywhere. */
+    var PMOD = m.pitch && m.pitch.on ? pitchModule() : null;
+    var PC = { grass: [44, 122, 46], strip: [228, 204, 156], band: [214, 187, 133], edge: [190, 160, 104], crease: [255, 255, 255],
+      lane: [246, 232, 200], ink: [92, 64, 26] };
+    var PY0 = -0.9, PY1 = 14.2; // metres shown: just behind the stumps, to a bouncer's length
+    var outRgb = function (id) { return hexRgb(PMOD.outcomeColor(id)) || [148, 163, 184]; };
+    var metres = function (v) { return String(Math.round(v * 10) / 10); };
+    var pitchVec = function (pm, x, yy, wdt, hgt, railW) {
+      var P = PMOD, cx = x + wdt / 2, sy = hgt / (PY1 - PY0);
+      var X = function (mx) { return cx + P.mapX(mx) / 104 * (wdt / 2); };
+      var Y = function (my) { return yy + (Math.min(PY1, Math.max(PY0, my)) - PY0) * sy; };
+      fill(PC.grass); doc.roundedRect(x, yy, wdt, hgt, 2, 2, 'F');
+      var s0 = X(-1.525), s1 = X(1.525);
+      fill(PC.strip); doc.rect(s0, yy, s1 - s0, hgt, 'F');
+      // the length bands: each in its own colour (a light tint of the one on
+      // the screen), white edges between them, the names on the rail
+      var zones = P.LENGTHS[pm.kind === 'spin' ? 'spin' : 'pace'], TINT = P.ZONE_TINT || {};
+      zones.forEach(function (z, i) {
+        var a = Math.max(z.from, 0), b = Math.min(z.to, PY1);
+        if (b <= a) return;
+        var tint = hexRgb(TINT[z.id]);
+        if (tint) { fill(mix(tint, PC.strip, 0.26)); doc.rect(s0, Y(a), s1 - s0, Y(b) - Y(a), 'F'); }
+        else if (i % 2 === 1) { fill(PC.band); doc.rect(s0, Y(a), s1 - s0, Y(b) - Y(a), 'F'); }
+        if (i > 0) { draw(tint ? C.white : PC.edge); doc.setLineWidth(tint ? 0.22 : 0.12); doc.line(s0, Y(a), s1, Y(a)); }
+        if (railW) {
+          // the zone's name (two lines when it is long), then its metres
+          font(5.2, true);
+          var nm = pdfSafe(z.label.toUpperCase()), rows = doc.getTextWidth(nm) <= railW - 3.2 ? [nm] : doc.splitTextToSize(nm, railW - 3.2).slice(0, 2);
+          var ty = (Y(a) + Y(b)) / 2 - (rows.length - 1) * 1.1;
+          fill(tint || (i % 2 === 1 ? PC.band : PC.strip)); doc.rect(x + wdt + 1.2, Y(a) + 0.25, 0.9, Math.max(0.5, Y(b) - Y(a) - 0.5), 'F');
+          rows.forEach(function (t, j) { T(t, x + wdt + 3, ty - 0.2 + j * 2.2, { size: 5.2, bold: true, color: C.ink, maxW: railW - 3.2 }); });
+          T(isFinite(z.to) ? metres(a) + '-' + metres(z.to) + ' m' : metres(a) + '+ m', x + wdt + 3, ty + 2.2 + (rows.length - 1) * 2.2, { size: 4.8, color: C.dim, maxW: railW - 3.2 });
+        }
+      });
+      // the stumps' lane down the pitch, the wide guides
+      draw(PC.lane); doc.setLineWidth(0.2); doc.setLineDashPattern([0.9, 0.9], 0);
+      doc.line(X(-0.15), Y(1.22), X(-0.15), yy + hgt); doc.line(X(0.15), Y(1.22), X(0.15), yy + hgt);
+      doc.setLineDashPattern([], 0);
+      // the creases at the batting end, the stumps and their bails
+      draw(PC.crease); doc.setLineWidth(0.38);
+      doc.line(X(-P.GEOM.returnHalf), Y(0), X(P.GEOM.returnHalf), Y(0));
+      doc.line(s0, Y(P.GEOM.popping), s1, Y(P.GEOM.popping));
+      doc.line(X(-P.GEOM.returnHalf), yy, X(-P.GEOM.returnHalf), Y(P.GEOM.popping)); doc.line(X(P.GEOM.returnHalf), yy, X(P.GEOM.returnHalf), Y(P.GEOM.popping));
+      doc.setLineWidth(0.28);
+      doc.line(X(-P.GEOM.wideGuide), Y(P.GEOM.popping), X(-P.GEOM.wideGuide), Y(P.GEOM.popping + 0.9)); doc.line(X(P.GEOM.wideGuide), Y(P.GEOM.popping), X(P.GEOM.wideGuide), Y(P.GEOM.popping + 0.9));
+      var st = P.GEOM.stumpsHalf - P.GEOM.stumpD / 2;
+      draw([122, 90, 44]); doc.setLineWidth(0.25); doc.line(X(-st), Y(0), X(st), Y(0));
+      [-st, 0, st].forEach(function (sx) { fill([255, 247, 230]); draw([122, 90, 44]); doc.setLineWidth(0.15); doc.circle(X(sx), Y(0), 0.55, 'FD'); });
+      // every marked ball: dots underneath, wickets on top
+      var order = { dot: 0, runs: 1, extra: 2, four: 3, six: 4, wicket: 5 };
+      pm.a.markers.filter(function (mk) { return !mk.ft && mk.x != null; })
+        .sort(function (p, q) { return (order[p.outcome] || 0) - (order[q.outcome] || 0); })
+        .forEach(function (mk) {
+          var px = Math.max(x + 1.5, Math.min(x + wdt - 1.5, X(mk.hand === 'L' ? -mk.x : mk.x))), py = Math.max(yy + 1.5, Math.min(yy + hgt - 1.5, Y(mk.y)));
+          fill(outRgb(mk.outcome)); draw(C.white); doc.setLineWidth(0.25);
+          if (mk.outcome === 'wicket') {
+            doc.circle(px, py, 1.4, 'FD');
+            doc.setLineWidth(0.38); doc.line(px - 0.62, py - 0.62, px + 0.62, py + 0.62); doc.line(px - 0.62, py + 0.62, px + 0.62, py - 0.62);
+          } else doc.circle(px, py, mk.outcome === 'dot' ? 0.85 : 1.05, 'FD');
+        });
+      T('OFF SIDE', s0 + 1.2, yy + hgt - 1.8, { size: 4.8, bold: true, color: PC.ink });
+      T('LEG SIDE', s1 - 1.2, yy + hgt - 1.8, { size: 4.8, bold: true, color: PC.ink, align: 'right' });
+      // a full toss never pitched: counted at the batter's end of the rail, never drawn as a spot
+      if (pm.a.fullTosses && railW) T('+' + plural(pm.a.fullTosses, 'FULL TOSS', 'FULL TOSSES'), x + wdt + 1.2, yy + 3.1, { size: 5, bold: true, color: C.navy, maxW: railW - 1 });
+      if (!pm.a.pitched && !pm.a.fullTosses) {
+        font(7, true); var nw = doc.getTextWidth('No balls marked') + 5;
+        fill(C.navy); doc.roundedRect(cx - nw / 2, yy + hgt / 2 - 2.6, nw, 5.2, 2.6, 2.6, 'F');
+        T('No balls marked', cx, yy + hgt / 2 + 0.8, { size: 7, bold: true, color: C.white, align: 'center' });
+      }
+    };
+    // a zone list: name, a bar for its share, "39%" and balls · runs · wickets
+    var zoneList = function (title, rows, x, yy, wdt, c) {
+      label(title, x, yy, c);
+      T('%   balls · runs · wkts', x + wdt, yy, { size: 5.6, color: C.dim, align: 'right' });
+      var top = rows.reduce(function (mx, r) { return Math.max(mx, r.count); }, 0);
+      rows.forEach(function (r, i) {
+        var ry = yy + 2.2 + i * 4.3, lead = top > 0 && r.count === top;
+        T(r.label, x, ry + 3.1, { size: 6.6, bold: lead, color: r.count ? C.ink : C.dim, maxW: 20.5 });
+        var bx = x + 21.5, bw = Math.max(6, wdt - 21.5 - 22);
+        fill(C.line); doc.roundedRect(bx, ry + 1.5, bw, 2, 1, 1, 'F');
+        if (r.count) { fill(lead ? C.gold : c); doc.roundedRect(bx, ry + 1.5, Math.max(2, bw * r.pct / 100), 2, 1, 1, 'F'); }
+        T(r.count ? r.pct + '%' : '-', bx + bw + 7.5, ry + 3.1, { size: 6.6, bold: true, color: r.count ? C.ink : C.dim, align: 'right' });
+        if (r.count) T(r.count + ' · ' + r.runs + ' · ' + r.wickets, x + wdt, ry + 3.1, { size: 6.2, color: C.dim, align: 'right' });
+      });
+      return yy + 2.2 + rows.length * 4.3;
+    };
+    var overKey = function (o) { var p = str(o).split('.'); return (parseInt(p[0], 10) || 0) * 100 + (parseInt(p[1], 10) || 0); };
+    var PITCH_CARD = 119, PITCH_SMALL = 30; // two cards to a page, under the section's two lines
+    var pitchCard = function (inn, w, x, yy, wdt) {
+      var oppK = inn.team === 'A' ? 'B' : 'A', c = colOf(oppK), pm = w.pitch, a = pm.a, star = isStar(oppK, w.name);
+      fill(C.white); draw(star ? C.gold : C.line); doc.setLineWidth(star ? 0.5 : 0.25); doc.roundedRect(x, yy, wdt, PITCH_CARD - 4, 2.4, 2.4, 'FD');
+      fill(c); doc.rect(x, yy + 3, 1.3, PITCH_CARD - 10, 'F');
+      // who: the name, the bowling type, the variations — the figures and how much is marked on the right
+      var nw = T(w.name + (w.captain ? ' (c)' : ''), x + 5, yy + 8.6, { size: 13, bold: true, maxW: wdt - (star ? 112 : 70) });
+      if (star) { font(6, true); potmTag(x + 5 + nw + 3 + doc.getTextWidth('PLAYER OF THE MATCH') + 4, yy + 8.2); }
+      T(pm.text || 'Bowling type not set', x + 5, yy + 13.6, { size: 8, bold: !!pm.text, color: pm.text ? C.ink : C.dim, maxW: wdt - 70 });
+      T(pm.vars.length ? 'Variations: ' + pm.vars.join(', ') : (pm.text ? 'No variations listed' : ''), x + 5, yy + 17.8, { size: 6.8, color: C.dim, maxW: wdt - 70 });
+      T(w.wickets + '/' + w.runs, x + wdt - 5, yy + 9.4, { size: 16, bold: true, color: w.wickets ? C.ink : C.dim, align: 'right' });
+      T(w.overs + ' ov  ·  econ ' + w.econ, x + wdt - 5, yy + 14, { size: 7.4, color: C.dim, align: 'right' });
+      T(a.mapped + ' of ' + plural(a.total, 'ball') + ' marked  ·  ' + a.coverage + '%', x + wdt - 5, yy + 18.2, { size: 7.2, bold: true, color: a.mapped ? C.ink : C.dim, align: 'right' });
+      var by = yy + 21.5, pw = 46, rail = 16, ph = 84;
+      pitchVec(pm, x + 5, by, pw, ph, rail);
+      // the key, under the pitch
+      var kw = (pw + rail) / 3;
+      PMOD.OUTCOMES.forEach(function (o, i) {
+        var kx = x + 5 + (i % 3) * kw, ky = by + ph + 3.4 + Math.floor(i / 3) * 3.5;
+        fill(outRgb(o.id)); doc.circle(kx + 1, ky - 0.9, 0.95, 'F');
+        T(o.label, kx + 2.6, ky, { size: 5.6, color: C.ink, maxW: kw - 3 });
+      });
+      // the right side: the figures (the scorecard's own), length and line, the wickets
+      var rx = x + 5 + pw + rail + 3, rw = x + wdt - 5 - rx;
+      statTiles([['OVERS', w.overs], ['MAIDENS', w.maidens], ['RUNS', w.runs], ['WKTS', w.wickets], ['ECON', w.econ], ['DOTS', w.dots],
+        ['4s · 6s', w.fours + ' · ' + w.sixes], ['WD · NB', w.wd + ' · ' + w.nb]], rx, by, rw, 12, c);
+      T(a.mapped ? 'Yorker ' + a.yorkerPct + '%   ·   Good length ' + a.goodPct + '%   ·   Short ' + a.shortPct + '%   ·   on the ' + (pm.kind === 'spin' ? 'spin' : 'pace') + ' lengths'
+        : 'No ball of this spell was marked - nothing below is guessed', rx, by + 16.6, { size: 7, bold: !!a.mapped, color: a.mapped ? C.ink : C.dim, maxW: rw });
+      var zy = by + 21.2, half2 = (rw - 5) / 2;
+      var lenRows = PMOD.LENGTH_ORDER.map(function (id) {
+        var z = a.lengths[id], zl = id === 'fulltoss' ? 'Full toss' : ((PMOD.lengthZone(id, pm.kind) || {}).label || z.label);
+        return { label: zl, count: z.count, pct: z.pct, runs: z.runs, wickets: z.wickets };
+      });
+      var lineRows = PMOD.LINES.map(function (ln) { var z = a.lines[ln.id]; return { label: ln.label, count: z.count, pct: z.pct, runs: z.runs, wickets: z.wickets }; });
+      var e1 = zoneList('LENGTH', lenRows, rx, zy, half2, c);
+      var e2 = zoneList('LINE', lineRows, rx + half2 + 5, zy, half2, c);
+      var ez = Math.max(e1, e2);
+      // the wickets that fell to this bowler's balls, and where each one pitched
+      var wy = ez + 5;
+      var wk = a.markers.filter(function (mk) { return mk.wicket; }).concat(a.unmapped.filter(function (mk) { return mk.wicket; }))
+        .sort(function (p, q) { return overKey(p.over) - overKey(q.over); });
+      label('WICKETS', rx, wy, c);
+      var fits = Math.max(1, Math.floor((by + ph + 7.6 - wy - 1.5) / 4.1));
+      if (wk.length > fits) fits = Math.max(1, fits - 1);
+      if (!wk.length) T('No wicket fell to this spell', rx, wy + 4.6, { size: 7, color: C.dim });
+      wk.slice(0, fits).forEach(function (mk, i) {
+        var ly = wy + 4.6 + i * 4.1;
+        var where = mk.ft ? 'Full toss' : mk.length ? ((PMOD.lengthZone(mk.length, mk.k) || {}).label || '') + (mk.line ? ', ' + ((PMOD.lineZone(mk.line) || {}).label || '').toLowerCase() : '') : 'not marked';
+        fill(mk.credited ? outRgb('wicket') : [148, 163, 184]); doc.circle(rx + 1, ly - 1, 0.95, 'F');
+        T(mk.over, rx + 2.8, ly, { size: 6.8, bold: true });
+        T((mk.out || 'Batter') + '  ·  ' + (mk.how ? mk.how.toLowerCase() : 'out') + (mk.credited ? '' : ' (not the bowler\'s)'), rx + 10, ly, { size: 6.8, color: C.ink, maxW: rw * 0.58 - 10 });
+        T(where, rx + rw, ly, { size: 6.4, bold: !!(mk.length || mk.ft), color: mk.length || mk.ft ? C.ink : C.dim, align: 'right', maxW: rw * 0.42 });
+      });
+      if (wk.length > fits) T('+ ' + (wk.length - fits) + ' more: ' + wk.slice(fits).map(function (mk) { return mk.over + ' ' + (mk.out || ''); }).join(', '), rx, wy + 4.6 + fits * 4.1, { size: 6.2, color: C.dim, maxW: rw });
+    };
+    // a bowler with no ball marked: who, the type, the figures, and the plain fact
+    var pitchCardSmall = function (inn, w, x, yy, wdt) {
+      var oppK = inn.team === 'A' ? 'B' : 'A', c = colOf(oppK), pm = w.pitch;
+      fill(C.white); draw(C.line); doc.setLineWidth(0.25); doc.roundedRect(x, yy, wdt, PITCH_SMALL - 3, 2, 2, 'FD');
+      fill(c); doc.rect(x, yy + 2.5, 1.2, PITCH_SMALL - 8, 'F');
+      T(w.name + (w.captain ? ' (c)' : ''), x + 4, yy + 6.4, { size: 9.5, bold: true, maxW: wdt - 30 });
+      T(w.wickets + '/' + w.runs, x + wdt - 4, yy + 7, { size: 12, bold: true, color: w.wickets ? C.ink : C.dim, align: 'right' });
+      T(pm.text || 'Bowling type not set', x + 4, yy + 11.2, { size: 7.4, bold: !!pm.text, color: pm.text ? C.ink : C.dim, maxW: wdt - 8 });
+      if (pm.vars.length) T('Variations: ' + pm.vars.join(', '), x + 4, yy + 15.2, { size: 6.4, color: C.dim, maxW: wdt - 8 });
+      T(w.overs + ' ov  ·  ' + w.maidens + ' m  ·  econ ' + w.econ + '  ·  ' + plural(w.dots, 'dot') + '  ·  ' + w.wd + ' wd  ·  ' + w.nb + ' nb', x + 4, yy + 19.4, { size: 6.6, color: C.ink, maxW: wdt - 8 });
+      T(pm.a.total ? 'None of the ' + plural(pm.a.total, 'ball') + ' was marked on the pitch map' : 'No ball-by-ball record for this spell', x + 4, yy + 23.6, { size: 6.4, color: C.dim, maxW: wdt - 8 });
+    };
+    var pitchSection = function (inn) {
+      var list = inn.bowling.filter(function (w) { return w.pitch; });
+      // nothing marked and nobody's bowling type set in this innings: no pages of empty cards
+      if (!list.some(function (w) { return w.pitch.a.mapped || w.pitch.profile; })) return;
+      var oppK = inn.team === 'A' ? 'B' : 'A';
+      newPage('PITCH MAPS  ·  ' + m.teams[oppK].short.toUpperCase() + ' BOWLING  ·  ' + inn.label.toUpperCase());
+      var tot = list.reduce(function (s, w) { return s + w.pitch.a.total; }, 0), mk = list.reduce(function (s, w) { return s + w.pitch.a.mapped; }, 0);
+      T(plural(list.length, 'bowler') + ' · ' + mk + ' of ' + plural(tot, 'ball') + ' marked · where each ball pitched, the batting end at the top, a left-hander\'s ball mirrored so the off side is always on the left',
+        MX, y, { size: 6.8, color: C.dim, maxW: CW });
+      T('Lengths on the bowler\'s own pace or spin scale, as a share of the marked balls; lines as a share of the balls that pitched (a full toss has no line). Figures are the scorecard\'s.',
+        MX, y + 3.6, { size: 6.8, color: C.dim, maxW: CW });
+      y += 7.4;
+      var half = (CW - 4) / 2, pend = null;
+      var flushPend = function () { if (pend) { room(PITCH_SMALL); pitchCardSmall(inn, pend, MX, y, half); y += PITCH_SMALL; pend = null; } };
+      list.forEach(function (w) {
+        if (w.pitch.a.mapped) { flushPend(); room(PITCH_CARD); pitchCard(inn, w, MX, y, CW); y += PITCH_CARD; return; }
+        if (!pend) { pend = w; return; }
+        room(PITCH_SMALL);
+        pitchCardSmall(inn, pend, MX, y, half); pitchCardSmall(inn, w, MX + half + 4, y, half);
+        y += PITCH_SMALL; pend = null;
+      });
+      flushPend();
+    };
+
     /* ---- page 2 — the match summary: where each side scored, how the
        runs came, the innings side by side ---- */
     newPage('MATCH SUMMARY');
@@ -1582,6 +1799,8 @@
           y += h;
         }
       }
+      // Bowler Type & Pitch Map on: each bowler's pitch map, after their bowling
+      if (PMOD) pitchSection(inn);
     });
 
     /* ---- every player of both sides ---- */
