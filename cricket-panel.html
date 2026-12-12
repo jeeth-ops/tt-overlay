@@ -8269,7 +8269,7 @@
      ================================================================ */
   function createPanelUI(host) {
     var doc = host.doc || document;
-    var ui = { card: null, sheet: null, prof: null };
+    var ui = { card: null, sheet: null, prof: null, quick: null };
     var cardView = null, sheetView = null, cardSig = '', lastDropped = null, capTarget = null, capNewest = null;
     var sh = { open: false, key: '', bowler: '', filter: 'all', hand: '', tab: 'analysis', sel: null, placeFor: null, viewHand: 'R' };
     injectCss(doc);
@@ -8324,10 +8324,10 @@
         + '  <div class="pmap-cap-body"><div class="pmap-cap-pitch" id="pmap-cap-pitch"></div>'
         + '    <div class="pmap-cap-side">'
         + '      <div class="pmap-cap-read" id="pmap-cap-read"><b>Tap where it pitched</b><span>Optional — scoring never waits</span></div>'
+        + '      <div id="pmap-cap-q"></div>'
         + '      <div class="pmap-cap-balls" id="pmap-cap-balls" aria-label="Which ball to mark"></div>'
         + '      <div class="pmap-cap-row">'
         + '        <div class="pmap-seg pmap-seg-sm" id="pmap-cap-hand" aria-label="Batter"><button type="button" data-h="R">RHB</button><button type="button" data-h="L">LHB</button></div>'
-        + '        <button type="button" class="pmap-btn pmap-soft pmap-btn-sm" data-pmap-ft>Full toss</button>'
         + '        <button type="button" class="pmap-btn pmap-soft pmap-btn-sm" data-pmap-clear>Clear</button>'
         + '      </div>'
         + '      <div class="pmap-cov" id="pmap-cov"></div>'
@@ -8369,7 +8369,7 @@
     function render(force) {
       var c = ensureCard();
       if (!c) return;
-      if (!on()) { if (!c.hidden) c.hidden = true; cardSig = ''; if (sh.open) closeSheet(); return; }
+      if (!on()) { if (!c.hidden) c.hidden = true; cardSig = ''; if (sh.open) closeSheet(); if (qk.id) closeQuick(); return; }
       var cur = host.current() || {}, list = recent(6), newest = list.length ? str(list[list.length - 1].deliveryId) : null;
       // a new ball: the card follows it (an older ball stays picked only until the next delivery)
       if (newest !== capNewest) { capNewest = newest; capTarget = null; }
@@ -8389,6 +8389,7 @@
       strip.hidden = !sb;
       renderCapture(e, list);
       if (sh.open) renderSheet();
+      if (qk.id) renderQuick();
     }
     function renderCapture(e, list) {
       var c = ui.card, kick = c.querySelector('#pmap-cap-kick'), res = c.querySelector('#pmap-cap-res'), read = c.querySelector('#pmap-cap-read');
@@ -8405,6 +8406,7 @@
       if (chips.innerHTML !== ch) chips.innerHTML = ch;
       chips.hidden = !ch;
       Array.prototype.forEach.call(c.querySelectorAll('[data-pmap-ft],[data-pmap-clear]'), function (b) { b.disabled = !e; });
+      setHtml(c.querySelector('#pmap-cap-q'), quickHtml(e));
       if (!e) {
         kick.textContent = 'No ball yet this innings';
         res.textContent = '';
@@ -8426,7 +8428,7 @@
       cardView.setMarkers(marks, p && !p.ft ? str(e.deliveryId) : null);
       if (lastDropped === str(e.deliveryId)) { cardView.drop(lastDropped); lastDropped = null; }
       if (p) read.innerHTML = '<b>' + esc(p.ft ? 'Full toss' : lengthZone(classifyLength(p.y, k), k).label) + '</b><span>' + esc(p.ft ? 'did not pitch' : lineZone(classifyLine(p.x, p.hand)).label) + '</span><em>✓ saved</em>';
-      else read.innerHTML = '<b>Tap where it pitched</b><span>Optional — scoring never waits</span>';
+      else read.innerHTML = pendingRead(e) || '<b>Tap where it pitched</b><span>Optional — scoring never waits</span>';
       var inn = analyse(balls(), { phaseKey: phaseKeyOf(e), superOver: true });
       c.querySelector('#pmap-cov').textContent = 'Marked ' + inn.mapped + ' of ' + inn.total + ' balls ' + (isRegulation(e) ? 'this innings' : 'this Super Over') + ' (' + inn.coverage + '%)';
     }
@@ -8440,6 +8442,7 @@
       var e = target(recent(6));
       if (!e) return;
       var hand = handOfEntry(e), k = kindOfName(e.bowler, e) || 'pace';
+      pend = { id: null, len: null, line: null };
       markEntry(e, { x: pt.x, y: pt.y, hand: hand, k: k });
       render(true);
     }
@@ -8449,21 +8452,206 @@
       var e = target(recent(6));
       if (t.hasAttribute('data-pmap-open')) { openSheet(); return; }
       if (t.hasAttribute('data-cap')) { capTarget = t.getAttribute('data-cap'); if (capTarget === capNewest) capTarget = null; render(true); return; }
-      if (t.hasAttribute('data-pmap-ft')) { if (e) { markEntry(e, { ft: true, hand: handOfEntry(e), k: kindOfName(e.bowler, e) || 'pace' }); render(true); } return; }
+      if (t.hasAttribute('data-pmap-ft')) { if (e) { pend = { id: null, len: null, line: null }; markEntry(e, { ft: true, hand: handOfEntry(e), k: kindOfName(e.bowler, e) || 'pace' }); render(true); } return; }
+      if (t.hasAttribute('data-q-len') || t.hasAttribute('data-q-line')) {
+        if (e) { var dl = t.hasAttribute('data-q-len'); quickPick(e, dl ? 'len' : 'line', t.getAttribute(dl ? 'data-q-len' : 'data-q-line')); render(true); }
+        return;
+      }
       if (t.hasAttribute('data-pmap-clear')) { if (e && e.pitch) { markEntry(e, null); render(true); } return; }
       if (t.hasAttribute('data-h')) {
         if (!e) return;
-        var h = t.getAttribute('data-h') === 'L' ? 'L' : 'R';
-        host.setHand({ id: e.strikerId, name: e.striker }, h);
-        var p = cleanPitch(e.pitch);
-        // the mark stays where it was drawn: same side of the stumps for the batter
-        if (p && !p.ft && p.hand !== h) { p.x = -p.x; p.hand = h; markEntry(e, p); }
-        else if (p && p.ft && p.hand !== h) { p.hand = h; markEntry(e, p); }
+        setHandOf(e, t.getAttribute('data-h') === 'L' ? 'L' : 'R');
         render(true);
         return;
       }
       if (t.hasAttribute('data-pmap-prof')) { openProfile({ name: t.getAttribute('data-pmap-prof'), id: t.getAttribute('data-pmap-pid') || null }); return; }
       if (t.hasAttribute('data-pmap-bowl')) { host.chooseBowler(t.getAttribute('data-pmap-bowl'), t.getAttribute('data-pmap-pid') || null); render(true); return; }
+    }
+
+    function setHandOf(e, h) {
+      host.setHand({ id: e.strikerId, name: e.striker }, h);
+      var p = cleanPitch(e.pitch);
+      // the mark stays where it was drawn: same side of the stumps for the batter
+      if (p && !p.ft && p.hand !== h) { p.x = -p.x; p.hand = h; markEntry(e, p); }
+      else if (p && p.ft && p.hand !== h) { p.hand = h; markEntry(e, p); }
+    }
+
+    /* ---------------- quick choices: a length, then a line ----------------
+       For an operator who would rather not aim: one button for the length,
+       one for the line, and the ball is saved in the middle of that zone.
+       Nothing is saved until both are picked; on a ball already marked, one
+       button changes just that half of the mark. */
+    var QLINES = ['wideoff', 'outoff', 'off', 'middle', 'leg', 'outleg', 'wideleg'];
+    var QLINE_LABEL = { wideoff: 'Wide off', outoff: 'Outside off', off: 'Off stump', middle: 'Middle', leg: 'Leg stump', outleg: 'Outside leg', wideleg: 'Wide leg' };
+    var QLINE_OF = { midoff: 'middle', midleg: 'middle' };
+    var pend = { id: null, len: null, line: null };
+    function r2(v) { return Math.round(v * 100) / 100; }
+    function repLen(id, k) {
+      var z = lengthZone(id, k);
+      if (!z) return null;
+      if (!isFinite(z.from)) return r2(z.to * 0.55);
+      if (!isFinite(z.to)) return r2(z.from + 1);
+      return r2((z.from + z.to) / 2);
+    }
+    function repOff(id) {
+      var z = lineZone(id);
+      if (!z) return null;
+      if (!isFinite(z.to)) return r2(z.from + 0.2);
+      if (!isFinite(z.from)) return r2(z.to - 0.2);
+      return r2((z.from + z.to) / 2);
+    }
+    function xFor(lineId, hand) { var o = repOff(lineId); return hand === 'L' ? o : -o; }
+    function pendFor(e) { return e && pend.id === str(e.deliveryId) ? pend : null; }
+    function quickHtml(e) {
+      if (!e) return '';
+      var k = kindOfName(e.bowler, e) || (e.pitch && e.pitch.k) || 'pace', p = cleanPitch(e.pitch), pd = pendFor(e);
+      var len = p ? p.length : (pd ? pd.len : null);
+      var line = p && !p.ft ? (QLINE_OF[p.line] || p.line) : (pd ? pd.line : null);
+      var lens = LENGTHS[k === 'spin' ? 'spin' : 'pace'];
+      return '<div class="pmap-q">'
+        + '<div class="pmap-q-h">Length</div><div class="pmap-q-row">'
+        + lens.map(function (z) { return '<button type="button" class="pmap-q-b' + (len === z.id ? ' on' : '') + '" data-q-len="' + z.id + '" style="--qt:' + ZONE_TINT[z.id] + '"><i></i>' + esc(z.label) + '</button>'; }).join('')
+        + '<button type="button" class="pmap-q-b' + (len === 'fulltoss' ? ' on' : '') + '" data-pmap-ft style="--qt:#bf5af2"><i></i>Full toss</button>'
+        + '</div><div class="pmap-q-h">Line</div><div class="pmap-q-row">'
+        + QLINES.map(function (id) { return '<button type="button" class="pmap-q-b pmap-q-l' + (line === id ? ' on' : '') + '" data-q-line="' + id + '">' + esc(QLINE_LABEL[id]) + '</button>'; }).join('')
+        + '</div></div>';
+    }
+    function pendingRead(e) {
+      var pd = pendFor(e);
+      if (!pd || (!pd.len && !pd.line)) return '';
+      var k = kindOfName(e.bowler, e) || 'pace';
+      if (pd.len) return '<b>' + esc(lengthZone(pd.len, k).label) + '</b><span>Now pick the line</span>';
+      return '<b>' + esc(QLINE_LABEL[pd.line] || '') + '</b><span>Now pick the length</span>';
+    }
+    // true once something was saved
+    function quickPick(e, dim, val) {
+      if (!e) return false;
+      var id = str(e.deliveryId), hand = handOfEntry(e), k = kindOfName(e.bowler, e) || 'pace', p = cleanPitch(e.pitch);
+      if (dim === 'len' ? !lengthZone(val, k) || val === 'fulltoss' : QLINES.indexOf(val) < 0) return false;
+      if (p && !p.ft) {
+        var x = p.x, y = p.y;
+        if (dim === 'len') y = repLen(val, p.k || k); else x = xFor(val, p.hand);
+        pend = { id: null, len: null, line: null };
+        markEntry(e, { x: x, y: y, hand: p.hand, k: p.k || k });
+        return true;
+      }
+      if (pend.id !== id) pend = { id: id, len: null, line: null };
+      pend[dim] = val;
+      if (!pend.len || !pend.line) return false;
+      var spot = { x: xFor(pend.line, hand), y: repLen(pend.len, k), hand: hand, k: k };
+      pend = { id: null, len: null, line: null };
+      markEntry(e, spot);
+      return true;
+    }
+
+    /* ---------------- the quick pitch popup ----------------
+       Opened by the panel after a ball scored on this laptop (after the
+       wagon wheel when that opens). Only ever for the newest delivery: a
+       newer ball, an undo or the switch going off closes it. Esc skips; any
+       other key skips too and goes through, so a scorer typing the next ball
+       is never held up. */
+    var qk = { id: null, view: null, timer: 0, saved: false };
+    function ensureQuick() {
+      if (ui.quick && ui.quick.isConnected) return ui.quick;
+      var ov = doc.createElement('div');
+      ov.className = 'pmap-overlay pmap-ui pmap-quick-ov';
+      ov.id = 'pmap-quick-overlay';
+      ov.innerHTML = '<div class="pmap-sheet pmap-quick" role="dialog" aria-modal="true" aria-labelledby="pmap-q-title">'
+        + '<div class="pmap-head"><div><div class="pmap-kicker" id="pmap-q-kick"></div><h3 id="pmap-q-title">Where did it pitch? <span class="pmap-res" id="pmap-q-res"></span></h3></div>'
+        + '<div class="pmap-seg pmap-seg-sm" id="pmap-q-hand" aria-label="Batter"><button type="button" data-h="R">Right-hander</button><button type="button" data-h="L">Left-hander</button></div></div>'
+        + '<div class="pmap-q-body"><div class="pmap-q-pitch" id="pmap-q-pitch"></div>'
+        + '<div class="pmap-q-side"><div class="pmap-cap-read" id="pmap-q-read"></div><div id="pmap-q-quick"></div>'
+        + '<div class="pmap-q-tip">Click the spot on the pitch — or pick a length, then a line.</div></div></div>'
+        + '<div class="pmap-q-foot"><button type="button" class="pmap-btn pmap-soft" data-q-skip>Skip for now <kbd>Esc</kbd></button></div></div>';
+      doc.body.appendChild(ov);
+      ui.quick = ov;
+      qk.view = createView(ov.querySelector('#pmap-q-pitch'), { range: 'batting', rail: true, mode: 'capture', uid: 'pmapq', hand: 'R', k: 'pace', onPick: quickSpot });
+      ov.addEventListener('click', onQuickClick);
+      (doc.defaultView || window).addEventListener('keydown', function (ev) {
+        if (!quickOpen()) return;
+        if (ev.key === 'Escape') { ev.preventDefault(); ev.stopImmediatePropagation(); closeQuick(); return; }
+        var tag = ((ev.target && ev.target.tagName) || '').toLowerCase();
+        if (tag === 'input' || tag === 'select' || tag === 'textarea') return;
+        if (ev.ctrlKey || ev.metaKey || ev.altKey || ev.key === 'Shift' || ev.key === 'Tab') return;
+        closeQuick();
+      }, true);
+      return ov;
+    }
+    function quickEntry() {
+      if (!qk.id || !on()) return null;
+      var e = entryById(qk.id), nw = lastDelivery();
+      return e && nw && str(nw.deliveryId) === qk.id ? e : null;
+    }
+    function openQuick(id) {
+      if (!on() || id == null) return false;
+      var e = entryById(id), nw = lastDelivery();
+      if (!e || !isDelivery(e) || !nw || str(nw.deliveryId) !== str(id)) return false;
+      if (cleanPitch(e.pitch)) return false; // already marked (from the phone, or the card)
+      ensureQuick();
+      clearTimeout(qk.timer);
+      qk.id = str(id); qk.saved = false;
+      pend = { id: null, len: null, line: null };
+      renderQuick();
+      ui.quick.classList.remove('show'); void ui.quick.offsetWidth; ui.quick.classList.add('show');
+      return true;
+    }
+    function closeQuick() {
+      clearTimeout(qk.timer);
+      qk.id = null; qk.saved = false;
+      if (pend.id) pend = { id: null, len: null, line: null };
+      if (ui.quick) ui.quick.classList.remove('show');
+    }
+    function quickOpen() { return !!(qk.id && ui.quick && ui.quick.classList.contains('show')); }
+    function renderQuick() {
+      if (!qk.id) return;
+      var e = quickEntry();
+      if (!e) { closeQuick(); return; }
+      var ov = ui.quick, hand = handOfEntry(e), k = kindOfName(e.bowler, e) || (e.pitch && e.pitch.k) || 'pace', f = factsOf(e), p = cleanPitch(e.pitch);
+      qk.view.update({ hand: hand, k: k, mode: qk.saved ? 'static' : 'capture' });
+      ov.querySelector('#pmap-q-kick').textContent = 'Over ' + overText(e) + ' · ' + (e.bowler || 'Bowler not set') + ' to ' + (e.striker || '—');
+      var res = ov.querySelector('#pmap-q-res');
+      res.textContent = resultText(e, f);
+      res.className = 'pmap-res pmap-o-' + outcomeOf(f);
+      Array.prototype.forEach.call(ov.querySelectorAll('#pmap-q-hand [data-h]'), function (b) { b.classList.toggle('on', b.getAttribute('data-h') === hand); });
+      qk.view.setMarkers(p && !p.ft ? [drawn({ id: qk.id, x: p.x, y: p.y, hand: p.hand, outcome: outcomeOf(f) }, hand)] : [], p && !p.ft ? qk.id : null);
+      var read = ov.querySelector('#pmap-q-read');
+      if (p) read.innerHTML = '<b>' + esc(p.ft ? 'Full toss' : lengthZone(classifyLength(p.y, k), k).label) + '</b><span>' + esc(p.ft ? 'did not pitch' : lineZone(classifyLine(p.x, p.hand)).label) + '</span><em>✓ saved</em>';
+      else read.innerHTML = pendingRead(e) || '<b>Click where it pitched</b><span>Optional — scoring never waits</span>';
+      setHtml(ov.querySelector('#pmap-q-quick'), quickHtml(e));
+    }
+    // saved: show it for a moment, then the popup goes
+    function quickSaved() {
+      var id = qk.id;
+      qk.saved = true;
+      renderQuick();
+      if (qk.view && id) qk.view.drop(id);
+      render(true);
+      clearTimeout(qk.timer);
+      qk.timer = setTimeout(function () { if (qk.id === id) closeQuick(); }, 650);
+    }
+    function quickSpot(pt) {
+      var e = quickEntry();
+      if (!e || qk.saved) return;
+      pend = { id: null, len: null, line: null };
+      markEntry(e, { x: pt.x, y: pt.y, hand: handOfEntry(e), k: kindOfName(e.bowler, e) || 'pace' });
+      lastDropped = null;
+      quickSaved();
+    }
+    function onQuickClick(ev) {
+      if (ev.target === ui.quick) { closeQuick(); return; }
+      var t = ev.target.closest ? ev.target.closest('button') : null;
+      if (!t || t.disabled) return;
+      if (t.hasAttribute('data-q-skip')) { closeQuick(); return; }
+      var e = quickEntry();
+      if (!e) { closeQuick(); return; }
+      if (qk.saved) return;
+      if (t.hasAttribute('data-h')) { setHandOf(e, t.getAttribute('data-h') === 'L' ? 'L' : 'R'); renderQuick(); render(true); return; }
+      if (t.hasAttribute('data-pmap-ft')) { pend = { id: null, len: null, line: null }; markEntry(e, { ft: true, hand: handOfEntry(e), k: kindOfName(e.bowler, e) || 'pace' }); lastDropped = null; quickSaved(); return; }
+      if (t.hasAttribute('data-q-len') || t.hasAttribute('data-q-line')) {
+        var dl = t.hasAttribute('data-q-len');
+        if (quickPick(e, dl ? 'len' : 'line', t.getAttribute(dl ? 'data-q-len' : 'data-q-line'))) { lastDropped = null; quickSaved(); }
+        else { renderQuick(); render(true); }
+      }
     }
 
     /* ---------------- the Pitch Map sheet ---------------- */
@@ -8894,7 +9082,11 @@
       bowlerSet: function (p) { if (p && p.name && on()) host.profiles.lookup([p]).then(function () { render(true); }); },
       sheetOpen: function () { return sh.open; },
       profileOpen: function () { return !!(ui.prof && ui.prof.classList.contains('show')); },
-      lastDelivery: lastDelivery
+      lastDelivery: lastDelivery,
+      // the quick popup after a ball scored on the laptop
+      openQuick: openQuick,
+      closeQuick: closeQuick,
+      quickOpen: quickOpen
     };
   }
 
@@ -9010,6 +9202,29 @@
     '.pmap-ui .pmap-seg button{appearance:none;border:0;background:transparent;color:var(--text,#f2f4f8);font:inherit;font-size:12.5px;font-weight:700;padding:6px 12px;border-radius:9px;cursor:pointer;transition:background .2s cubic-bezier(.2,.8,.2,1),box-shadow .2s,color .2s;}',
     '.pmap-ui .pmap-seg button.on{background:rgba(255,255,255,.16);box-shadow:0 3px 8px rgba(0,0,0,.18),0 1px 1px rgba(0,0,0,.08);}',
     '.pmap-seg-sm button{font-size:11px;padding:4px 9px;}',
+    /* quick choices (card and popup): a length, then a line */
+    '.pmap-q{display:flex;flex-direction:column;gap:6px;}',
+    '.pmap-q-h{font-size:10px;font-weight:800;letter-spacing:.1em;text-transform:uppercase;color:var(--text-dim,#8892a6);}',
+    '.pmap-q-row{display:flex;flex-wrap:wrap;gap:5px;}',
+    '.pmap-ui .pmap-q-b{appearance:none;display:inline-flex;align-items:center;gap:6px;padding:6px 10px;border-radius:10px;border:1px solid var(--lq-line,rgba(255,255,255,.12));background:var(--lq-tile,rgba(255,255,255,.05));color:var(--text,#f2f4f8);font:inherit;font-size:12px;font-weight:700;line-height:1.1;cursor:pointer;transition:transform .14s ease,background .16s ease,border-color .16s ease,box-shadow .16s ease;}',
+    '.pmap-ui .pmap-q-b i{width:9px;height:9px;border-radius:50%;background:var(--qt,#8892a6);flex:0 0 auto;}',
+    '.pmap-ui .pmap-q-b:hover{transform:translateY(-1px);border-color:var(--qt,#0a84ff);}',
+    '.pmap-ui .pmap-q-b.on{background:color-mix(in srgb,var(--qt,#0a84ff) 26%,transparent);border-color:var(--qt,#0a84ff);box-shadow:0 0 0 3px color-mix(in srgb,var(--qt,#0a84ff) 16%,transparent);}',
+    '.pmap-ui .pmap-q-b:disabled{opacity:.45;cursor:default;transform:none;}',
+    '.pmap-ui .pmap-q-l{--qt:#0a84ff;}',
+    /* the quick popup after a ball */
+    '.pmap-quick-ov{z-index:10052;}',
+    '.pmap-sheet.pmap-quick{width:min(900px,calc(100vw - 24px));}',
+    '.pmap-q-body{display:grid;grid-template-columns:minmax(240px,350px) 1fr;gap:20px;align-items:start;}',
+    '.pmap-q-pitch .pmap-svg{max-height:calc(100vh - 210px);}',
+    '.pmap-q-side{display:flex;flex-direction:column;gap:14px;min-width:0;}',
+    '.pmap-quick .pmap-q-b{padding:9px 13px;font-size:13px;border-radius:12px;}',
+    '.pmap-quick .pmap-q-row{gap:7px;}',
+    '.pmap-quick .pmap-q-h{font-size:11px;}',
+    '.pmap-q-tip{font-size:12px;color:var(--text-dim,#8892a6);}',
+    '.pmap-q-foot{display:flex;justify-content:flex-end;}',
+    '.pmap-q-foot kbd{margin-left:6px;padding:1px 6px;border-radius:6px;font:700 10.5px system-ui,sans-serif;background:rgba(255,255,255,.1);border:1px solid rgba(255,255,255,.14);}',
+    '@media (max-width:680px){.pmap-q-body{grid-template-columns:1fr;}.pmap-q-pitch{max-width:300px;margin:0 auto;}}',
     /* overlays */
     '.pmap-overlay{display:none;position:fixed;inset:0;z-index:10045;align-items:center;justify-content:center;padding:12px;background:radial-gradient(circle at 50% 40%,rgba(14,24,40,.55),rgba(3,6,12,.84));backdrop-filter:blur(6px);-webkit-backdrop-filter:blur(6px);}',
     '.pmap-overlay.show{display:flex;animation:pmapFade .22s ease-out;}',
@@ -9144,6 +9359,9 @@
     'html[data-theme="light"] .pmap-ui .pmap-seg button{color:#0f172a;}',
     'html[data-theme="light"] .pmap-ui .pmap-seg button.on{background:#fff;}',
     'html[data-theme="light"] .pmap-ui .pmap-sheet .pmap-btn.pmap-soft,html[data-theme="light"] .pmap-ui .pmap-x,html[data-theme="light"] .pmap-ui .pmap-var,html[data-theme="light"] .pmap-ui .pmap-filters>button,html[data-theme="light"] .pmap-ui .pmap-ft-b,html[data-theme="light"] .pmap-sheet .pmap-chip{background:rgba(255,255,255,.8);border-color:rgba(15,23,42,.14);color:#0f172a;}',
+    'html[data-theme="light"] .pmap-ui .pmap-q-b{background:rgba(255,255,255,.85);border-color:rgba(15,23,42,.14);color:#0f172a;}',
+    'html[data-theme="light"] .pmap-ui .pmap-q-b.on{background:color-mix(in srgb,var(--qt,#0a84ff) 22%,#fff);border-color:var(--qt,#0a84ff);}',
+    'html[data-theme="light"] .pmap-q-foot kbd{background:rgba(15,23,42,.06);border-color:rgba(15,23,42,.14);}',
     'html[data-theme="light"] .pmap-ui .pmap-filters>button.on,html[data-theme="light"] .pmap-ui .pmap-ft-b.on{background:#0f172a;color:#fff;border-color:#0f172a;}',
     'html[data-theme="light"] .pmap-ui .pmap-type.on,html[data-theme="light"] .pmap-ui .pmap-bsel button.on{background:rgba(255,122,0,.1);border-color:rgba(234,106,0,.75);box-shadow:0 0 0 3px rgba(255,122,0,.14);}',
     'html[data-theme="light"] .pmap-ui .pmap-var.on{background:#0a84ff;border-color:#0a84ff;color:#fff;}',
@@ -19712,6 +19930,8 @@ function recordBall(kind, meta){
   });
   // 🎯 the wagon wheel opens once this ball is fully recorded (never changes it)
   scheduleWagonWheel(state.ballLog[state.ballLog.length - 1], meta);
+  // 🎯 then where it pitched (Bowler Type & Pitch Map on): asked after the wheel, never instead of it
+  if(typeof pmapScheduleQuick === 'function') pmapScheduleQuick(state.ballLog[state.ballLog.length - 1], meta);
   if(kind === 'OT') lastOverthrowDetail = null;
   ballBowlerTally = null;
   // 🏏 Over-summary accumulators — see the `overRunsAcc`/`overWicketsAcc`
@@ -25274,7 +25494,11 @@ function openWagonWheel(id){
   const ov = document.getElementById('ww-overlay');
   ov.classList.remove('show'); void ov.offsetWidth; ov.classList.add('show');
 }
-function closeWagonWheel(){ const ov = document.getElementById('ww-overlay'); if(ov) ov.classList.remove('show'); ww = null; }
+function closeWagonWheel(){
+  const id = ww && ww.id;
+  const ov = document.getElementById('ww-overlay'); if(ov) ov.classList.remove('show'); ww = null;
+  if(id && typeof pmapWheelClosed === 'function') pmapWheelClosed(id);
+}
 function wwIsSix(e){ return e.ballType === '6' || (e.ballType === 'Nb' && e.boundary === true && (e.runs || 0) >= 7) || (e.ballType === 'OT' && e.overthrow && e.overthrow.boundary && (e.runs || 0) >= 6); }
 function wwIsBoundary(e){ return e.ballType === '4' || wwIsSix(e) || (e.ballType === 'Nb' && e.boundary === true) || (e.ballType === 'OT' && !!(e.overthrow && e.overthrow.boundary)); }
 function wwRunsText(e){
@@ -25754,6 +25978,28 @@ function pmapRender(force){
       ui.render(f);
     }catch(e){ console.warn('[pitch map]', e); }
   }, 0);
+}
+/* The quick pitch popup: after every delivery scored on this laptop — after
+   the wagon wheel when that opens (picked, skipped or a key pressed), else
+   straight away. Never for a ball scored from the phone (the phone has its
+   own pitch sheet), never for a penalty, and only while that ball is still
+   the newest one. Skip / Esc / the next ball's key all go on untouched. */
+let pmapQuickAfterWheel = null;
+function pmapOpenQuick(id){
+  setTimeout(() => { const ui = pmapOn() ? pmapUI() : null; if(ui && ui.openQuick) ui.openQuick(id); }, 0);
+}
+function pmapScheduleQuick(entry, meta){
+  pmapQuickAfterWheel = null;
+  if(!pmapOn() || !entry || !entry.deliveryId) return;
+  if(window.__crRemoteCmd > 0) return;
+  if(entry.ballType === 'PEN' || entry.ballType === 'OUT') return;
+  if(wwOn() && !(meta && meta.noWagonWheel) && wwQualifies(entry)){ pmapQuickAfterWheel = entry.deliveryId; return; }
+  pmapOpenQuick(entry.deliveryId);
+}
+function pmapWheelClosed(id){
+  if(!id || id !== pmapQuickAfterWheel) return;
+  pmapQuickAfterWheel = null;
+  pmapOpenQuick(id);
 }
 function pmapSetOn(on){
   state.pitchMapOn = !!on;

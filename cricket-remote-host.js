@@ -47,7 +47,9 @@
   // Not popups at all: this window, and the pitch map's full view (a tool on
   // the laptop — open there, it never holds up a ball from a phone, never
   // hides a scoring popup from it, and is never sent to it).
-  const NOT_POPUPS = new Set(['cr-remote-overlay', 'pmap-overlay']);
+  // The laptop's own quick pitch popup (after a ball scored on the laptop) is
+  // one of them too: the phone marks its balls on its own pitch sheet.
+  const NOT_POPUPS = new Set(['cr-remote-overlay', 'pmap-overlay', 'pmap-quick-overlay']);
   const BALL_KINDS = ['0', '1', '2', '3', '4', '5', '6', 'W', 'Wd', 'Nb', 'B', 'LB', 'OT'];
   // WICKET straight into one dismissal of the panel's own Wicket Details.
   const BALL_PICKS = ['Run Out'];
@@ -929,6 +931,9 @@
     // question itself and sends the press again with confirmed:true.
     const c0 = window.confirm, a0 = window.alert, p0 = window.prompt;
     let asked = null;
+    // a ball recorded while this runs came from the phone: the laptop's quick
+    // pitch popup stays shut for it (read by the panel's pmapScheduleQuick)
+    window.__crRemoteCmd = (window.__crRemoteCmd || 0) + 1;
     window.confirm = (msg) => { if(cmd && cmd.confirmed) return true; if(asked == null) asked = norm(msg); return false; };
     window.alert = (msg) => { const t = norm(msg); if(t){ toasts.push(t); safe(() => origToast && origToast.call(window, t, 5000)); } };
     window.prompt = (msg) => { if(asked == null) asked = norm(msg); return null; };
@@ -973,6 +978,7 @@
       // out by itself (schedulePublish), never on a fixed wait here
       await sleep(0);
     } finally {
+      window.__crRemoteCmd = Math.max(0, (window.__crRemoteCmd || 1) - 1);
       capturing = null;
       window.confirm = c0; window.alert = a0; window.prompt = p0;
     }
