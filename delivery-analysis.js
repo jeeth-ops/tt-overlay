@@ -240,8 +240,19 @@
       }
     }
     if (d.region && REGION[d.region]) return { x: null, y: null, hand: hand, region: d.region, depth: d.depth === 'deep' ? 'deep' : (d.depth === 'inner' ? 'inner' : null) };
-    if (d.region === 'other') return { x: null, y: null, hand: hand, region: 'other', depth: null };
+    if (d.region === 'other') {
+      // not on the map ("over the keeper", "straight up"): in the scorer's own words
+      var ot = { x: null, y: null, hand: hand, region: 'other', depth: null }, tx = cleanText(d.text, 40);
+      if (tx) ot.text = tx;
+      return ot;
+    }
     return null;
+  }
+  // a direction in words: its region ("Deep cover"), or the scorer's own for "Other"
+  function dirLabel(d) {
+    if (!d) return '';
+    if (d.region === 'other') return d.text ? 'Other — ' + d.text : 'Other';
+    return regionLabel(d.region, d.depth);
   }
 
   /* ================================================================
@@ -361,7 +372,7 @@
   function directionOf(e) {
     if (!e) return null;
     var a = cleanAnalysis(e.analysis);
-    if (a && a.dir) { var d = {}; for (var k in a.dir) d[k] = a.dir[k]; d.src = 'an'; d.label = regionLabel(d.region, d.depth); return d; }
+    if (a && a.dir) { var d = {}; for (var k in a.dir) d[k] = a.dir[k]; d.src = 'an'; d.label = dirLabel(d); return d; }
     var w = wagonSpot(e);
     if (!w || contactOf(e) !== true) return null;
     var at = regionAt(w.x, w.y, w.hand);
@@ -372,15 +383,24 @@
   // was played (controlled, aggressive, mistimed) also its shot and direction.
   //   { state: 'none' | 'partial' | 'complete', missing: [...], done, of }
   var PARTS = ['side', 'variation', 'length', 'response', 'shot', 'direction'];
+  // what a delivery needs: a wide never needs a pitch spot or an answer from
+  // the batter, a no-ball never a pitch spot — both are still welcome
+  function needOf(e) {
+    var k = str(e && e.ballType);
+    if (k === 'Wd' || k === 'WdW') return ['side', 'variation'];
+    if (k === 'Nb' || k === 'NbW') return ['side', 'variation', 'response'];
+    return ['side', 'variation', 'length', 'response'];
+  }
   function statusOf(e) {
     var a = cleanAnalysis(e && e.analysis), p = pitchOf(e);
-    var missing = [], need = ['side', 'variation', 'length', 'response'];
+    var missing = [], need = needOf(e);
+    var wants = function (k) { return need.indexOf(k) >= 0; };
     if (!a || !a.side) missing.push('side');
     if (!hasVariation(a)) missing.push('variation');
-    if (!p && !(a && a.type)) missing.push('length');
-    if (!a || !a.response) missing.push('response');
-    else if (RESP[a.response].ask === 'shot') {
-      need.push('shot', 'direction');
+    if (wants('length') && !p && !(a && a.type)) missing.push('length');
+    if (wants('response') && (!a || !a.response)) missing.push('response');
+    if (a && a.response && RESP[a.response].ask === 'shot') {
+      need = need.concat(['shot', 'direction']);
       if (!a.shot && !a.shotText) missing.push('shot');
       if (!directionOf(e)) missing.push('direction');
     }
@@ -627,10 +647,1117 @@
     use: use, esc: esc, cleanText: cleanText,
     allowOf: allowOf, cleanAnalysis: cleanAnalysis, sameAnalysis: sameAnalysis, cleanDir: cleanDir,
     hasVariation: hasVariation, tagsOf: tagsOf, variationText: variationText, shotText: shotText, responseText: responseText,
-    angleAt: angleAt, regionAt: regionAt, regionLabel: regionLabel, pointAt: pointAt,
+    angleAt: angleAt, regionAt: regionAt, regionLabel: regionLabel, dirLabel: dirLabel, pointAt: pointAt,
     pitchOf: pitchOf, lengthOf: lengthOf, lineOf: lineOf, contactOf: contactOf, wagonSpot: wagonSpot, directionOf: directionOf,
     statusOf: statusOf, overNo: overNo, filterDeliveries: filterDeliveries, summarise: summarise, insights: insights
   };
-  /* BROWSER-UI */
+  /* ================================================================
+     6. IN A BROWSER — the save queue, the side a delivery starts on, the
+     balls still waiting, and the ground drawing. Nothing here changes a
+     score; everything is found by the delivery's own id.
+     ================================================================ */
+  // the save queue: kept in memory and in this browser until the server has
+  // it (the same promise the pitch marks and the wagon wheel's shots get)
+  function createQueue(opts) {
+    opts = opts || {};
+    var KEY = opts.key || 'cricket-ball-analysis-queue', ST = opts.storage || null, q = null, inFlight = {};
+    function load() {
+      if (!q) { try { var v = ST && JSON.parse(ST.getItem(KEY) || '[]'); q = Array.isArray(v) ? v : []; } catch (e) { q = []; } }
+      return q.slice();
+    }
+    function store(list) { q = list.slice(-2000); try { if (ST) ST.setItem(KEY, JSON.stringify(q.slice(-400))); } catch (e) { /* memory keeps it */ } }
+    function put(matchId, uid, analysis) {
+      if (!uid) return;
+      var list = load().filter(function (x) { return x.uid !== str(uid); });
+      list.push({ uid: str(uid), matchId: str(matchId), analysis: analysis ? cleanAnalysis(analysis) : null, at: Date.now() });
+      store(list);
+      flush();
+    }
+    function flush() {
+      if (!opts.emit || (opts.connected && !opts.connected())) return;
+      var now = Date.now();
+      var list = load().filter(function (x) { return now - (x.at || now) < 24 * 3600 * 1000; });
+      store(list);
+      list.forEach(function (x) {
+        // one send at a time per delivery: one waiting for its answer is not sent again
+        var tag = x.uid + '@' + x.at;
+        if (inFlight[tag] && now - inFlight[tag] < 15000) return;
+        inFlight[tag] = now;
+        opts.emit({ matchId: x.matchId, ballUid: x.uid, analysis: x.analysis }, function (ack) {
+          delete inFlight[tag];
+          if (ack && (ack.ok || (ack.retry === false && !ack.locked))) store(load().filter(function (y) { return !(y.uid === x.uid && y.at === x.at); }));
+        });
+      });
+    }
+    return { put: put, flush: flush, size: function () { return load().length; }, items: load };
+  }
+
+  function isDel(e) { var P = pmod(); return P ? P.isDelivery(e) : !!e && e.ballType !== 'PEN' && e.ballType !== 'OUT'; }
+  function sameBowlerOf(a, b) {
+    if (!a || !b) return false;
+    if (a.bowlerId && b.bowlerId) return str(a.bowlerId) === str(b.bowlerId);
+    return sameName(a.bowler, b.bowler);
+  }
+  // The side a delivery with none saved starts on — shown, never stored until
+  // the scorer confirms it (any tap on that ball, or Done):
+  //   1. the side the scorer picked on the card for this bowler, before this
+  //      ball and after the bowler's last analysed one
+  //   2. the bowler's last side to a batter of the same hand
+  //   3. the bowler's last side
+  // Never worked out from the bowling arm.
+  function sideDefault(balls, e, opts) {
+    opts = opts || {};
+    if (!e) return null;
+    var log = balls || [], idx = log.indexOf(e);
+    if (idx < 0) idx = log.length;
+    var hand = opts.handOf ? opts.handOf(e) : '';
+    var last = null, lastAt = 0, same = null;
+    for (var i = idx - 1; i >= 0; i--) {
+      var b = log[i];
+      if (!b || !isDel(b) || !sameBowlerOf(b, e)) continue;
+      var a = cleanAnalysis(b.analysis);
+      if (!a || !a.side) continue;
+      if (!last) { last = a.side; lastAt = num(a.at) || num(b.timestamp); }
+      if (hand && opts.handOf && opts.handOf(b) === hand) { same = a.side; break; }
+      if (!hand) break;
+    }
+    var pick = opts.choice ? opts.choice(e) : null;
+    if (pick && (pick.side === 'over' || pick.side === 'around') && num(pick.at) > lastAt && (!num(e.timestamp) || num(pick.at) <= num(e.timestamp) + 1500)) return { side: pick.side, why: 'card' };
+    if (same) return { side: same, why: 'hand' };
+    if (last) return { side: last, why: 'last' };
+    return null;
+  }
+  // the deliveries the scorer was asked about (opts.due) that are not
+  // complete yet, oldest first — each by its own id
+  function pendingOf(balls, opts) {
+    opts = opts || {};
+    return (balls || []).filter(function (e) {
+      if (!isDel(e) || !e.deliveryId) return false;
+      if (opts.due && !opts.due(e)) return false;
+      return statusOf(e).state !== 'complete';
+    });
+  }
+
+  /* ---------- the ground: drawn in the wagon wheel's units ×100 ---------- */
+  var GU = 100;
+  function rayHit(deg, r) {
+    var a = deg * Math.PI / 180, ux = Math.sin(a), uy = -Math.cos(a), bx = GROUND.batX, by = GROUND.batY;
+    var b = bx * ux + by * uy, c = bx * bx + by * by - r * r;
+    var t = -b + Math.sqrt(Math.max(0, b * b - c));
+    return [bx + ux * t, by + uy * t];
+  }
+  // a region's range on the drawing (screen degrees), mirrored for a left-hander
+  function screenRange(z, hand) { return hand === 'L' ? [360 - z.to, 360 - z.from] : [z.from, z.to]; }
+  function G(n) { return Math.round(n * GU * 100) / 100; }
+  function arcPts(a0, a1, r) {
+    var out = [], steps = Math.max(2, Math.ceil((a1 - a0) / 4));
+    for (var i = 0; i <= steps; i++) out.push(rayHit(a0 + (a1 - a0) * i / steps, r));
+    return out;
+  }
+  function polyPath(pts) { return 'M' + pts.map(function (p) { return G(p[0]) + ' ' + G(p[1]); }).join('L') + 'Z'; }
+  function groundSvg(hand, uid) {
+    var parts = [], id = uid || 'dang';
+    parts.push('<defs><radialGradient id="' + id + '-grass" cx="50%" cy="50%" r="50%"><stop offset="0" stop-color="#5fb83a"/><stop offset=".7" stop-color="#3f9a26"/><stop offset="1" stop-color="#2d7a1b"/></radialGradient></defs>');
+    parts.push('<circle r="' + (GU + 8) + '" fill="#1d5a12"/><circle r="' + GU + '" fill="url(#' + id + '-grass)"/>');
+    REGIONS.forEach(function (z, i) {
+      var s = screenRange(z, hand), inner = [[GROUND.batX, GROUND.batY]].concat(arcPts(s[0], s[1], GROUND.ring));
+      var ringP = arcPts(s[0], s[1], GROUND.ring), ropeP = arcPts(s[0], s[1], GROUND.rope).reverse();
+      parts.push('<path class="dan-rg' + (i % 2 ? ' dan-rg-alt' : '') + '" data-region="' + z.id + '" data-depth="inner" d="' + polyPath(inner) + '"/>');
+      parts.push('<path class="dan-rg dan-rg-deep' + (i % 2 ? ' dan-rg-alt' : '') + '" data-region="' + z.id + '" data-depth="deep" d="' + polyPath(ringP.concat(ropeP)) + '"/>');
+    });
+    parts.push('<circle r="' + GU + '" fill="none" stroke="rgba(255,255,255,.85)" stroke-width="1.2" pointer-events="none"/>');
+    parts.push('<circle r="' + G(GROUND.ring) + '" fill="none" stroke="rgba(255,255,255,.7)" stroke-width=".7" stroke-dasharray="3 2.4" pointer-events="none"/>');
+    parts.push('<g pointer-events="none"><rect x="-4.2" y="-15" width="8.4" height="30" rx="1" fill="#d8b57a"/><path d="M-5.5 -11.5h11M-5.5 11.5h11" stroke="#fff" stroke-width=".55"/>'
+      + '<circle cx="' + G(GROUND.batX) + '" cy="' + G(GROUND.batY) + '" r="2.1" fill="#fff" stroke="#16a34a" stroke-width=".8"/></g>');
+    // the names, along the line from the striker, the right way up
+    REGIONS.forEach(function (z) {
+      var s = screenRange(z, hand), mid = (s[0] + s[1]) / 2, a = mid * Math.PI / 180;
+      var rope = rayHit(mid, GROUND.rope), bx = GROUND.batX, by = GROUND.batY;
+      var share = z.id === 'straight' ? 0.7 : 0.64;
+      var x = bx + (rope[0] - bx) * share, y = by + (rope[1] - by) * share;
+      var rot = Math.atan2(-Math.cos(a), Math.sin(a)) * 180 / Math.PI;
+      if (rot > 90 || rot < -90) rot += 180;
+      parts.push('<text class="dan-rl" transform="translate(' + G(x) + ' ' + G(y) + ') rotate(' + Math.round(rot * 10) / 10 + ')">' + esc(z.label) + '</text>');
+    });
+    var off = hand === 'L' ? 1 : -1;
+    parts.push('<text class="dan-side-t" x="' + (off * 74) + '" y="96">OFF SIDE</text><text class="dan-side-t" x="' + (-off * 74) + '" y="96">LEG SIDE</text>');
+    parts.push('<g class="dan-mark"></g>');
+    return parts.join('');
+  }
+  // a pointer event → ground units (the rope at 1), null off the drawing
+  function groundPoint(svg, ev) {
+    var r = svg.getBoundingClientRect();
+    if (!r.width || !r.height) return null;
+    var s = Math.min(r.width, r.height) / 224;
+    var x = (ev.clientX - r.left - r.width / 2) / s / GU, y = (ev.clientY - r.top - r.height / 2) / s / GU;
+    if (Math.hypot(x, y) > GROUND.rope + 0.1) return null;
+    return { x: r3(x), y: r3(y) };
+  }
+  // on the rope along the same line from the striker (a boundary)
+  function toRope(x, y) {
+    var deg = angleAt(x, y), p = rayHit(deg, GROUND.rope);
+    return { x: r3(p[0]), y: r3(p[1]) };
+  }
+  function inField(x, y) {
+    var r = Math.hypot(x, y);
+    if (r <= GROUND.rope) return { x: x, y: y };
+    return { x: r3(x / r * GROUND.rope), y: r3(y / r * GROUND.rope) };
+  }
+  // createGround(el, opts) — the ground to tap: opts.onPick({x, y}), hand
+  function createGround(el, opts) {
+    var o = {}, k, doc = el.ownerDocument || document;
+    for (k in (opts || {})) o[k] = opts[k];
+    var svg = null, key = '', spot = null, hot = '';
+    function build() {
+      var kk = [o.hand, o.uid].join('|');
+      if (svg && kk === key) return;
+      key = kk;
+      el.innerHTML = '<svg class="dan-ground-svg" viewBox="-112 -112 224 224" role="img" aria-label="Where the batter played it — tap the ground">' + groundSvg(o.hand === 'L' ? 'L' : 'R', o.uid) + '</svg><div class="dan-g-read" hidden></div>';
+      svg = el.querySelector('svg');
+      svg.addEventListener('pointermove', onMove);
+      svg.addEventListener('pointerleave', function () { light(null); });
+      svg.addEventListener('click', onClick);
+      draw(false);
+    }
+    function light(hit) {
+      var sig = hit ? hit.region + '|' + hit.depth : '';
+      if (sig === hot) return;
+      hot = sig;
+      Array.prototype.forEach.call(svg.querySelectorAll('.dan-rg'), function (p) {
+        p.classList.toggle('dan-hot', !!hit && p.getAttribute('data-region') === hit.region && p.getAttribute('data-depth') === hit.depth);
+      });
+      var rd = el.querySelector('.dan-g-read');
+      if (rd) { rd.hidden = !hit; if (hit) rd.textContent = regionLabel(hit.region, hit.depth); }
+    }
+    function hitOf(pt) {
+      if (!pt) return null;
+      var p = o.boundary ? toRope(pt.x, pt.y) : inField(pt.x, pt.y);
+      var at = regionAt(p.x, p.y, o.hand === 'L' ? 'L' : 'R');
+      return { x: p.x, y: p.y, region: at.region, depth: o.boundary ? 'deep' : at.depth };
+    }
+    function onMove(ev) { if (!o.enabled || ev.pointerType === 'touch') return; light(hitOf(groundPoint(svg, ev))); }
+    function onClick(ev) {
+      if (!o.enabled) return;
+      var h = hitOf(groundPoint(svg, ev));
+      if (!h) return;
+      light(null);
+      if (o.onPick) o.onPick({ x: h.x, y: h.y });
+    }
+    function draw(animate) {
+      var g = svg && svg.querySelector('.dan-mark');
+      if (!g) return;
+      Array.prototype.forEach.call(svg.querySelectorAll('.dan-rg'), function (p) {
+        p.classList.toggle('dan-picked', !!spot && p.getAttribute('data-region') === spot.region && p.getAttribute('data-depth') === (spot.depth || 'inner'));
+      });
+      if (!spot || spot.x == null) { g.innerHTML = ''; return; }
+      var bx = G(GROUND.batX), by = G(GROUND.batY), ex = G(spot.x), ey = G(spot.y);
+      var len = Math.round(Math.hypot(ex - bx, ey - by) * (spot.six ? 1.25 : 1) + 2);
+      var d = spot.six
+        ? 'M' + bx + ' ' + by + 'Q' + Math.round(((bx + ex) / 2 + (ey - by) * 0.18) * 100) / 100 + ' ' + Math.round(((by + ey) / 2 - (ex - bx) * 0.18) * 100) / 100 + ' ' + ex + ' ' + ey
+        : 'M' + bx + ' ' + by + 'L' + ex + ' ' + ey;
+      g.innerHTML = '<path class="dan-trail' + (animate ? ' dan-anim' : '') + (spot.src === 'ww' ? ' dan-ww' : '') + '" d="' + d + '" style="--len:' + len + '"/>'
+        + (animate ? '<circle class="dan-ripple" cx="' + ex + '" cy="' + ey + '" r="3"/>' : '')
+        + '<circle class="dan-ball' + (animate ? ' dan-anim' : '') + '" cx="' + ex + '" cy="' + ey + '" r="2.4"/>';
+    }
+    function update(n) {
+      for (var kk in (n || {})) o[kk] = n[kk];
+      build();
+      svg.classList.toggle('dan-off', !o.enabled);
+      svg.classList.toggle('dan-boundary', !!o.boundary);
+    }
+    // spot: { x, y, region, depth, src, six } | { region, depth } (no spot) | null
+    function setSpot(s, animate) {
+      var sig = JSON.stringify(s || null);
+      if (sig === JSON.stringify(spot || null) && !animate) return;
+      spot = s ? JSON.parse(sig) : null;
+      draw(!!animate);
+    }
+    build();
+    return { el: el, update: update, setSpot: setSpot, options: function () { return o; } };
+  }
+  /* ================================================================
+     7. THE DELIVERY ANALYSIS WORKSPACE — one window per ball: after it is
+     scored on this laptop (after the wagon wheel when that opens), or for
+     any delivery from the card, the pending list or the pitch map. Every
+     tap is saved at once on that delivery (by its id); Done, Esc or the
+     next ball's key close it, and that key still scores. Sections open as
+     the answers need them: a ball left or beaten asks no shot and no
+     direction; played and missed, the stroke tried; a stroke played, its
+     shot and where it went.
+     host:
+       doc, isOn(), balls()
+       kindOf(e)      'pace' | 'spin' | null — the bowler's type (profile)
+       profileOf(e)   the bowler's profile | null
+       handOf(e)      'R' | 'L' — the striker;  setHand(e, h)
+       savePitch(e, pitch | null), saveAnalysis(e, analysis | null)
+       wwLinked(e)    true when the wagon wheel keeps this ball's direction
+       saveShot(e, { x, y, hand })   the wagon wheel's own record
+       isDue(e)       asked while the switch was on (the pending list)
+       sideChoice(e)  { side, at } | null — the card's pick for the bowler
+       openProfile(e), toast(msg, ms), onClosed(id, how)
+     ================================================================ */
+  var RESP_TIP = { beaten: 'No contact', left: 'No stroke offered', defended: 'Bat on ball', playmiss: 'Stroke, no contact', edged: 'Off the edge',
+    controlled: 'Clean stroke', aggressive: 'Attacking stroke', mistimed: 'Poor contact', other: 'Own words' };
+  var RESP_TINT = { beaten: '#ff453a', left: '#8e8e93', defended: '#30d158', playmiss: '#ff9f0a', edged: '#ffd60a', controlled: '#32d74b', aggressive: '#0a84ff', mistimed: '#bf5af2', other: '#8e8e93' };
+  var CAT_LABEL = {};
+  SHOT_CATS.forEach(function (c) { CAT_LABEL[c.id] = c.label; });
+  // a bowler's saved variations (the profile's words) → the tags they name
+  var PROFILE_TAGS = { inswing: ['inswing'], outswing: ['outswing'], swing: ['inswing', 'outswing'], reverse: ['revin', 'revout'],
+    seam: ['seamin', 'seamaway'], slower: ['slower'], cutter: ['offcutter', 'legcutter'], offcutter: ['offcutter'], legcutter: ['legcutter'],
+    knuckle: ['knuckle'], googly: ['googly'], doosra: ['doosra'], armball: ['armball'], carrom: ['carrom'], topspinner: ['topspinner'],
+    slider: ['slider'], flipper: ['flipper'] };
+  function profileTags(prof) {
+    var out = [];
+    ((prof && prof.variations) || []).forEach(function (v) { (PROFILE_TAGS[v] || []).forEach(function (t) { if (out.indexOf(t) < 0) out.push(t); }); });
+    return out;
+  }
+  function copyOf(o) { var n = {}; for (var k in (o || {})) n[k] = o[k]; return n; }
+  function setHtml(el, h) { if (el && el.innerHTML !== h) el.innerHTML = h; }
+  function each(root, sel, fn) { Array.prototype.forEach.call(root.querySelectorAll(sel), fn); }
+
+  function createWorkspace(host) {
+    var doc = host.doc || document, win = doc.defaultView || window;
+    var P = pmod();
+    if (P && P.injectCss) P.injectCss(doc);
+    injectCss(doc);
+    var ui = { ov: null, view: null, ground: null };
+    var st = { id: null, mode: null, more: null, cat: null, q: '', ownVar: false, ownShot: false, pend: null, mem: {}, sd: null, flash: 0 };
+
+    function on() { try { return !!host.isOn(); } catch (e) { return false; } }
+    function balls() { try { return host.balls() || []; } catch (e) { return []; } }
+    function entryById(id) { var log = balls(); for (var i = log.length - 1; i >= 0; i--) if (log[i] && str(log[i].deliveryId) === str(id)) return log[i]; return null; }
+    function newest() { var log = balls(); for (var i = log.length - 1; i >= 0; i--) if (isDel(log[i])) return log[i]; return null; }
+    function current() { return st.id ? entryById(st.id) : null; }
+    function cur() { var e = current(); return cleanAnalysis(e && e.analysis) || {}; }
+    function kindOf(e) {
+      var k = null;
+      try { k = host.kindOf ? host.kindOf(e) : null; } catch (x) { k = null; }
+      if (k === 'pace' || k === 'spin') return k;
+      var p = pitchOf(e);
+      return p && p.k ? p.k : 'pace';
+    }
+    function hasKind(e) { try { var k = host.kindOf ? host.kindOf(e) : null; return k === 'pace' || k === 'spin'; } catch (x) { return false; } }
+    function handOfE(e) {
+      var p = pitchOf(e);
+      if (p && p.hand) return p.hand;
+      var d = e && e.analysis && e.analysis.dir;
+      if (d && d.hand) return d.hand === 'L' ? 'L' : 'R';
+      try { return host.handOf(e) === 'L' ? 'L' : 'R'; } catch (x) { return 'R'; }
+    }
+    function linked(e) { try { return !!(host.wwLinked && host.wwLinked(e)); } catch (x) { return false; } }
+    function due(e) { try { return host.isDue ? !!host.isDue(e) : true; } catch (x) { return true; } }
+    function phaseList(e) {
+      var key = P.phaseKeyOf(e);
+      return balls().filter(function (b) { return isDel(b) && b.deliveryId && P.phaseKeyOf(b) === key; });
+    }
+    function pending() { return pendingOf(balls(), { due: due }); }
+    function sideOf(e) { return sideDefault(balls(), e, { handOf: handOfE, choice: host.sideChoice }); }
+
+    /* ---------- saving: every tap, at once ---------- */
+    // what this window shows as the side, not yet saved, goes with the ball's first change
+    function patch(fields, opts) {
+      var e = current();
+      if (!e) return null;
+      var a = cleanAnalysis(e.analysis) || {}, n = copyOf(a);
+      for (var k in fields) { if (fields[k] === null || fields[k] === undefined || fields[k] === '') delete n[k]; else n[k] = fields[k]; }
+      if (!(opts && opts.noDefault) && !n.side && st.sd && st.sd.side) n.side = st.sd.side;
+      n.at = Date.now();
+      var clean = cleanAnalysis(n);
+      if (!sameAnalysis(clean, a)) { try { host.saveAnalysis(e, clean); } catch (x) { /* the panel's own problem */ } }
+      return clean;
+    }
+    function savePitchOf(e, pitch) { try { host.savePitch(e, pitch ? P.cleanPitch(pitch) : null); } catch (x) { /* the panel's own problem */ } }
+    function markPitch(e, pitch) {
+      savePitchOf(e, pitch);
+      var a = cleanAnalysis(e.analysis) || {}, f = {};
+      // a spot has its own length: a plain length tag goes (the wide yorker stays)
+      if (pitch && a.type && a.type !== 'wideyorker') f.type = null;
+      patch(f);
+      st.pend = null;
+      st.dropPitch = !!(pitch && !pitch.ft);
+    }
+    function pendOf(e) { if (!st.pend || st.pend.id !== str(e.deliveryId)) st.pend = { id: str(e.deliveryId), len: null, line: null }; return st.pend; }
+
+    function toggleTag(id) {
+      var t = TAG[id];
+      if (!t) return;
+      var a = cur(), f = {};
+      f[t.group] = a[t.group] === id ? null : id;
+      patch(f);
+    }
+    function pickResp(id) {
+      var e = current();
+      if (!e || !RESP[id]) return;
+      var a = cur(), next = a.response === id ? null : id, allow = allowOf(next), f = { response: next };
+      // what the new answer rules out is kept here a moment, and comes back if the answer does
+      var mem = st.mem[st.id] || (st.mem[st.id] = {});
+      ['shot', 'shotText', 'dir', 'edge'].forEach(function (k) { if (a[k]) mem[k] = a[k]; });
+      if (allow.shot) { if (!a.shot && mem.shot && !(next === 'defended' && SHOT[mem.shot] && SHOT[mem.shot].family !== 'defence')) f.shot = mem.shot; if (!a.shotText && mem.shotText) f.shotText = mem.shotText; }
+      if (allow.dir && !a.dir && mem.dir) f.dir = mem.dir;
+      if (allow.edge && !a.edge && mem.edge) f.edge = mem.edge;
+      if (next !== 'other') f.responseText = null;
+      st.cat = null; st.q = '';
+      var q = ui.ov && ui.ov.querySelector('#dan-shotq');
+      if (q) q.value = '';
+      patch(f);
+    }
+    function pickShot(id) { var a = cur(); patch({ shot: a.shot === id ? null : id }); }
+    function pickEdge(id) { var a = cur(); patch({ edge: a.edge === id ? null : id }); }
+    function pickDir(pt) {
+      var e = current();
+      if (!e) return;
+      var hand = handOfE(e);
+      if (linked(e)) {
+        // the wagon wheel keeps this ball's spot: one record, never two
+        try { host.saveShot(e, { x: pt.x, y: pt.y, hand: hand }); } catch (x) { /* the panel's own problem */ }
+        patch({ dir: null });
+      } else patch({ dir: { x: pt.x, y: pt.y, hand: hand } });
+      st.dropDir = true;
+    }
+    function clearDir() {
+      var e = current();
+      if (!e) return;
+      patch({ dir: null }, { noDefault: true });
+    }
+    function pickLen(len) {
+      var e = current();
+      if (!e) return;
+      var k = kindOf(e), p = pitchOf(e), hand = handOfE(e), a = cur();
+      if (len === 'wideyorker') { patch({ type: a.type === 'wideyorker' ? null : 'wideyorker' }); return; }
+      if (len === 'fulltoss') {
+        if (p && p.ft) { savePitchOf(e, null); patch({}); return; }
+        markPitch(e, { ft: true, hand: hand, k: k });
+        return;
+      }
+      if (p && !p.ft) { markPitch(e, { x: p.x, y: P.quickY(len, p.k || k), hand: p.hand, k: p.k || k }); return; }
+      if (p && p.ft) savePitchOf(e, null);
+      var pd = pendOf(e);
+      if (pd.line) { markPitch(e, { x: P.quickX(pd.line, hand), y: P.quickY(len, k), hand: hand, k: k }); return; }
+      // a length alone is kept as the ball's length (no spot); tapped again, it goes
+      pd.len = a.type === len ? null : len;
+      patch({ type: a.type === len ? null : len });
+    }
+    function pickLine(line) {
+      var e = current();
+      if (!e) return;
+      var k = kindOf(e), p = pitchOf(e), hand = handOfE(e), a = cur(), pd = pendOf(e);
+      if (p && !p.ft) { markPitch(e, { x: P.quickX(line, p.hand), y: p.y, hand: p.hand, k: p.k || k }); return; }
+      var len = a.type ? DTYPE[a.type].len : pd.len;
+      if (len) { markPitch(e, { x: P.quickX(line, hand), y: P.quickY(len, k), hand: hand, k: k }); return; }
+      pd.line = pd.line === line ? null : line;
+    }
+    function pitchSpot(pt) {
+      var e = current();
+      if (!e) return;
+      markPitch(e, { x: pt.x, y: pt.y, hand: handOfE(e), k: kindOf(e) });
+    }
+    function clearPitch() {
+      var e = current();
+      if (!e) return;
+      st.pend = null;
+      if (pitchOf(e)) savePitchOf(e, null);
+      patch({ type: null }, { noDefault: true });
+    }
+    function setHand(h) {
+      var e = current();
+      if (!e || handOfE(e) === h) return;
+      try { host.setHand(e, h); } catch (x) { /* the panel's own problem */ }
+      // what was marked stays where it was drawn: the same side of the stumps for the batter
+      var p = pitchOf(e);
+      if (p && p.hand !== h) { if (!p.ft) p.x = -p.x; p.hand = h; savePitchOf(e, p); }
+      var a = cur();
+      if (a.dir && a.dir.hand !== h) { var d = copyOf(a.dir); if (d.x != null) d.x = -d.x; d.hand = h; patch({ dir: d }, { noDefault: true }); }
+      var w = wagonSpot(e);
+      if (w && w.hand !== h && linked(e)) { try { host.saveShot(e, { x: -w.x, y: w.y, hand: h }); } catch (x) { /* the panel's own problem */ } }
+    }
+    function commitText(el) {
+      var v = cleanText(el.value, 40), a = cur();
+      if (el.id === 'dan-vartext' && v !== (a.varText || '')) patch({ varText: v || null });
+      if (el.id === 'dan-resptext' && v !== (a.responseText || '')) patch({ responseText: v || null, response: 'other' });
+      if (el.id === 'dan-shottext' && v !== (a.shotText || '')) patch({ shotText: v || null });
+      if (el.id === 'dan-dirtext' && a.dir && a.dir.region === 'other' && v !== (a.dir.text || '')) patch({ dir: { region: 'other', text: v || null, hand: a.dir.hand } });
+      el.value = v;
+    }
+
+    /* ---------- the window ---------- */
+    function ensure() {
+      if (ui.ov && ui.ov.isConnected) return ui.ov;
+      var ov = doc.createElement('div');
+      ov.className = 'pmap-overlay pmap-ui dan-ov';
+      ov.id = 'dan-overlay';
+      ov.innerHTML = '<div class="pmap-sheet dan-ws" role="dialog" aria-modal="true" aria-labelledby="dan-title">'
+        + '<div class="dan-grab" aria-hidden="true"></div>'
+        + '<div class="dan-head"><div class="dan-head-m"><div class="pmap-kicker" id="dan-kick"></div>'
+        + '<h3 id="dan-title">Delivery analysis <span class="pmap-res" id="dan-res"></span></h3></div>'
+        + '<div class="dan-head-r"><span class="dan-pill" id="dan-pill"></span>'
+        + '<div class="dan-nav"><button type="button" class="pmap-x dan-navb" data-dan-prev aria-label="Previous ball">‹</button><button type="button" class="pmap-x dan-navb" data-dan-next aria-label="Next ball">›</button></div>'
+        + '<button type="button" class="pmap-x" data-dan-close aria-label="Close">✕</button></div></div>'
+        + '<div class="dan-body">'
+        + '<div class="dan-col dan-col-a">'
+        + '  <section class="dan-sec" id="dan-s-bowl"><div class="dan-h"><b>Bowling</b><span>over or around the wicket</span></div><div id="dan-bowl"></div></section>'
+        + '  <section class="dan-sec" id="dan-s-var"><div class="dan-h"><b>Variation</b><span id="dan-var-h">one per group</span></div><div id="dan-var"></div>'
+        + '    <input type="text" class="dan-in" id="dan-vartext" maxlength="40" placeholder="Another variation — your own words" hidden></section>'
+        + '</div>'
+        + '<div class="dan-col dan-col-b">'
+        + '  <section class="dan-sec" id="dan-s-pitch"><div class="dan-h"><b>Pitch map</b><span id="dan-pitch-h">where it pitched</span></div>'
+        + '    <div class="dan-pitch-wrap"><div class="dan-pitch" id="dan-pitch"></div><div class="pmap-cap-read dan-pitch-read" id="dan-pitch-read"></div></div>'
+        + '    <div id="dan-pitch-q"></div></section>'
+        + '</div>'
+        + '<div class="dan-col dan-col-c">'
+        + '  <section class="dan-sec" id="dan-s-resp"><div class="dan-h"><b>Batter</b><span>what they did</span></div><div id="dan-resp"></div>'
+        + '    <input type="text" class="dan-in" id="dan-resptext" maxlength="40" placeholder="What the batter did — your own words" hidden><div id="dan-edge"></div></section>'
+        + '  <section class="dan-sec" id="dan-s-shot"><div class="dan-h"><b id="dan-shot-t">Shot</b><span id="dan-shot-h"></span></div>'
+        + '    <div class="dan-shot-in"><input type="search" class="dan-in" id="dan-shotq" placeholder="Search shots — cover, pull, sweep…" autocomplete="off" aria-label="Search shots"></div>'
+        + '    <div id="dan-shot"></div>'
+        + '    <input type="text" class="dan-in" id="dan-shottext" maxlength="40" placeholder="Another shot — your own words" hidden></section>'
+        + '</div>'
+        + '<div class="dan-col dan-col-d">'
+        + '  <section class="dan-sec" id="dan-s-dir"><div class="dan-h"><b>Shot direction</b><span id="dan-dir-h">where the batter played it</span></div>'
+        + '    <div class="dan-ground" id="dan-ground"></div><div class="dan-dir-read" id="dan-dir-read"></div>'
+        + '    <div class="dan-dir-other" id="dan-dir-other"></div>'
+        + '    <input type="text" class="dan-in" id="dan-dirtext" maxlength="40" placeholder="Where it went — your own words" hidden></section>'
+        + '</div>'
+        + '</div>'
+        + '<div class="dan-foot"><div class="dan-foot-l" id="dan-foot-l"></div>'
+        + '<div class="dan-foot-r"><button type="button" class="pmap-btn pmap-soft" data-dan-skip>Skip <kbd>Esc</kbd></button>'
+        + '<button type="button" class="pmap-btn pmap-cta" data-dan-done>Done <kbd>Enter</kbd></button></div></div>'
+        + '</div>';
+      doc.body.appendChild(ov);
+      ui.ov = ov;
+      ui.view = P.createView(ov.querySelector('#dan-pitch'), { range: 'batting', rail: true, mode: 'capture', uid: 'danp', hand: 'R', k: 'pace', onPick: function (pt) { pitchSpot(pt); render(); } });
+      ui.ground = createGround(ov.querySelector('#dan-ground'), { hand: 'R', uid: 'dang', enabled: false, onPick: function (pt) { pickDir(pt); render(); } });
+      ov.addEventListener('click', onClick);
+      ov.addEventListener('change', function (ev) { var t = ev.target; if (t && /^dan-(var|resp|shot|dir)text$/.test(t.id)) { commitText(t); render(); } });
+      ov.addEventListener('input', function (ev) { if (ev.target && ev.target.id === 'dan-shotq') { st.q = ev.target.value; renderShot(); } });
+      win.addEventListener('keydown', onKey, true);
+      return ov;
+    }
+    function isOpen() { return !!(st.id && ui.ov && ui.ov.classList.contains('show')); }
+    function open(id, opts) {
+      opts = opts || {};
+      if (!on() || id == null) return false;
+      var e = entryById(id);
+      if (!e || !isDel(e)) return false;
+      if (opts.auto) {
+        var nw = newest();
+        if (!nw || str(nw.deliveryId) !== str(id)) return false;
+        if (statusOf(e).state === 'complete') return false;
+      }
+      ensure();
+      var same = st.id === str(id);
+      st.id = str(id);
+      st.mode = opts.mode || (opts.auto ? 'auto' : 'edit');
+      if (!same) { st.more = null; st.cat = null; st.q = ''; st.ownVar = false; st.ownShot = false; st.pend = null; st.dropPitch = false; st.dropDir = false; }
+      var q = ui.ov.querySelector('#dan-shotq');
+      if (q && !same) q.value = '';
+      render();
+      if (!ui.ov.classList.contains('show')) { ui.ov.classList.remove('show'); void ui.ov.offsetWidth; ui.ov.classList.add('show'); }
+      return true;
+    }
+    function close(how) {
+      var id = st.id;
+      st.id = null; st.mode = null; st.pend = null; st.sd = null;
+      if (ui.ov) ui.ov.classList.remove('show');
+      if (id && host.onClosed) { try { host.onClosed(id, how || 'close'); } catch (x) { /* the panel's own problem */ } }
+    }
+    // Done: the side shown is confirmed with it; reviewing, on to the next ball waiting
+    function done() {
+      var e = current();
+      if (!e) { close('done'); return; }
+      var a = cur();
+      if (!a.side && st.sd && st.sd.side) patch({});
+      if (st.mode === 'review') {
+        var list = pending(), ids = list.map(function (x) { return str(x.deliveryId); }), at = ids.indexOf(st.id);
+        var nxt = list.filter(function (x, i) { return i > at && str(x.deliveryId) !== st.id; })[0] || list.filter(function (x) { return str(x.deliveryId) !== st.id && statusOf(x).state !== 'complete'; })[0];
+        if (nxt) { open(nxt.deliveryId, { mode: 'review' }); return; }
+      }
+      close('done');
+    }
+    function step(dir) {
+      var e = current();
+      if (!e) return;
+      var list = phaseList(e), at = -1;
+      for (var i = 0; i < list.length; i++) if (str(list[i].deliveryId) === st.id) { at = i; break; }
+      var to = list[at + dir];
+      if (to) open(to.deliveryId, { mode: st.mode === 'review' ? 'review' : 'edit' });
+    }
+    function onKey(ev) {
+      if (!isOpen()) return;
+      // a window over it (the bowler's profile): the keys are that window's
+      try { if (host.busy && host.busy()) return; } catch (x) { /* the panel's own problem */ }
+      var t = ev.target, tag = lower(t && t.tagName), inside = !!(t && ui.ov.contains(t));
+      if (ev.key === 'Escape') {
+        ev.preventDefault(); ev.stopImmediatePropagation();
+        if (inside && (tag === 'input' || tag === 'textarea')) { t.blur(); return; }
+        close('skip');
+        return;
+      }
+      if (tag === 'input' || tag === 'textarea' || tag === 'select') {
+        if (inside && ev.key === 'Enter') { ev.preventDefault(); ev.stopImmediatePropagation(); if (t.id !== 'dan-shotq') commitText(t); t.blur(); render(); }
+        return;
+      }
+      if (ev.key === 'Enter') { ev.preventDefault(); ev.stopImmediatePropagation(); done(); return; }
+      if (ev.ctrlKey || ev.metaKey || ev.altKey) return;
+      if (['Shift', 'Tab', ' ', 'ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown', 'Control', 'Alt', 'Meta', 'CapsLock', 'Dead'].indexOf(ev.key) >= 0) return;
+      // any other key: the window goes (everything is already saved) and the key goes on — it scores
+      close('key');
+    }
+    function onClick(ev) {
+      if (ev.target === ui.ov) { close('outside'); return; }
+      var b = ev.target.closest ? ev.target.closest('button') : null;
+      if (!b || b.disabled) return;
+      if (b.hasAttribute('data-dan-close')) { close('close'); return; }
+      if (b.hasAttribute('data-dan-skip')) { close('skip'); return; }
+      if (b.hasAttribute('data-dan-done')) { done(); return; }
+      if (b.hasAttribute('data-dan-prev')) { step(-1); return; }
+      if (b.hasAttribute('data-dan-next')) { step(1); return; }
+      if (b.hasAttribute('data-dan-goto')) { open(b.getAttribute('data-dan-goto'), { mode: 'review' }); return; }
+      var e = current();
+      if (!e) { close('gone'); return; }
+      if (b.hasAttribute('data-side')) patch({ side: b.getAttribute('data-side') }, { noDefault: true });
+      else if (b.hasAttribute('data-h')) setHand(b.getAttribute('data-h') === 'L' ? 'L' : 'R');
+      else if (b.hasAttribute('data-dan-prof')) { if (host.openProfile) host.openProfile(e); return; }
+      else if (b.hasAttribute('data-tag')) toggleTag(b.getAttribute('data-tag'));
+      else if (b.hasAttribute('data-dan-more')) st.more = !(st.more === true);
+      else if (b.hasAttribute('data-dan-ownvar')) { st.ownVar = true; render(); var iv = ui.ov.querySelector('#dan-vartext'); if (iv) iv.focus(); return; }
+      else if (b.hasAttribute('data-len')) pickLen(b.getAttribute('data-len'));
+      else if (b.hasAttribute('data-line')) pickLine(b.getAttribute('data-line'));
+      else if (b.hasAttribute('data-dan-pclear')) clearPitch();
+      else if (b.hasAttribute('data-resp')) { pickResp(b.getAttribute('data-resp')); if (b.getAttribute('data-resp') === 'other') { render(); var ir = ui.ov.querySelector('#dan-resptext'); if (ir) ir.focus(); return; } }
+      else if (b.hasAttribute('data-edge')) pickEdge(b.getAttribute('data-edge'));
+      else if (b.hasAttribute('data-cat')) { st.cat = b.getAttribute('data-cat'); st.q = ''; var iq = ui.ov.querySelector('#dan-shotq'); if (iq) iq.value = ''; }
+      else if (b.hasAttribute('data-shot')) pickShot(b.getAttribute('data-shot'));
+      else if (b.hasAttribute('data-dan-ownshot')) { st.ownShot = true; render(); var is = ui.ov.querySelector('#dan-shottext'); if (is) is.focus(); return; }
+      else if (b.hasAttribute('data-dan-dclear')) clearDir();
+      else if (b.hasAttribute('data-dan-dother')) {
+        // not on the map: "Other", in the scorer's own words (a second tap takes it back)
+        var ca = cur(), isOther = !!(ca.dir && ca.dir.region === 'other');
+        patch({ dir: isOther ? null : { region: 'other', hand: handOfE(e) } });
+        render();
+        var idt = ui.ov.querySelector('#dan-dirtext');
+        if (!isOther && idt && !idt.hidden) idt.focus();
+        return;
+      }
+      render();
+    }
+
+    /* ---------- drawing it ---------- */
+    function render() {
+      if (!st.id || !ui.ov) return;
+      if (!on()) { close('off'); return; }
+      var e = current();
+      if (!e) { close('gone'); return; }
+      if (st.mode === 'auto') { var nw = newest(); if (!nw || str(nw.deliveryId) !== st.id) { close('newer'); return; } }
+      var ov = ui.ov, a = cleanAnalysis(e.analysis) || {}, f = P.factsOf(e), k = kindOf(e), hand = handOfE(e), p = pitchOf(e);
+      st.sd = a.side ? null : sideOf(e);
+      var s = statusOf(e);
+      // the head
+      ov.querySelector('#dan-kick').textContent = (P.isRegulation(e) ? 'Innings ' + num(e.innings || 1) + ' · ' : 'Super Over · ') + 'Over ' + str(e.over) + ' · ' + (e.bowler || 'Bowler not set') + ' to ' + (e.striker || '—');
+      var res = ov.querySelector('#dan-res');
+      res.textContent = P.resultText(e, f);
+      res.className = 'pmap-res pmap-o-' + P.outcomeOf(f);
+      var pill = ov.querySelector('#dan-pill');
+      var pend0 = s.missing.filter(function (m) { return !(m === 'side' && st.sd); });
+      pill.className = 'dan-pill dan-pill-' + (s.state === 'complete' ? 'ok' : (s.state === 'none' && !st.sd ? 'none' : 'part'));
+      pill.textContent = s.state === 'complete' ? '✓ Complete' : (pend0.length ? 'Needs ' + pend0.map(function (m) { return MISSING_LABEL[m]; }).join(' · ') : 'Ready — Done saves it');
+      var list = phaseList(e), at = -1;
+      for (var i = 0; i < list.length; i++) if (str(list[i].deliveryId) === st.id) { at = i; break; }
+      var pv = ov.querySelector('[data-dan-prev]'), nx = ov.querySelector('[data-dan-next]');
+      pv.disabled = at <= 0; nx.disabled = at < 0 || at >= list.length - 1;
+      pv.title = at > 0 ? 'Ball ' + str(list[at - 1].over) : ''; nx.title = at >= 0 && at < list.length - 1 ? 'Ball ' + str(list[at + 1].over) : '';
+      renderBowl(e, a, hand);
+      renderVar(e, a, k);
+      renderPitch(e, a, k, hand, p);
+      renderResp(e, a);
+      renderShot();
+      renderDir(e, a, f, hand);
+      renderFoot();
+    }
+    function renderBowl(e, a, hand) {
+      var sd = st.sd, side = a.side || (sd && sd.side) || '', dflt = !a.side && !!sd;
+      var why = !dflt ? '' : sd.why === 'card' ? 'as set on the card' : sd.why === 'hand' ? 'as to the last ' + (hand === 'L' ? 'left' : 'right') + '-hander' : 'as the last ball';
+      var prof = null, txt = '';
+      try { prof = host.profileOf ? host.profileOf(e) : null; } catch (x) { prof = null; }
+      txt = prof && P.profileText(prof);
+      var vars = prof ? P.variationLabels(prof) : [];
+      var h = '<div class="dan-sides" role="radiogroup" aria-label="Bowled from">'
+        + SIDES.map(function (sx) {
+          var onS = side === sx.id;
+          return '<button type="button" role="radio" aria-checked="' + onS + '" class="dan-sidebtn' + (onS ? ' on' : '') + (onS && dflt ? ' dan-dflt' : '') + '" data-side="' + sx.id + '"><i class="dan-side-ic dan-side-' + sx.id + '"></i><b>' + esc(sx.label) + '</b></button>';
+        }).join('') + '</div>'
+        + '<div class="dan-hint">' + (dflt ? '<span class="dan-sugg">Suggested</span> ' + esc(why) + ' — confirmed with your first tap or Done' : (a.side ? 'Saved for this ball · changes stay with the bowler\'s next balls' : 'Pick the side — the next balls start on it')) + '</div>'
+        + '<div class="dan-bowler"><div class="dan-bowler-m"><b>' + esc(e.bowler || 'Bowler not set') + '</b><span>' + (txt ? esc(txt) : '<span class="pmap-dim">Bowling type not set yet</span>') + (vars.length ? ' · ' + esc(vars.slice(0, 4).join(', ')) + (vars.length > 4 ? ' +' + (vars.length - 4) : '') : '') + '</span></div>'
+        + (host.openProfile && e.bowler ? '<button type="button" class="pmap-btn pmap-soft pmap-btn-sm" data-dan-prof>' + (txt ? 'Edit' : 'Set up') + '</button>' : '') + '</div>'
+        + '<div class="dan-bat"><span>Batter</span><b>' + esc(e.striker || '—') + '</b><div class="pmap-seg pmap-seg-sm" aria-label="Batter\'s hand"><button type="button" data-h="R" class="' + (hand === 'R' ? 'on' : '') + '">Right-hand</button><button type="button" data-h="L" class="' + (hand === 'L' ? 'on' : '') + '">Left-hand</button></div></div>';
+      setHtml(ui.ov.querySelector('#dan-bowl'), h);
+    }
+    function tagChip(t, a, prof) {
+      var onT = a[t.group] === t.id;
+      return '<button type="button" class="dan-chip' + (onT ? ' on' : '') + (t.plain ? ' dan-plain' : '') + (prof ? ' dan-prof' : '') + '" data-tag="' + t.id + '" aria-pressed="' + onT + '" title="' + esc(t.label) + '">' + esc(t.short || t.label) + '</button>';
+    }
+    function renderVar(e, a, k) {
+      var prof = null;
+      try { prof = host.profileOf ? host.profileOf(e) : null; } catch (x) { prof = null; }
+      var mine = VAR_GROUPS.filter(function (g) { return g.kind === k; }), others = VAR_GROUPS.filter(function (g) { return g.kind !== k; });
+      var more = st.more === true || others.some(function (g) { return a[g.id]; });
+      var pt = profileTags(prof), h = '', shownG = mine.concat(more ? others : []);
+      // the bowler's own variations: marked where they stand in their group;
+      // a row of their own only for those of a group not shown (never twice)
+      var apart = pt.filter(function (id) { return !shownG.some(function (g) { return g.id === TAG[id].group; }); });
+      if (apart.length) h += '<div class="dan-g dan-g-prof"><div class="dan-gl">From the profile</div><div class="dan-chips">' + apart.map(function (id) { return tagChip(TAG[id], a, true); }).join('') + '</div></div>';
+      shownG.forEach(function (g) {
+        h += '<div class="dan-g" data-g="' + g.id + '"><div class="dan-gl">' + esc(g.label) + '</div><div class="dan-chips">' + g.tags.map(function (t) { return tagChip(t, a, pt.indexOf(t.id) >= 0); }).join('') + '</div></div>';
+      });
+      if (pt.length) h += '<div class="dan-g-key"><i></i>in ' + esc(e.bowler || 'the bowler') + '\'s profile</div>';
+      h += '<div class="dan-g-foot">' + (others.length && !others.some(function (g) { return a[g.id]; }) ? '<button type="button" class="dan-link" data-dan-more>' + (more ? 'Fewer' : (k === 'spin' ? '＋ Swing, seam & pace' : '＋ Spin variations')) + '</button>' : '')
+        + (!(st.ownVar || a.varText) ? '<button type="button" class="dan-link" data-dan-ownvar>＋ Own words</button>' : '') + '</div>';
+      setHtml(ui.ov.querySelector('#dan-var'), h);
+      ui.ov.querySelector('#dan-var-h').textContent = hasKind(e) ? (k === 'spin' ? 'spin first · one per group' : 'swing, seam, pace · one per group') : 'bowling type not set — pace first';
+      var vt = ui.ov.querySelector('#dan-vartext');
+      vt.hidden = !(st.ownVar || a.varText);
+      if (doc.activeElement !== vt && vt.value !== (a.varText || '')) vt.value = a.varText || '';
+    }
+    function renderPitch(e, a, k, hand, p) {
+      ui.view.update({ hand: hand, k: k, mode: 'capture' });
+      var id = str(e.deliveryId), marks = [], f = P.factsOf(e);
+      // the bowler's other balls of this spell, faint, for context
+      phaseList(e).forEach(function (b) {
+        if (str(b.deliveryId) === id || !sameBowlerOf(b, e)) return;
+        var bp = pitchOf(b);
+        if (!bp || bp.ft) return;
+        marks.push({ id: str(b.deliveryId), x: bp.hand !== hand ? -bp.x : bp.x, y: bp.y, hand: hand, outcome: P.outcomeOf(P.factsOf(b)), faint: true });
+      });
+      if (p && !p.ft) marks.push({ id: id, x: p.x, y: p.y, hand: p.hand, outcome: P.outcomeOf(f) });
+      ui.view.setMarkers(marks, p && !p.ft ? id : null);
+      if (st.dropPitch && p && !p.ft) { ui.view.drop(id); st.dropPitch = false; }
+      var pd = st.pend && st.pend.id === id ? st.pend : null;
+      var len = p ? (p.ft ? 'fulltoss' : P.classifyLength(p.y, k)) : (a.type ? DTYPE[a.type].len : (pd && pd.len) || null);
+      var line = p && !p.ft ? (P.QUICK_LINE_OF[p.line] || p.line) : (pd && pd.line) || null;
+      var kind = str(e.ballType), extra = kind === 'Wd' || kind === 'WdW' ? 'A wide — a spot is optional' : (kind === 'Nb' || kind === 'NbW' ? 'A no-ball — a spot is optional' : '');
+      var read;
+      if (p) read = '<b>' + esc(p.ft ? 'Full toss' : P.lengthZone(P.classifyLength(p.y, k), k).label) + (a.type === 'wideyorker' ? ' · wide yorker' : '') + '</b><span>' + esc(p.ft ? 'did not pitch' : P.lineZone(P.classifyLine(p.x, p.hand)).label) + '</span><em>✓ saved</em>';
+      else if (a.type) read = '<b>' + esc(DTYPE[a.type].label) + '</b><span>no spot — add the line for one</span><em>✓ saved</em>';
+      else if (pd && pd.len) read = '<b>' + esc(P.lengthZone(pd.len, k).label) + '</b><span>now the line</span>';
+      else if (pd && pd.line) read = '<b>' + esc(P.QUICK_LINE_LABEL[pd.line] || '') + '</b><span>now the length</span>';
+      else read = '<b>Tap where it pitched</b><span>' + esc(extra || 'or a length, then a line') + '</span>';
+      setHtml(ui.ov.querySelector('#dan-pitch-read'), read);
+      ui.ov.querySelector('#dan-pitch-h').textContent = extra || 'where it pitched';
+      var lens = P.LENGTHS[k === 'spin' ? 'spin' : 'pace'];
+      var h = '<div class="dan-q"><div class="dan-q-row" aria-label="Length">'
+        + lens.map(function (z) { return '<button type="button" class="pmap-q-b' + (len === z.id && a.type !== 'wideyorker' ? ' on' : '') + '" data-len="' + z.id + '" style="--qt:' + P.ZONE_TINT[z.id] + '"><i></i>' + esc(z.id === 'back' ? 'Back of length' : z.label) + '</button>'; }).join('')
+        + '<button type="button" class="pmap-q-b' + (a.type === 'wideyorker' ? ' on' : '') + '" data-len="wideyorker" style="--qt:#ff375f"><i></i>Wide yorker</button>'
+        + '<button type="button" class="pmap-q-b' + (len === 'fulltoss' ? ' on' : '') + '" data-len="fulltoss" style="--qt:#bf5af2"><i></i>Full toss</button>'
+        + '</div><div class="dan-q-row" aria-label="Line">'
+        + P.QUICK_LINES.map(function (lid) { return '<button type="button" class="pmap-q-b pmap-q-l' + (line === lid ? ' on' : '') + '" data-line="' + lid + '"' + (p && p.ft ? ' disabled' : '') + '>' + esc(P.QUICK_LINE_LABEL[lid]) + '</button>'; }).join('')
+        + ((p || a.type) ? '<button type="button" class="pmap-q-b dan-clear" data-dan-pclear>Clear</button>' : '')
+        + '</div></div>';
+      setHtml(ui.ov.querySelector('#dan-pitch-q'), h);
+    }
+    function renderResp(e, a) {
+      var h = '<div class="dan-resps" role="radiogroup" aria-label="What the batter did">' + RESPONSES.map(function (R) {
+        var onR = a.response === R.id;
+        return '<button type="button" role="radio" aria-checked="' + onR + '" class="dan-resp' + (onR ? ' on' : '') + '" data-resp="' + R.id + '" style="--qt:' + RESP_TINT[R.id] + '" title="' + esc(R.hint) + '"><b>' + esc(R.short) + '</b><span>' + esc(RESP_TIP[R.id]) + '</span></button>';
+      }).join('') + '</div>';
+      setHtml(ui.ov.querySelector('#dan-resp'), h);
+      var rt = ui.ov.querySelector('#dan-resptext');
+      rt.hidden = a.response !== 'other';
+      if (doc.activeElement !== rt && rt.value !== (a.responseText || '')) rt.value = a.responseText || '';
+      var allow = allowOf(a.response);
+      setHtml(ui.ov.querySelector('#dan-edge'), allow.edge && a.response === 'edged' ? '<div class="dan-g"><div class="dan-gl">Which edge <span class="pmap-dim">optional</span></div><div class="dan-chips">'
+        + EDGES.map(function (x) { return '<button type="button" class="dan-chip' + (a.edge === x.id ? ' on' : '') + '" data-edge="' + x.id + '" aria-pressed="' + (a.edge === x.id) + '">' + esc(x.label) + '</button>'; }).join('') + '</div></div>' : '');
+    }
+    function renderShot() {
+      var e = current();
+      if (!e || !ui.ov) return;
+      var a = cleanAnalysis(e.analysis) || {}, R = a.response ? RESP[a.response] : null, allow = allowOf(a.response);
+      var sec = ui.ov.querySelector('#dan-s-shot');
+      var show = !!R && allow.shot;
+      sec.classList.toggle('dan-idle', !show);
+      ui.ov.querySelector('#dan-shot-t').textContent = !R ? 'Shot' : R.ask === 'defence' ? 'Defensive shot' : (R.ask === 'shot' ? 'Shot played' : 'Shot attempted');
+      ui.ov.querySelector('#dan-shot-h').textContent = !R ? 'after what the batter did' : !allow.shot ? 'none — no stroke' : (R.ask === 'shot' ? 'search or pick' : 'optional');
+      var qi = ui.ov.querySelector('#dan-shotq');
+      qi.disabled = !show;
+      if (!show) { setHtml(ui.ov.querySelector('#dan-shot'), '<div class="dan-idle-t">' + (!R ? 'Pick what the batter did — a stroke opens its shot here.' : 'No shot for a ball ' + (a.response === 'left' ? 'left' : 'that beat the bat') + '.') + '</div>'); ui.ov.querySelector('#dan-shottext').hidden = true; return; }
+      var cat = st.cat || (a.shot && SHOT[a.shot] ? SHOT[a.shot].cat : (R.ask === 'defence' ? 'defence' : 'drive'));
+      var q = lower(st.q), shots;
+      if (q) shots = SHOTS.filter(function (x) { return lower(x.label).indexOf(q) >= 0 || lower(CAT_LABEL[x.cat]).indexOf(q) >= 0; });
+      else shots = SHOTS.filter(function (x) { return x.cat === cat; });
+      var h = q ? '' : '<div class="dan-cats" role="tablist" aria-label="Kind of shot">' + SHOT_CATS.map(function (c) {
+        var has = a.shot && SHOT[a.shot] && SHOT[a.shot].cat === c.id;
+        return '<button type="button" role="tab" aria-selected="' + (c.id === cat) + '" class="dan-cat' + (c.id === cat ? ' on' : '') + (has ? ' dan-has' : '') + '" data-cat="' + c.id + '">' + esc(c.label) + '</button>';
+      }).join('') + '</div>';
+      h += '<div class="dan-chips dan-shots">' + (shots.length ? shots.map(function (x) {
+        var onS = a.shot === x.id;
+        return '<button type="button" class="dan-chip dan-shotc' + (onS ? ' on' : '') + '" data-shot="' + x.id + '" aria-pressed="' + onS + '">' + esc(x.label) + (q ? '<span>' + esc(CAT_LABEL[x.cat]) + '</span>' : '') + '</button>';
+      }).join('') : '<div class="dan-idle-t">No shot by that name — add it in your own words.</div>')
+        + (!(st.ownShot || a.shotText) ? '<button type="button" class="dan-chip dan-own" data-dan-ownshot>＋ Own words</button>' : '') + '</div>';
+      if (a.shot && SHOT[a.shot] && (q || SHOT[a.shot].cat !== cat)) h += '<div class="dan-shot-now">Picked: <b>' + esc(SHOT[a.shot].label) + '</b></div>';
+      setHtml(ui.ov.querySelector('#dan-shot'), h);
+      var stx = ui.ov.querySelector('#dan-shottext');
+      stx.hidden = !(st.ownShot || a.shotText);
+      if (doc.activeElement !== stx && stx.value !== (a.shotText || '')) stx.value = a.shotText || '';
+    }
+    function renderDir(e, a, f, hand) {
+      var R = a.response ? RESP[a.response] : null, allow = allowOf(a.response), lk = linked(e);
+      var enabled = !!R && allow.dir;
+      var d = directionOf(e), w = wagonSpot(e);
+      // the wagon wheel's spot of this ball (it keeps the record) shows even before the answer
+      var shown = d || (lk && w ? (function () { var at = regionAt(w.x, w.y, w.hand); return { x: w.x, y: w.y, hand: w.hand, region: at.region, depth: at.depth, src: 'ww', label: regionLabel(at.region, at.depth) }; })() : null);
+      var spot = shown ? { x: shown.x, y: shown.y, region: shown.region, depth: shown.depth, src: shown.src, six: !!f.six } : null;
+      if (spot && spot.x != null && shown.hand && shown.hand !== hand) spot.x = -spot.x;
+      ui.ground.update({ hand: hand, enabled: enabled, boundary: !!f.boundary });
+      ui.ground.setSpot(spot, !!st.dropDir);
+      st.dropDir = false;
+      var sec = ui.ov.querySelector('#dan-s-dir');
+      sec.classList.toggle('dan-idle', !enabled);
+      ui.ov.querySelector('#dan-dir-h').textContent = !R ? 'after what the batter did' : !allow.dir ? 'none for this answer' : (R.ask === 'shot' ? 'tap the ground' : 'optional — tap the ground');
+      var rd;
+      if (!enabled) rd = '<span class="dan-idle-t">' + (!R ? 'A shot played opens the ground.' : a.response === 'playmiss' ? 'Played and missed — no direction.' : 'No direction for a ball ' + (a.response === 'left' ? 'left' : 'that beat the bat') + '.') + '</span>'
+        + (shown && shown.src === 'ww' ? '<span class="dan-src">Wagon wheel: ' + esc(shown.label) + '</span>' : '');
+      else if (shown) rd = '<b>' + esc(shown.label || dirLabel(shown)) + '</b><span>' + esc((REGION[shown.region] ? FIELDS.filter(function (x) { return x.id === REGION[shown.region].field; })[0].label : 'Not on the map') + (f.boundary ? ' · ' + (f.six ? 'SIX' : 'FOUR') : (f.bat ? ' · ' + f.bat + ' run' + (f.bat === 1 ? '' : 's') : ''))) + '</span>'
+        + (shown.src === 'ww' ? '<span class="dan-src">From the wagon wheel — tap to correct it there too</span>' : '<em>✓ saved</em>')
+        + (shown.src === 'an' ? '<button type="button" class="dan-link" data-dan-dclear>Clear</button>' : '');
+      else rd = '<span class="dan-idle-t">' + (f.boundary ? 'Tap where it went — it is put on the rope.' : 'Tap where the batter played it.') + '</span>';
+      setHtml(ui.ov.querySelector('#dan-dir-read'), rd);
+      var isOther = !!(a.dir && a.dir.region === 'other');
+      setHtml(ui.ov.querySelector('#dan-dir-other'), enabled
+        ? '<button type="button" class="dan-chip' + (isOther ? ' on' : '') + '" data-dan-dother aria-pressed="' + isOther + '">Other — not on the map</button>'
+        : '');
+      var dt = ui.ov.querySelector('#dan-dirtext');
+      dt.hidden = !(enabled && isOther);
+      if (doc.activeElement !== dt && dt.value !== ((isOther && a.dir.text) || '')) dt.value = (isOther && a.dir.text) || '';
+    }
+    function renderFoot() {
+      var list = pending().filter(function (x) { return str(x.deliveryId) !== st.id; });
+      var h = list.length
+        ? '<span class="dan-pend"><b>' + list.length + '</b> ' + (list.length === 1 ? 'other ball needs' : 'other balls need') + ' analysis</span><button type="button" class="dan-link" data-dan-goto="' + esc(str(list[0].deliveryId)) + '">' + esc(str(list[0].over)) + ' ›</button>'
+        : '<span class="dan-pend dan-pend-ok">Every other ball is analysed</span>';
+      setHtml(ui.ov.querySelector('#dan-foot-l'), h);
+      var dn = ui.ov.querySelector('[data-dan-done]');
+      dn.innerHTML = (st.mode === 'review' && list.length ? 'Done · next' : 'Done') + ' <kbd>Enter</kbd>';
+    }
+
+    return {
+      open: open,
+      close: function () { if (st.id) close('quiet'); },
+      isOpen: isOpen,
+      openId: function () { return st.id; },
+      render: function () { if (st.id) render(); },
+      pending: pending,
+      // the first ball waiting, in review (Done goes on to the next)
+      review: function () { var l = pending(); return l.length ? open(l[0].deliveryId, { mode: 'review' }) : false; },
+      sideFor: sideOf
+    };
+  }
+  /* ================================================================
+     8. THE ANALYSIS CARD — under the pitch map card: the last ball and how
+     complete its analysis is, the side the bowler's next ball starts on
+     (set here before the ball when the bowler changes sides), the balls
+     still waiting, and the analysis dashboard.
+     host: anchor(), isOn(), balls(), current() → { bowler: { name, id },
+       striker: { name, id } }, handOf(e), sideChoice(e), setSideChoice(e, side),
+       workspace(), openDashboard()
+     ================================================================ */
+  function createCard(host) {
+    var doc = host.doc || document;
+    injectCss(doc);
+    var el = null, sig = '';
+    function on() { try { return !!host.isOn(); } catch (e) { return false; } }
+    function balls() { try { return host.balls() || []; } catch (e) { return []; } }
+    function ensure() {
+      if (el && el.isConnected) return el;
+      var anchor = host.anchor && host.anchor();
+      if (!anchor || !anchor.parentNode) return null;
+      el = doc.createElement('div');
+      el.className = 'card pmap-ui dan-card';
+      el.id = 'card-analysis';
+      el.hidden = true;
+      el.innerHTML = '<h2>🏏 Ball-by-ball analysis <span class="note">— optional, never holds up scoring</span>'
+        + '<button type="button" class="pmap-open" data-dan-dash>📊 Analysis</button></h2><div class="dan-card-g" id="dan-card-g"></div>';
+      anchor.parentNode.insertBefore(el, anchor.nextSibling);
+      el.addEventListener('click', onClick);
+      return el;
+    }
+    function lastDelivery() { var log = balls(); for (var i = log.length - 1; i >= 0; i--) if (isDel(log[i]) && log[i].deliveryId) return log[i]; return null; }
+    function nextBall() {
+      var c = {};
+      try { c = host.current() || {}; } catch (e) { c = {}; }
+      var b = c.bowler || {}, s = c.striker || {};
+      if (!b.name) return null;
+      return { bowler: b.name, bowlerId: b.id || null, striker: s.name || '', strikerId: s.id || null, timestamp: Date.now() };
+    }
+    function render(force) {
+      var c = ensure();
+      if (!c) return;
+      if (!on()) { if (!c.hidden) c.hidden = true; sig = ''; return; }
+      var log = balls(), last = lastDelivery(), nb = nextBall(), ws = host.workspace ? host.workspace() : null;
+      var pend = ws ? ws.pending() : pendingOf(log, { due: host.isDue });
+      var hand = function (e) { try { return host.handOf(e) === 'L' ? 'L' : 'R'; } catch (x) { return 'R'; } };
+      var sd = nb ? sideDefault(log, nb, { handOf: hand, choice: host.sideChoice }) : null;
+      var s = last ? statusOf(last) : null;
+      var key = [log.length, last && last.deliveryId, last && JSON.stringify([last.analysis || null, last.pitch || null, last.shot || null, last.runs, last.ballType]),
+        nb && [nb.bowler, nb.bowlerId, nb.striker].join('|'), sd && sd.side + sd.why, pend.length, pend.map(function (x) { return x.deliveryId; }).join(',')].join('§');
+      if (c.hidden) c.hidden = false;
+      if (!force && key === sig) return;
+      sig = key;
+      var P = pmod(), h = '';
+      if (last) {
+        var f = P.factsOf(last);
+        h += '<div class="dan-cg dan-cg-last"><div class="dan-cg-k">Last ball · ' + esc(str(last.over)) + '</div>'
+          + '<div class="dan-cg-t">' + esc(last.bowler || 'Bowler') + ' <span class="pmap-dim">to</span> ' + esc(last.striker || '—') + ' <span class="pmap-res pmap-o-' + P.outcomeOf(f) + '">' + esc(P.resultText(last, f)) + '</span></div>'
+          + '<div class="dan-cg-s"><span class="dan-pill dan-pill-' + (s.state === 'complete' ? 'ok' : s.state === 'none' ? 'none' : 'part') + '">'
+          + (s.state === 'complete' ? '✓ Analysis complete' : s.state === 'none' ? 'Not analysed' : 'Needs ' + s.missing.map(function (m) { return MISSING_LABEL[m]; }).join(' · ')) + '</span></div>'
+          + '<button type="button" class="pmap-btn ' + (s.state === 'complete' ? 'pmap-soft' : 'pmap-cta') + ' pmap-btn-sm" data-dan-open="' + esc(str(last.deliveryId)) + '">' + (s.state === 'complete' ? 'Edit' : 'Analyse') + '</button></div>';
+      } else h += '<div class="dan-cg dan-cg-last"><div class="dan-cg-k">Last ball</div><div class="dan-cg-t pmap-dim">No ball yet — the analysis opens after each ball.</div></div>';
+      if (nb) {
+        var side = sd && sd.side;
+        h += '<div class="dan-cg dan-cg-next"><div class="dan-cg-k">' + esc(nb.bowler) + '\'s next ball</div>'
+          + '<div class="pmap-seg dan-card-side" role="radiogroup" aria-label="Next ball bowled from">' + SIDES.map(function (x) { return '<button type="button" role="radio" aria-checked="' + (side === x.id) + '" class="' + (side === x.id ? 'on' : '') + '" data-dan-cside="' + x.id + '">' + esc(x.label) + '</button>'; }).join('') + '</div>'
+          + '<div class="dan-cg-s pmap-dim">' + (!sd ? 'Not set yet — pick before the ball, or in the analysis' : sd.why === 'card' ? 'Set here — the next ball starts on it' : sd.why === 'hand' ? 'As to the last ' + (hand(nb) === 'L' ? 'left' : 'right') + '-hander' : 'As the last ball') + '</div></div>';
+      }
+      var dueN = log.filter(function (e) { return isDel(e) && e.deliveryId && (!host.isDue || host.isDue(e)); }).length;
+      h += '<div class="dan-cg dan-cg-pend"><div class="dan-cg-k">Waiting for analysis</div>'
+        + (pend.length ? '<div class="dan-cg-t"><b class="dan-big">' + pend.length + '</b> ' + (pend.length === 1 ? 'ball' : 'balls') + ' · oldest ' + esc(str(pend[0].over)) + '</div><button type="button" class="pmap-btn pmap-soft pmap-btn-sm" data-dan-review>Review</button>'
+          : '<div class="dan-cg-t">' + (dueN ? '✓ Every ball analysed' : '<span class="pmap-dim">Nothing waiting</span>') + '</div>') + '</div>';
+      setHtml(c.querySelector('#dan-card-g'), h);
+    }
+    function onClick(ev) {
+      var b = ev.target.closest ? ev.target.closest('button') : null;
+      if (!b || b.disabled) return;
+      var ws = host.workspace ? host.workspace() : null;
+      if (b.hasAttribute('data-dan-dash')) { if (host.openDashboard) host.openDashboard(); return; }
+      if (b.hasAttribute('data-dan-open')) { if (ws) ws.open(b.getAttribute('data-dan-open'), { mode: 'edit' }); return; }
+      if (b.hasAttribute('data-dan-review')) { if (ws) ws.review(); return; }
+      if (b.hasAttribute('data-dan-cside')) { var nb = nextBall(); if (nb && host.setSideChoice) host.setSideChoice(nb, b.getAttribute('data-dan-cside')); render(true); }
+    }
+    return { render: render, el: function () { return el; } };
+  }
+
+  /* ================================================================
+     9. THE LOOK — scoped to .dan-*, on the pitch map's own glass
+     (.pmap-overlay, .pmap-sheet, .pmap-btn, .pmap-seg, .pmap-q-b)
+     ================================================================ */
+  var CSS = [
+    '.dan-ov{z-index:10052;}',
+    '.pmap-sheet.dan-ws{width:min(1380px,calc(100vw - 24px));max-height:calc(100vh - 20px);padding:14px 16px 12px;gap:10px;overflow:hidden;}',
+    '.dan-grab{display:none;}',
+    '.dan-head{display:flex;align-items:flex-start;justify-content:space-between;gap:12px;}',
+    '.dan-head-m{min-width:0;}',
+    '.dan-head h3{margin:3px 0 0;font-size:20px;font-weight:800;letter-spacing:-.01em;display:flex;align-items:center;gap:10px;flex-wrap:wrap;}',
+    '.dan-head-r{display:flex;align-items:center;gap:8px;flex:0 0 auto;}',
+    '.dan-nav{display:flex;gap:4px;}',
+    '.pmap-ui .dan-navb{font-size:18px;line-height:1;font-weight:700;}',
+    '.pmap-ui .dan-navb:disabled{opacity:.3;cursor:default;}',
+    '.dan-pill{display:inline-flex;align-items:center;gap:6px;padding:5px 11px;border-radius:999px;font-size:11.5px;font-weight:800;letter-spacing:.02em;white-space:nowrap;border:1px solid transparent;}',
+    '.dan-pill-ok{background:rgba(48,209,88,.14);border-color:rgba(48,209,88,.4);color:#4ade80;}',
+    '.dan-pill-part{background:rgba(255,159,10,.13);border-color:rgba(255,159,10,.4);color:#fdba74;}',
+    '.dan-pill-none{background:rgba(142,142,147,.14);border-color:rgba(142,142,147,.35);color:var(--text-dim,#8892a6);}',
+    '.dan-body{display:grid;grid-template-columns:minmax(250px,1fr) minmax(230px,292px) minmax(270px,1.08fr) minmax(250px,312px);gap:12px;min-height:0;overflow:auto;align-items:start;padding:1px;overscroll-behavior:contain;}',
+    // the head and the foot stay put; only the sections scroll (on a short screen, on a phone)
+    '.pmap-sheet.dan-ws>.dan-body{flex:1 1 auto;min-height:0;}',
+    '.pmap-sheet.dan-ws>.dan-head,.pmap-sheet.dan-ws>.dan-foot,.pmap-sheet.dan-ws>.dan-grab{flex:0 0 auto;}',
+    '.dan-col{display:flex;flex-direction:column;gap:12px;min-width:0;}',
+    '.dan-sec{padding:12px;border-radius:16px;background:linear-gradient(180deg,var(--lq-tile-top,rgba(255,255,255,.065)),var(--lq-tile,rgba(255,255,255,.025)));border:1px solid var(--lq-line,rgba(255,255,255,.085));display:flex;flex-direction:column;gap:9px;min-width:0;transition:opacity .2s ease;}',
+    '.dan-sec.dan-idle{opacity:.62;}',
+    '.dan-h{display:flex;align-items:baseline;justify-content:space-between;gap:8px;flex-wrap:wrap;}',
+    '.dan-h b{font-size:11.5px;font-weight:900;letter-spacing:.11em;text-transform:uppercase;}',
+    '.dan-h span{font-size:11.5px;color:var(--text-dim,#8892a6);}',
+    '.dan-idle-t{font-size:12.5px;color:var(--text-dim,#8892a6);}',
+    // bowling
+    '.dan-sides{display:grid;grid-template-columns:1fr 1fr;gap:6px;padding:4px;border-radius:14px;background:rgba(118,118,128,.2);}',
+    '.pmap-ui .dan-sidebtn{appearance:none;display:flex;align-items:center;justify-content:center;gap:8px;min-height:46px;padding:8px 10px;border:0;border-radius:11px;background:transparent;color:var(--text,#f2f4f8);font:inherit;font-size:13.5px;font-weight:800;cursor:pointer;transition:background .2s cubic-bezier(.2,.8,.2,1),box-shadow .2s,transform .12s;}',
+    '.pmap-ui .dan-sidebtn:active{transform:scale(.97);}',
+    '.pmap-ui .dan-sidebtn.on{background:rgba(255,255,255,.17);box-shadow:0 4px 10px rgba(0,0,0,.22),0 1px 1px rgba(0,0,0,.1);}',
+    '.pmap-ui .dan-sidebtn.on.dan-dflt{background:rgba(255,255,255,.08);box-shadow:inset 0 0 0 1.5px rgba(255,255,255,.35);}',
+    '.dan-side-ic{width:16px;height:16px;border-radius:50%;flex:0 0 auto;border:2px solid currentColor;opacity:.55;position:relative;}',
+    '.dan-sidebtn.on .dan-side-ic{opacity:1;background:var(--accent,#ff7a00);border-color:var(--accent,#ff7a00);box-shadow:0 0 0 3px rgba(255,122,0,.22);}',
+    '.dan-hint{font-size:11.5px;color:var(--text-dim,#8892a6);line-height:1.35;}',
+    '.dan-sugg{display:inline-block;padding:1px 7px;border-radius:999px;font-size:10px;font-weight:900;letter-spacing:.08em;text-transform:uppercase;background:rgba(10,132,255,.16);color:#7cc0ff;margin-right:2px;}',
+    '.dan-bowler{display:flex;align-items:center;gap:10px;padding:8px 10px;border-radius:12px;background:var(--lq-field,rgba(3,7,16,.3));border:1px solid var(--lq-line,rgba(255,255,255,.07));}',
+    '.dan-bowler-m{display:flex;flex-direction:column;gap:2px;min-width:0;flex:1 1 auto;}',
+    '.dan-bowler-m b{font-size:13.5px;font-weight:800;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;}',
+    '.dan-bowler-m span{font-size:12px;color:var(--text,#f2f4f8);opacity:.85;}',
+    '.dan-bat{display:flex;align-items:center;gap:8px;flex-wrap:wrap;}',
+    '.dan-bat>span{font-size:11px;font-weight:800;letter-spacing:.08em;text-transform:uppercase;color:var(--text-dim,#8892a6);}',
+    '.dan-bat>b{font-size:13px;font-weight:800;margin-right:auto;}',
+    // chips
+    '.dan-g{display:flex;flex-direction:column;gap:6px;}',
+    '.dan-gl{font-size:10.5px;font-weight:800;letter-spacing:.1em;text-transform:uppercase;color:var(--text-dim,#8892a6);}',
+    '.dan-chips{display:flex;flex-wrap:wrap;gap:6px;}',
+    '.pmap-ui .dan-chip{appearance:none;display:inline-flex;align-items:center;gap:6px;min-height:34px;padding:6px 12px;border-radius:999px;border:1px solid var(--lq-line,rgba(255,255,255,.13));background:var(--lq-tile,rgba(255,255,255,.05));color:var(--text,#f2f4f8);font:inherit;font-size:12.5px;font-weight:700;line-height:1.15;cursor:pointer;transition:background .16s ease,border-color .16s ease,transform .12s ease,box-shadow .16s ease;}',
+    '.pmap-ui .dan-chip:hover{border-color:var(--lq-line-h,rgba(255,255,255,.28));transform:translateY(-1px);}',
+    '.pmap-ui .dan-chip:active{transform:scale(.96);}',
+    '.pmap-ui .dan-chip.on{background:color-mix(in srgb,var(--accent,#ff7a00) 26%,transparent);border-color:var(--accent,#ff7a00);box-shadow:0 0 0 3px color-mix(in srgb,var(--accent,#ff7a00) 15%,transparent);}',
+    '.pmap-ui .dan-chip.dan-plain{border-style:dashed;}',
+    '.pmap-ui .dan-chip.dan-prof::before,.pmap-ui .dan-g-key i{content:"";width:6px;height:6px;border-radius:50%;background:#0a84ff;flex:none;}',
+    '.pmap-ui .dan-chip.dan-prof:not(.on){border-color:rgba(10,132,255,.45);}',
+    '.pmap-ui .dan-g-key{display:flex;align-items:center;gap:7px;margin-top:8px;font-size:11.5px;font-weight:600;color:var(--text-dim,#8892a6);}',
+    '.pmap-ui .dan-g-key i{display:inline-block;}',
+    '.pmap-ui .dan-chip span{font-size:10.5px;font-weight:700;color:var(--text-dim,#8892a6);}',
+    '.pmap-ui .dan-own{border-style:dashed;color:var(--text-dim,#8892a6);}',
+    '.dan-g-foot{display:flex;gap:14px;flex-wrap:wrap;}',
+    '.pmap-ui .dan-link{appearance:none;border:0;background:none;padding:2px 0;color:#7cc0ff;font:inherit;font-size:12.5px;font-weight:800;cursor:pointer;}',
+    '.pmap-ui .dan-link:hover{text-decoration:underline;}',
+    '.pmap-ui .dan-in{width:100%;box-sizing:border-box;padding:9px 12px;border-radius:12px;border:1px solid var(--lq-line,rgba(255,255,255,.13));background:var(--lq-field,rgba(3,7,16,.35));color:var(--text,#f2f4f8);font:inherit;font-size:13px;outline:none;transition:border-color .15s,box-shadow .15s;}',
+    '.pmap-ui .dan-in:focus{border-color:#0a84ff;box-shadow:0 0 0 3px rgba(10,132,255,.25);}',
+    '.pmap-ui .dan-in:disabled{opacity:.5;}',
+    // pitch
+    '.dan-pitch-wrap{display:flex;flex-direction:column;gap:8px;}',
+    '.dan-pitch{width:100%;max-width:270px;margin:0 auto;}',
+    '.dan-pitch .pmap-svg{max-height:calc(100vh - 480px);min-height:200px;width:100%;}',
+    '.dan-pitch-read{min-height:0;}',
+    '.dan-q{display:flex;flex-direction:column;gap:7px;}',
+    '.dan-q-row{display:flex;flex-wrap:wrap;gap:5px;}',
+    '.pmap-ui .dan-q .pmap-q-b{padding:6px 9px;font-size:12px;border-radius:10px;min-height:32px;}',
+    '.pmap-ui .dan-q .dan-clear{--qt:#8e8e93;color:var(--text-dim,#8892a6);}',
+    // batter
+    '.dan-resps{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:6px;}',
+    '.pmap-ui .dan-resp{appearance:none;display:flex;flex-direction:column;align-items:flex-start;justify-content:center;gap:2px;min-height:50px;padding:7px 10px;border-radius:12px;border:1px solid var(--lq-line,rgba(255,255,255,.12));background:var(--lq-tile,rgba(255,255,255,.045));color:var(--text,#f2f4f8);font:inherit;text-align:left;cursor:pointer;position:relative;overflow:hidden;transition:background .16s,border-color .16s,transform .12s,box-shadow .16s;}',
+    '.pmap-ui .dan-resp::before{content:"";position:absolute;left:0;top:9px;bottom:9px;width:3px;border-radius:0 3px 3px 0;background:var(--qt,#8e8e93);opacity:.85;}',
+    '.pmap-ui .dan-resp b{font-size:13px;font-weight:800;line-height:1.15;}',
+    '.pmap-ui .dan-resp span{font-size:10.5px;font-weight:600;color:var(--text-dim,#8892a6);line-height:1.2;}',
+    '.pmap-ui .dan-resp:hover{transform:translateY(-1px);border-color:var(--qt,#8e8e93);}',
+    '.pmap-ui .dan-resp:active{transform:scale(.97);}',
+    '.pmap-ui .dan-resp.on{background:color-mix(in srgb,var(--qt,#0a84ff) 24%,transparent);border-color:var(--qt,#0a84ff);box-shadow:0 0 0 3px color-mix(in srgb,var(--qt,#0a84ff) 15%,transparent);}',
+    // shots
+    '.dan-cats{display:flex;gap:4px;overflow-x:auto;padding-bottom:2px;scrollbar-width:none;}',
+    '.dan-cats::-webkit-scrollbar{display:none;}',
+    '.pmap-ui .dan-cat{appearance:none;flex:0 0 auto;padding:5px 10px;border-radius:9px;border:0;background:transparent;color:var(--text-dim,#8892a6);font:inherit;font-size:12px;font-weight:800;cursor:pointer;transition:background .15s,color .15s;}',
+    '.pmap-ui .dan-cat.on{background:rgba(255,255,255,.13);color:var(--text,#f2f4f8);}',
+    '.pmap-ui .dan-cat.dan-has::after{content:"";display:inline-block;width:6px;height:6px;border-radius:50%;margin-left:5px;vertical-align:middle;background:var(--accent,#ff7a00);}',
+    '.dan-shots{min-height:34px;}',
+    '.dan-shot-now{font-size:12px;color:var(--text-dim,#8892a6);}',
+    // ground
+    '.dan-ground{position:relative;width:100%;max-width:300px;margin:0 auto;}',
+    '.dan-ground-svg{display:block;width:100%;height:auto;aspect-ratio:1/1;cursor:crosshair;touch-action:manipulation;user-select:none;-webkit-user-select:none;filter:drop-shadow(0 12px 26px rgba(0,0,0,.35));transition:opacity .2s,filter .2s;}',
+    '.dan-ground-svg.dan-off{opacity:.5;cursor:default;filter:saturate(.55);}',
+    '.dan-ground-svg .dan-rg{fill:transparent;stroke:rgba(255,255,255,.15);stroke-width:.35;transition:fill .12s ease;}',
+    '.dan-ground-svg .dan-rg-alt{fill:rgba(255,255,255,.035);}',
+    '.dan-ground-svg .dan-rg.dan-hot{fill:rgba(255,255,255,.22);}',
+    '.dan-ground-svg.dan-boundary .dan-rg[data-depth="inner"].dan-hot{fill:rgba(255,255,255,.035);}',
+    '.dan-ground-svg .dan-rg.dan-picked{fill:rgba(250,204,21,.4);}',
+    '.dan-ground-svg .dan-rl{fill:#fff;font:800 7px system-ui,-apple-system,"SF Pro Text",sans-serif;text-anchor:middle;dominant-baseline:central;pointer-events:none;paint-order:stroke;stroke:rgba(0,0,0,.38);stroke-width:1.3px;stroke-linejoin:round;}',
+    '.dan-ground-svg .dan-side-t{fill:rgba(255,255,255,.82);font:900 6px system-ui,-apple-system,sans-serif;letter-spacing:.12em;text-anchor:middle;pointer-events:none;paint-order:stroke;stroke:rgba(0,0,0,.3);stroke-width:1px;}',
+    '.dan-ground-svg .dan-trail{fill:none;stroke:#fde047;stroke-width:1.7;stroke-linecap:round;filter:drop-shadow(0 0 2px rgba(253,224,71,.85));}',
+    '.dan-ground-svg .dan-trail.dan-ww{stroke:#7dd3fc;filter:drop-shadow(0 0 2px rgba(125,211,252,.85));}',
+    '.dan-ground-svg .dan-trail.dan-anim{stroke-dasharray:var(--len);stroke-dashoffset:var(--len);animation:danTrail .42s cubic-bezier(.3,.7,.2,1) forwards;}',
+    '.dan-ground-svg .dan-ball{fill:#fff;stroke:#dc2626;stroke-width:.9;transform-box:fill-box;transform-origin:center;}',
+    '.dan-ground-svg .dan-ball.dan-anim{animation:danBall .2s .38s cubic-bezier(.2,1.6,.4,1) both;}',
+    '.dan-ground-svg .dan-ripple{fill:none;stroke:#fde047;stroke-width:.8;transform-box:fill-box;transform-origin:center;opacity:0;animation:danRipple .6s .4s ease-out;}',
+    '@keyframes danTrail{to{stroke-dashoffset:0;}}',
+    '@keyframes danBall{from{transform:scale(0);}to{transform:scale(1);}}',
+    '@keyframes danRipple{0%{opacity:.9;transform:scale(.6);}100%{opacity:0;transform:scale(3.2);}}',
+    '.dan-g-read{position:absolute;left:50%;top:8px;transform:translateX(-50%);padding:4px 11px;border-radius:10px;background:rgba(15,20,34,.86);color:#fff;font-size:12.5px;font-weight:800;white-space:nowrap;pointer-events:none;box-shadow:0 8px 20px rgba(0,0,0,.3);}',
+    '.dan-dir-read{display:flex;flex-direction:column;align-items:center;gap:2px;text-align:center;min-height:40px;}',
+    '.dan-dir-read b{font-size:15px;font-weight:800;}',
+    '.dan-dir-read span{font-size:12px;color:var(--text-dim,#8892a6);}',
+    '.dan-dir-read em{font-style:normal;font-size:10.5px;font-weight:900;letter-spacing:.06em;color:#4ade80;}',
+    '.dan-dir-read .dan-src{color:#7dd3fc;font-weight:700;}',
+    '.dan-dir-other{display:flex;justify-content:center;margin-top:8px;}',
+    '.dan-dir-other:empty{display:none;}',
+    '#dan-dirtext{margin-top:8px;}',
+    // the foot
+    '.dan-foot{display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;padding-top:8px;border-top:1px solid var(--lq-line,rgba(255,255,255,.08));}',
+    '.dan-foot-l{display:flex;align-items:center;gap:10px;flex-wrap:wrap;font-size:12.5px;}',
+    '.dan-pend{color:var(--text-dim,#8892a6);}',
+    '.dan-pend b{color:var(--text,#f2f4f8);}',
+    '.dan-pend-ok{color:#4ade80;font-weight:700;}',
+    '.dan-foot-r{display:flex;gap:8px;margin-left:auto;}',
+    '.dan-foot kbd{margin-left:6px;padding:1px 6px;border-radius:6px;font:700 10.5px system-ui,sans-serif;background:rgba(255,255,255,.12);border:1px solid rgba(255,255,255,.16);}',
+    // the card
+    '.dan-card h2{display:flex;align-items:center;gap:8px;flex-wrap:wrap;}',
+    '.dan-card-g{display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:10px;}',
+    '.dan-cg{display:flex;flex-direction:column;align-items:flex-start;gap:6px;padding:11px 12px;border-radius:14px;background:linear-gradient(180deg,var(--lq-tile-top,rgba(255,255,255,.07)),var(--lq-tile,rgba(255,255,255,.02)));border:1px solid var(--lq-line,rgba(255,255,255,.085));min-width:0;}',
+    '.dan-cg-k{font-size:10.5px;font-weight:900;letter-spacing:.1em;text-transform:uppercase;color:var(--text-dim,#8892a6);}',
+    '.dan-cg-t{font-size:13px;font-weight:700;display:flex;align-items:center;gap:6px;flex-wrap:wrap;}',
+    '.dan-cg-s{font-size:11.5px;}',
+    '.dan-big{font-size:20px;font-weight:900;font-variant-numeric:tabular-nums;}',
+    '.pmap-ui .dan-card-side button{font-size:12px;padding:6px 10px;}',
+    // light
+    'html[data-theme="light"] .dan-sec,html[data-theme="light"] .dan-cg{background:linear-gradient(180deg,#fff,rgba(255,255,255,.75));border-color:rgba(15,23,42,.1);}',
+    'html[data-theme="light"] .dan-sides{background:rgba(118,118,128,.13);}',
+    'html[data-theme="light"] .pmap-ui .dan-sidebtn{color:#0f172a;}',
+    'html[data-theme="light"] .pmap-ui .dan-sidebtn.on{background:#fff;}',
+    'html[data-theme="light"] .pmap-ui .dan-sidebtn.on.dan-dflt{background:rgba(255,255,255,.6);box-shadow:inset 0 0 0 1.5px rgba(15,23,42,.28);}',
+    'html[data-theme="light"] .dan-bowler{background:rgba(15,23,42,.035);border-color:rgba(15,23,42,.08);}',
+    'html[data-theme="light"] .dan-bowler-m span{color:#0f172a;}',
+    'html[data-theme="light"] .pmap-ui .dan-chip,html[data-theme="light"] .pmap-ui .dan-resp{background:rgba(255,255,255,.9);border-color:rgba(15,23,42,.14);color:#0f172a;}',
+    'html[data-theme="light"] .pmap-ui .dan-chip.on{background:color-mix(in srgb,var(--accent,#e86a00) 18%,#fff);}',
+    'html[data-theme="light"] .pmap-ui .dan-resp.on{background:color-mix(in srgb,var(--qt,#0a84ff) 16%,#fff);}',
+    'html[data-theme="light"] .pmap-ui .dan-cat.on{background:rgba(15,23,42,.08);color:#0f172a;}',
+    'html[data-theme="light"] .pmap-ui .dan-in{background:#fff;border-color:rgba(15,23,42,.16);color:#0f172a;}',
+    'html[data-theme="light"] .pmap-ui .dan-link{color:#0a6cdb;}',
+    'html[data-theme="light"] .dan-sugg{color:#0a6cdb;}',
+    'html[data-theme="light"] .dan-pill-ok{color:#15803d;}',
+    'html[data-theme="light"] .dan-pill-part{color:#b45309;}',
+    'html[data-theme="light"] .dan-pend b{color:#0f172a;}',
+    'html[data-theme="light"] .dan-foot kbd{background:rgba(15,23,42,.06);border-color:rgba(15,23,42,.14);}',
+    'html[data-theme="light"] .dan-ground-svg{filter:drop-shadow(0 14px 28px rgba(15,23,42,.3));}',
+    'html[data-theme="light"] .dan-ground-svg .dan-side-t{fill:#475569;stroke:none;}',
+    'html[data-theme="light"] .dan-pend-ok{color:#15803d;}',
+    'html[data-theme="light"] .dan-pend b{color:#0f172a;}',
+    'html[data-theme="light"] .dan-dir-read .dan-src{color:#0369a1;}',
+    // three columns: the direction under the batter
+    '@media (max-width:1340px) and (min-width:1180px){.dan-body{grid-template-columns:minmax(230px,1fr) minmax(220px,262px) minmax(260px,1.1fr) minmax(230px,272px);}}',
+    '@media (max-width:1179px){.dan-body{grid-template-columns:minmax(250px,1fr) minmax(220px,280px) minmax(280px,1.1fr);}.dan-col-a{grid-column:1;grid-row:1 / span 2;}.dan-col-b{grid-column:2;grid-row:1 / span 2;}.dan-col-c{grid-column:3;grid-row:1;}.dan-col-d{grid-column:3;grid-row:2;}}',
+    // two
+    '@media (max-width:980px){.dan-body{grid-template-columns:1fr 1fr;}.dan-col-a{grid-column:1;grid-row:1;}.dan-col-b{grid-column:2;grid-row:1;}.dan-col-c{grid-column:1;grid-row:2;}.dan-col-d{grid-column:2;grid-row:2;}}',
+    // a phone: a sheet from the bottom, one column, bigger targets
+    '@media (max-width:720px){.dan-ov.show{align-items:flex-end;padding:0;}'
+      + '.pmap-sheet.dan-ws{width:100vw;max-height:94vh;border-radius:22px 22px 0 0;padding:8px 12px calc(10px + env(safe-area-inset-bottom,0px));animation:danSheet .34s cubic-bezier(.2,.8,.2,1) both;}'
+      + '.dan-grab{display:block;width:40px;height:5px;border-radius:3px;background:rgba(255,255,255,.3);margin:2px auto 0;flex:0 0 auto;}'
+      + '.dan-body{grid-template-columns:1fr;}.dan-col-a,.dan-col-b,.dan-col-c,.dan-col-d{grid-column:1;grid-row:auto;}'
+      + '.dan-head h3{font-size:17px;}.dan-head{flex-wrap:wrap;}.dan-head-r{width:100%;justify-content:space-between;gap:6px;min-width:0;}'
+      + '.dan-pill{flex:1 1 auto;min-width:0;overflow:hidden;text-overflow:ellipsis;display:block;}.dan-nav,.dan-head-r .pmap-x{flex:0 0 auto;}'
+      + '.pmap-ui .dan-chip{min-height:42px;font-size:13.5px;padding:8px 14px;}.pmap-ui .dan-resp{min-height:56px;}.pmap-ui .dan-sidebtn{min-height:52px;font-size:14px;}'
+      + '.pmap-ui .dan-q .pmap-q-b{min-height:40px;font-size:13px;}.dan-pitch{max-width:250px;}.dan-pitch .pmap-svg{max-height:none;}.dan-ground{max-width:320px;}'
+      + '.dan-foot{gap:6px 10px;}.dan-foot-l{font-size:12px;}.dan-foot-r .pmap-btn{min-height:44px;padding:9px 16px;}}',
+    // a short laptop screen (1366 × 768, 1280 × 720): the same window, tighter, so nothing scrolls
+    '@media (min-width:721px) and (max-height:900px){.dan-body,.dan-col{gap:9px;}.dan-sec{padding:9px 11px;gap:7px;}'
+      + '.pmap-ui .dan-q .pmap-q-b{min-height:28px;padding:3px 9px;font-size:12px;}.dan-q{gap:5px;}.dan-q-row{gap:4px;}'
+      + '.pmap-cap-read.dan-pitch-read{flex-direction:row;flex-wrap:wrap;align-items:baseline;gap:1px 8px;padding:7px 10px;}'
+      + '.pmap-ui .dan-resp{min-height:44px;padding:6px 9px;}.pmap-ui .dan-chip{min-height:30px;padding:4px 11px;}'
+      + '.pmap-ui .dan-sidebtn{min-height:42px;}.dan-ground{max-width:270px;}}',
+    '@keyframes danSheet{from{transform:translateY(40px);opacity:.4;}to{transform:none;opacity:1;}}',
+    'html[data-theme="light"] .dan-grab{background:rgba(15,23,42,.25);}',
+    '@media (prefers-reduced-motion: reduce){.pmap-sheet.dan-ws,.dan-ground-svg .dan-trail.dan-anim,.dan-ground-svg .dan-ball.dan-anim,.dan-ground-svg .dan-ripple{animation:none !important;}.dan-ground-svg .dan-trail.dan-anim{stroke-dasharray:none;stroke-dashoffset:0;}.pmap-ui .dan-chip,.pmap-ui .dan-resp,.pmap-ui .dan-sidebtn,.dan-sec,.dan-ground-svg,.dan-ground-svg .dan-rg{transition:none !important;}}'
+  ].join('\n');
+  function injectCss(doc) {
+    doc = doc || (typeof document !== 'undefined' ? document : null);
+    if (!doc || doc.getElementById('dan-css')) return;
+    var s = doc.createElement('style');
+    s.id = 'dan-css';
+    s.textContent = CSS;
+    (doc.head || doc.documentElement).appendChild(s);
+  }
+
+  // a delivery's analysis as rows for the pitch map's ball details (a marker tapped)
+  function detailHtml(e, opts) {
+    opts = opts || {};
+    var a = cleanAnalysis(e && e.analysis), d = directionOf(e), s = statusOf(e);
+    var row = function (k, v, wide) { return '<div' + (wide ? ' class="pmap-wide"' : '') + '><span>' + esc(k) + '</span><b>' + (v ? esc(v) : '<span class="pmap-dim">–</span>') + '</b></div>'; };
+    return '<div class="pmap-det-g dan-det">'
+      + row('Bowled', a && a.side ? (a.side === 'over' ? 'Over the wicket' : 'Around the wicket') : '')
+      + row('Bowling type', opts.typeText || '')
+      + row('Variation', variationText(a) || (a && a.type === 'wideyorker' ? 'Wide yorker' : ''), true)
+      + row('Batter', responseText(a))
+      + row('Shot', shotText(a))
+      + row('Direction', d ? d.label + (d.src === 'ww' ? ' (wagon wheel)' : '') : '', true)
+      + row('Analysis', s.state === 'complete' ? '✓ complete' : s.state === 'none' ? 'not analysed' : 'incomplete — needs ' + s.missing.map(function (m) { return MISSING_LABEL[m]; }).join(', '), true)
+      + '</div>';
+  }
+  api.needOf = needOf;
+  api.detailHtml = detailHtml;
+  api.createQueue = createQueue;
+  api.sideDefault = sideDefault;
+  api.pendingOf = pendingOf;
+  api.profileTags = profileTags;
+  api.rayHit = rayHit;
+  api.groundSvg = groundSvg;
+  api.createGround = createGround;
+  api.createWorkspace = createWorkspace;
+  api.createCard = createCard;
+  api.CSS = CSS;
+  api.injectCss = injectCss;
   return api;
 });

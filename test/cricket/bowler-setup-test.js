@@ -67,7 +67,8 @@ function ok(name, cond, info){
       skip: open ? text('pmap-prof-skip') : null,
       skipped: Object.keys(state.pitchSetupSkipped || {}),
       kept: state.pitchProfiles || {},
-      quick: !!(typeof pmapUIRef !== 'undefined' && pmapUIRef && pmapUIRef.quickOpen && pmapUIRef.quickOpen()),
+      // the ball's own window after it: the Delivery Analysis Workspace (the quick pitch popup without it)
+      quick: !!(typeof danWsRef !== 'undefined' && danWsRef && danWsRef.isOpen()) || !!(typeof pmapUIRef !== 'undefined' && pmapUIRef && pmapUIRef.quickOpen && pmapUIRef.quickOpen()),
       card: card ? card.textContent.replace(/\s+/g, ' ') : '',
       n: (state.ballLog || []).length, runs: state.score.runs, balls: state.score.balls,
       bowler: state.bowler && state.bowler.name
@@ -123,7 +124,7 @@ function ok(name, cond, info){
   s = await until(async () => { const v = await st(); return v.n === n0 + 1 ? v : null; }, 3000, 40) || await st();
   ok('…and that ball is scored', s.n === n0 + 1 && s.runs === expRuns, { n0, s: { n: s.n, runs: s.runs } });
   ok('…kept as skipped', s.skipped.includes('id:b2'), s.skipped);
-  ok('the ball\'s own pitch popup follows', await until(async () => (await st()).quick, 3000, 40));
+  ok('the ball\'s own analysis workspace follows', await until(async () => (await st()).quick, 3000, 40));
   await L.keyboard.press('Escape');
   await until(async () => !(await st()).quick, 3000, 40);
 
@@ -183,11 +184,12 @@ function ok(name, cond, info){
   await L.evaluate(() => closeNewOverModal());
 
   console.log('\n— a bowler chosen on the phone');
+  // the last laptop ball's workspace is left open on purpose: it never holds up a ball from the phone
   for(let i = 0; i < 12 && (await L.evaluate(() => state.score.balls % 6)) !== 5; i++){
-    await L.evaluate(() => { pmapUIRef && pmapUIRef.closeQuick(); recordBall('0'); });
+    await L.evaluate(() => { recordBall('0'); });
     await sleep(120);
   }
-  await L.evaluate(() => { pmapUIRef && pmapUIRef.closeQuick(); });
+  ok('the laptop\'s workspace is open for its last ball', await until(async () => (await st()).quick, 3000, 40));
   await sleep(300);
   await Ph.tap('#pad [data-ball="0"]');
   const sheet = await until(() => Ph.evaluate(() => { const sh = document.getElementById('sheet'); const h = document.querySelector('#sheet-body h3'); return sh.classList.contains('show') && h && /over complete|bowler/i.test(h.textContent) ? h.textContent : null; }), 8000, 100);
