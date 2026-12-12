@@ -236,7 +236,7 @@ async function panelSuite(file, label){
   setup(P, 'state.pitchMapOn = true;');
   await sleep(20);
   const btn = P.$('#pmap-hero [data-pmap-prof]');
-  eq(L('no type yet: the card offers "＋ Bowling type" (never asked ball by ball)'), [!!btn, btn && /Bowling type/.test(btn.textContent), !!P.$('.pmap-prof-ov.show, #pmap-prof.show')], [true, true, false]);
+  eq(L('no type yet: the card says "Not set up" and offers "＋ Set up bowler" (never asked ball by ball)'), [!!btn, btn && /Set up bowler/.test(btn.textContent), /Not set up/.test(P.text('#pmap-hero')), !!P.$('.pmap-prof-ov.show, #pmap-prof.show')], [true, true, true, false]);
   click(P, btn); await sleep(10);
   const ed = P.$('#pmap-prof');
   eq(L('the editor opens for that bowler'), [!!ed, ed && ed.classList.contains('show'), ed && /Arjun Mehra/.test(ed.textContent)], [true, true, true]);
@@ -247,7 +247,7 @@ async function panelSuite(file, label){
   await sleep(30);
   const saved = P.calls.filter(c => /\/api\/players\/bowling\?/.test(c.url)).slice(-1)[0];
   eq(L('saved on the player (by id, with this account)'), [!!saved, saved && saved.body.players[0].id, saved && saved.body.players[0].profile.type, saved && /uid=owner-uid-1/.test(saved.url)], [true, 'b0', 'fastmed', true]);
-  eq(L('the card shows it'), /Right-arm fast medium/.test(P.text('#pmap-hero')), true);
+  eq(L('the card shows it, marked complete'), [/Right-arm fast medium/.test(P.text('#pmap-hero')), /Profile saved/.test(P.text('#pmap-hero')), /Edit/.test(P.text('#pmap-hero [data-pmap-prof]'))], [true, true, true]);
   eq(L('no scoring change from any of it'), P.J('[state.score.runs, state.ballLog.length]'), [0, 0]);
 
   /* ---------- the match report ---------- */

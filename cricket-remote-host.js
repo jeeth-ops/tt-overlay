@@ -918,6 +918,11 @@
     const why = diff > 0 ? `${diff} ball${diff === 1 ? ' was' : 's were'} scored on the laptop after you pressed it` : 'the score was changed on the laptop (undo / edit) after you pressed it';
     return { ok: false, error: 'confirm', conflict: true, message: `“${what}” was not scored yet: ${why}. The score is now ${now}. Score “${what}” anyway?` };
   }
+  // the bowler as the panel's pitch card keys it (id|name)
+  function bowlerKeyNow(){
+    const b = (typeof state !== 'undefined' && state && state.bowler) || {};
+    return b.name ? `${b.id || ''}|${String(b.name).trim().toLowerCase()}` : '';
+  }
   async function run(cmd){
     if(!mid()) return fail('no-match', 'No match is connected on the laptop.');
     if(cmd && cmd.t === 'ball' && RUN_KINDS.has(String(cmd.v))){
@@ -932,8 +937,12 @@
     const c0 = window.confirm, a0 = window.alert, p0 = window.prompt;
     let asked = null;
     // a ball recorded while this runs came from the phone: the laptop's quick
-    // pitch popup stays shut for it (read by the panel's pmapScheduleQuick)
+    // pitch popup stays shut for it (read by the panel's pmapScheduleQuick);
+    // a bowler this press brings on came from the phone: the laptop's
+    // new-bowler setup does not open for that bowler (window.__crRemoteBowler,
+    // read by the panel's pmapBowlerChanged, which runs a moment later)
     window.__crRemoteCmd = (window.__crRemoteCmd || 0) + 1;
+    const bowler0 = bowlerKeyNow();
     window.confirm = (msg) => { if(cmd && cmd.confirmed) return true; if(asked == null) asked = norm(msg); return false; };
     window.alert = (msg) => { const t = norm(msg); if(t){ toasts.push(t); safe(() => origToast && origToast.call(window, t, 5000)); } };
     window.prompt = (msg) => { if(asked == null) asked = norm(msg); return null; };
@@ -979,6 +988,8 @@
       await sleep(0);
     } finally {
       window.__crRemoteCmd = Math.max(0, (window.__crRemoteCmd || 1) - 1);
+      const bowler1 = bowlerKeyNow();
+      if(bowler1 && bowler1 !== bowler0) window.__crRemoteBowler = { key: bowler1, at: Date.now() };
       capturing = null;
       window.confirm = c0; window.alert = a0; window.prompt = p0;
     }

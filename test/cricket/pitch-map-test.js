@@ -268,6 +268,17 @@ async function storeSuite(){
   S.set({ id: 'rb', name: 'Rohan Bhatt' }, { arm: 'R', type: 'medium' });
   await sleep(20);
   eq('an account that may not save players: kept on this laptop, said once', [S.get({ id: 'rb' }).type, S.pending(), toasts.some(t => /cannot save/.test(t))], ['medium', 0, true]);
+  status = 200;
+  // two players with the same name (two ids): never each other's profile
+  await S.lookup([{ id: 'am2', name: 'Arjun Mehra' }]);
+  eq('the same name, another player: not the namesake\'s profile', [S.get({ id: 'am2', name: 'Arjun Mehra' }), S.known({ id: 'am2' }), S.get({ id: 'am', name: 'Arjun Mehra' }).type], [null, true, 'fastmed']);
+  eq('…nor before its own lookup: unknown by its id', [S.get({ id: 'am3', name: 'Arjun Mehra' }), S.known({ id: 'am3', name: 'Arjun Mehra' })], [null, false]);
+  // the new bowler asked about while the whole side's lookup is still on its way
+  const c0 = calls.length;
+  const side = S.lookup([{ id: 'zs', name: 'Zubin Shah' }, { id: 'zp', name: 'Zane Pinto' }]);
+  const one = S.lookup([{ id: 'zp', name: 'Zane Pinto' }]).then(() => S.known({ id: 'zp' }));
+  eq('a lookup for a player already being asked: one call, settled with that answer', [await one, calls.length - c0], [true, 1]);
+  await side;
   const signedOut = PM.createProfileStore({ storage: null, fetch, url: (p) => p, ownerUid: () => '', toast: (m) => toasts.push(m) });
   signedOut.set({ name: 'Yash Kulkarni' }, { arm: 'R', type: 'offspin' });
   eq('signed out: kept on this laptop only, never sent', [signedOut.get({ name: 'Yash Kulkarni' }).type, signedOut.pending()], ['offspin', 0]);
