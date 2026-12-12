@@ -5,11 +5,15 @@
 //     saved on them, lengths on their own pace / spin scale, their wickets,
 //     their bowling type — and the figures agree with the scorecard
 //   • nothing is made up: a ball nobody marked counts as not marked, a bowler
-//     nobody set up is "Bowling type not set", a run out is not the bowler's
-//   • switch off, or an old match: the report is what it was, page for page
+//     nobody set up is "Bowling profile not recorded", a run out is not the
+//     bowler's
+//   • switch off, an old match, or switched on but never used: the report is
+//     what it was, page for page
 //   • the PDF (when jspdf is installed — MR_LIBS=<dir holding node_modules>):
-//     the pages come right after each innings' bowling, every page titled,
-//     no section of empty cards, drawn as vectors, a small file
+//     the line & length by bowler on the bowling figures page, then a page of
+//     their own for each bowler with marked balls (bookmarked under their
+//     side's bowling), a short card for one with none, every page titled,
+//     drawn as vectors, a small file (read back with ./pdf-spy.js)
 //
 //   MR_LIBS=<dir> node test/cricket/pitch-map-report-test.js
 const path = require('path');
@@ -126,83 +130,66 @@ function pdfSuite(ctx){
   console.log('\n######## the PDF ########');
   const jspdf = lib('jspdf');
   if(!jspdf){ console.log('  SKIP  PDF checks — jspdf not installed (set MR_LIBS)'); return; }
-  // every text drawn, with its page; the page titles (drawn at y = 25)
-  function run(model){
-    const out = { texts: [], titles: {}, images: [], fills: [], pages: 0 };
-    function S(o){
-      const d = new jspdf.jsPDF(o), tx = d.text.bind(d), ai = d.addImage.bind(d), sf = d.setFillColor.bind(d);
-      d.setFillColor = function(r, g, b){ out.fills.push({ pg: d.internal.getCurrentPageInfo().pageNumber, c: [r, g, b].join() }); return sf.apply(null, arguments); };
-      d.text = function(t, x, yy){
-        const pg = d.internal.getCurrentPageInfo().pageNumber;
-        out.texts.push({ t: String(t), pg });
-        if(Math.abs(yy - 25) < 0.01) out.titles[pg] = String(t);
-        return tx.apply(null, arguments);
-      };
-      d.addImage = function(){ out.images.push(arguments[6]); return ai.apply(null, arguments); };
-      return d;
-    }
-    const doc = M.buildPdf(S, model, {});
-    out.pages = doc.getNumberOfPages();
-    out.flow = Object.keys(out.titles).map(Number).sort((a, b) => a - b).map(p => out.titles[p]);
-    out.on = (re) => out.texts.filter(x => re.test(out.titles[x.pg] || '')).map(x => x.t);
-    out.bytes = Buffer.from(doc.output('arraybuffer'));
-    return out;
-  }
+  const { spyPdf } = require('./pdf-spy');
+  // every text drawn (with its page, place and size), the fills, the bookmarks
+  const run = (model) => spyPdf(jspdf, M, model, {});
+  const flow = (r) => r.parts.map(p => p.title);
+  const bowlerPages = (r) => r.kids.map(k => k.pg);
+  const pitchSide = (r) => r.texts.some(x => x.size === 6.4 && (x.t === 'OFF SIDE' || x.t === 'LEG SIDE'));
+  const opp = (k) => k === 'A' ? 'B' : 'A';
+  const markedOf = (innings) => innings.reduce((a, i) => a.concat(i.bowling.filter(w => w.pitch && w.pitch.a && w.pitch.a.mapped)), []);
   const mOn = M.buildModel(withSwitch(ctx.base, true));
   const on = run(mOn), off = run(M.buildModel(withSwitch(ctx.base, false)));
   const oldSnap = clone(ctx.base); delete oldSnap.pitchMap;
   const old = run(M.buildModel(oldSnap));
-  eq('off: the same pages and titles as an old match', [off.pages, off.flow], [old.pages, old.flow]);
-  eq('off: no pitch map page', off.flow.some(t => /^PITCH MAPS/.test(t)), false);
-  const pm = on.flow.filter(t => /^PITCH MAPS/.test(t));
-  eq('on: the old pages are all still there, in order, plus only the pitch map pages', on.flow.filter(t => !/^PITCH MAPS/.test(t)), off.flow);
-  eq('on: the page count grows by the pitch map pages only', on.pages - off.pages, pm.length);
-  eq('on: every page has its title (no blank page)', on.flow.length, on.pages - 1);
-  const lbl = (i) => i.label.toUpperCase(), sh = (k) => mOn.teams[k].short.toUpperCase(), opp = (k) => k === 'A' ? 'B' : 'A';
-  mOn.innings.forEach((inn, n) => {
-    // the bowling heading is a page title, or drawn under the batting when it fits there
-    const head = 'PITCH MAPS  ·  ' + sh(opp(inn.team)) + ' BOWLING  ·  ' + lbl(inn), bowlHead = 'BOWLING  ·  ' + sh(opp(inn.team)) + '  ·  ' + lbl(inn);
-    const pages = Object.keys(on.titles).map(Number);
-    const pmPages = pages.filter(p => on.titles[p].indexOf(head) === 0), first = Math.min(...pmPages), last = Math.max(...pmPages);
-    const bowlPages = on.texts.filter(x => x.t.indexOf(bowlHead) === 0).map(x => x.pg);
-    const nextTitle = n + 1 < mOn.innings.length ? 'SCORECARD  ·  ' + lbl(mOn.innings[n + 1]) : 'PLAYER PERFORMANCES';
-    const nextPg = pages.find(p => on.titles[p] === nextTitle);
-    eq(`inn ${inn.no}: the pitch maps follow that innings' bowling, on pages of their own, before what comes next`,
-      [pmPages.length > 0, bowlPages.length > 0 && Math.max(...bowlPages) === first - 1, last - first + 1 === pmPages.length, nextPg === last + 1],
-      [true, true, true, true]);
+  eq('off: the same pages and parts as an old match', [off.pages, flow(off)], [old.pages, flow(old)]);
+  eq('off: no pitch map anywhere (no bowler pages, no line & length, no pitch drawn)', [off.kids.length, off.has('Line & Length by Bowler'), pitchSide(off)], [0, false, false]);
+  const marked = markedOf(mOn.innings);
+  eq('on: the same parts, in the same order, as with it off', flow(on), flow(off));
+  eq('on: a page of their own for every bowler with marked balls, bookmarked under their side\'s bowling',
+    [on.kids.length, new Set(bowlerPages(on)).size, on.kids.map(k => k.title)], [marked.length, marked.length, marked.map(w => M.pdfSafe(w.name))]);
+  eq('on: the line & length of every side\'s bowlers, on its bowling figures page', on.count('Line & Length by Bowler'), mOn.innings.filter(i => markedOf([i]).length).length);
+  eq('on: every page has its title (no blank page)', Object.keys(on.titles).length, on.pages - 1);
+  mOn.innings.forEach((inn) => {
+    const bowl = on.parts.find(p => p.title === M.pdfSafe(inn.label + ' - ' + mOn.teams[opp(inn.team)].short + ' bowling'));
+    const next = on.parts[on.parts.indexOf(bowl) + 1];
+    const pgs = on.kids.filter(k => k.part === bowl.title).map(k => k.pg);
+    eq(`inn ${inn.no}: its bowlers' pages follow its bowling figures, one page each, before what comes next`,
+      [pgs.length, pgs.every((p, j) => !j || p === pgs[j - 1] + 1), pgs[0] > bowl.pg, !next || next.pg > pgs[pgs.length - 1]],
+      [markedOf([inn]).length, true, true, true]);
   });
-  const txt = on.on(/^PITCH MAPS/);
   const all = mOn.innings.reduce((a, i) => a.concat(i.bowling), []);
-  eq('every bowler of both sides has a card', all.every(w => txt.some(t => t.indexOf(M.pdfSafe(w.name)) === 0)), true);
-  eq('…with their saved bowling type, or "Bowling type not set"', [txt.includes('Right-arm off spin'), txt.includes('Left-arm orthodox'), txt.includes('Right-arm fast'),
-    txt.filter(t => t === 'Bowling type not set').length], [true, true, true, all.filter(w => !w.pitch.text).length]);
-  eq('…and their variations', [txt.includes('Variations: Doosra, Arm ball'), txt.includes('Variations: Googly, Top spinner')], [true, true]);
-  eq('how much of each spell was marked, as counted', all.filter(w => w.pitch.a.mapped).every(w => txt.includes(w.pitch.a.mapped + ' of ' + w.pitch.a.total + ' balls marked  ·  ' + w.pitch.a.coverage + '%')), true);
-  eq('the scale named on each card: spin for a spinner, pace for a quick', [txt.filter(t => /on the spin lengths$/.test(t)).length, txt.filter(t => /on the pace lengths$/.test(t)).length],
-    [all.filter(w => w.pitch.a.mapped && w.pitch.kind === 'spin').length, all.filter(w => w.pitch.a.mapped && w.pitch.kind !== 'spin').length]);
-  eq('the spin scale\'s own last length, "Short ball", on a spinner\'s rail', txt.includes('SHORT BALL'), true);
-  // each length in its own colour, the one the screen gives it (the rail's bar), on every pitch page with a map
+  eq('every bowler of both sides has a section of their own: their page, or a card when none of their balls was marked',
+    all.every(w => on.texts.some(x => x.t.indexOf(M.pdfSafe(w.name)) === 0 && x.size >= 12)), true);
+  eq('…with their saved bowling type, or "Bowling profile not recorded"', [on.has('Right-arm off spin'), on.has('Left-arm orthodox'), on.has('Right-arm fast'),
+    on.count('Bowling profile not recorded')], [true, true, true, all.filter(w => !w.pitch.text).length]);
+  eq('…and their variations', [on.has('Variations: Doosra, Arm ball'), on.has('Variations: Googly, Top spinner')], [true, true]);
+  eq('how much of each spell was marked, as counted', marked.every(w => on.has(w.pitch.a.mapped + ' of ' + w.pitch.a.total + ' balls marked (' + w.pitch.a.coverage + '%)')), true);
+  eq('the scale named for each bowler: spin for a spinner, pace for a quick', [on.texts.filter(x => /SPIN SCALE/.test(x.t)).length, on.texts.filter(x => /PACE SCALE/.test(x.t)).length],
+    [marked.filter(w => w.pitch.kind === 'spin').length, marked.filter(w => w.pitch.kind !== 'spin').length]);
+  eq('the spin scale\'s own last length, "Short ball", on a spinner\'s rail', on.has('SHORT BALL'), true);
+  // each length in its own colour, the one the screen gives it (the rail's bar), on every bowler's page
   const tint = (hex) => [1, 3, 5].map(i => parseInt(hex.slice(i, i + 2), 16)).join();
-  const pmFills = on.fills.filter(f => /^PITCH MAPS/.test(on.titles[f.pg] || '')).map(f => f.c);
+  const pmFills = on.fills.filter(f => bowlerPages(on).includes(f.pg)).map(f => f.c);
   eq('every length its own colour, as on the screen (yorker … bouncer)', PM.LENGTH_ORDER.filter(id => PM.ZONE_TINT[id]).map(id => pmFills.includes(tint(PM.ZONE_TINT[id]))),
     PM.LENGTH_ORDER.filter(id => PM.ZONE_TINT[id]).map(() => true));
   eq('…and none of them on a page without a pitch map', off.fills.some(f => Object.values(PM.ZONE_TINT).map(tint).includes(f.c)), false);
-  eq('drawn as vectors: no picture embedded for a pitch map', on.images.filter(n => n !== 'brand' && !/^logo/.test(n || '')).length, 0);
+  eq('drawn as vectors: no picture embedded for a pitch map', on.images.filter(n => n.alias !== 'brand' && !/^logo/.test(n.alias || '')).length, 0);
   eq('a real PDF file, still small (' + Math.round(on.bytes.length / 1024) + ' KB)', [on.bytes.slice(0, 5).toString(), on.bytes.length < 1400 * 1024], ['%PDF-', true]);
 
-  // a bowler with no ball marked: the small card, saying so — nothing drawn for them
+  // a bowler with no ball marked: a short card that says so — no page, no map made up
   const part = clone(ctx.base); part.balls.forEach(b => { if(b.bowler === 'Yuvraj Desai') delete b.pitch; });
   const pmd = M.buildModel(withSwitch(part, true)), yd = pmd.innings.map(i => i.bowling.find(w => w.name === 'Yuvraj Desai')).find(Boolean);
-  const pt = run(pmd).on(/^PITCH MAPS/);
-  eq('a bowler nobody marked: a short card that says so, no map made up', [yd.pitch.a.mapped, pt.includes('None of the ' + yd.pitch.a.total + ' balls was marked on the pitch map'), pt.some(t => /^\d+ of \d+ balls marked/.test(t) && t.indexOf(yd.pitch.a.total + ' balls') > 0 && t.indexOf('0 of') === 0)], [0, true, false]);
-  // switch on but nothing marked and no bowler set up: no section of empty cards
+  const pt = run(pmd);
+  eq('a bowler nobody marked: a short card that says so, no page or map made up', [yd.pitch.a.mapped, pt.has('None of the ' + yd.pitch.a.total + ' balls was marked on the pitch map'),
+    pt.kids.some(k => k.title === 'Yuvraj Desai'), pt.has('Bowlers with no balls marked')], [0, true, false, true]);
+  // switch on but nothing marked and no bowler set up: the report reads as with it off
   const bare = clone(ctx.base); bare.balls.forEach(b => { delete b.pitch; });
   const bareRun = run(M.buildModel(withSwitch(bare, true, [])));
-  eq('on, nothing marked, no profile: no pitch map pages at all', [bareRun.pages, bareRun.flow.some(t => /^PITCH MAPS/.test(t))], [off.pages, false]);
+  eq('on, nothing marked, no profile: the report reads as with it off', [bareRun.pages, flow(bareRun), bareRun.kids.length, bareRun.texts.some(x => /pitch map/i.test(x.t))], [off.pages, flow(off), 0, false]);
   // switch on, no marks, but profiles saved: the profiles and figures, no map
   const profRun = run(M.buildModel(withSwitch(bare, true)));
-  const pr = profRun.on(/^PITCH MAPS/);
-  eq('on, nothing marked but profiles saved: short cards with the types, no pitch drawn', [profRun.flow.some(t => /^PITCH MAPS/.test(t)), pr.includes('Right-arm off spin'), pr.includes('OFF SIDE')], [true, true, false]);
+  eq('on, nothing marked but profiles saved: cards with the types, no pitch drawn', [profRun.kids.length, profRun.has('Right-arm off spin'), pitchSide(profRun), profRun.has('Line & Length by Bowler')], [0, true, false, false]);
   // an old saved match, opened with the switch on: builds, says nothing was marked
   let ok = true; try{ run(M.buildModel(withSwitch(makeMatch({ seed: 5 }), true))).bytes.length; }catch(e){ ok = false; console.log(e); }
   eq('an older match (no marks anywhere) still builds with the switch on', ok, true);

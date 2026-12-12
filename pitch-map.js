@@ -233,6 +233,18 @@
     if (!p) return [];
     return p.variations.map(function (v) { return variationOf(v).label; }).concat(p.extra);
   }
+  // How far a bowler's profile is set up. The arm and the type are the two
+  // answers every bowler has; variations are optional (many bowlers have
+  // none), so a profile with both is complete. A left-arm-only type
+  // (orthodox, wrist spin) carries its arm with it.
+  //   { state: 'none' | 'partial' | 'complete', missing: ['arm', 'type'] }
+  function profileStatus(p) {
+    p = cleanProfile(p);
+    var missing = [];
+    if (!p || !p.arm) missing.push('arm');
+    if (!p || !p.type) missing.push('type');
+    return { state: !p ? 'none' : (missing.length ? 'partial' : 'complete'), missing: missing };
+  }
 
   /* ================================================================
      4. A PITCH LOCATION
@@ -852,7 +864,7 @@
     var RETRY = [2000, 5000, 15000, 30000, 60000];
     function load(key) { try { var v = ST && JSON.parse(ST.getItem(key) || '{}'); return v && typeof v === 'object' && !Array.isArray(v) ? v : {}; } catch (e) { return {}; } }
     function save(key, v) { try { if (ST) ST.setItem(key, JSON.stringify(v)); } catch (e) { /* storage full: memory still has it */ } }
-    var cache = load(CK), outbox = load(OK), asked = {}, flushing = false, timer = null, step = 0, seq = 0, signedOutSaid = false;
+    var cache = load(CK), outbox = load(OK), asked = {}, inflight = {}, flushing = false, timer = null, step = 0, seq = 0, signedOutSaid = false;
     function keysOf(p) {
       var out = [];
       if (p && p.id) out.push('id:' + str(p.id));
@@ -860,26 +872,53 @@
       return out;
     }
     function changed() { if (opts.onChange) { try { opts.onChange(); } catch (e) { /* the page's own problem */ } } }
+    // A player with an id is decided by that id's own record once there is
+    // one (even "no profile"); the name is only a fallback before that, and
+    // never the record of another player who has the same name (another id).
     function get(p) {
-      var ks = keysOf(p);
-      for (var i = 0; i < ks.length; i++) { var c = cache[ks[i]]; if (c && c.profile) return cleanProfile(c.profile); }
+      var ks = keysOf(p), pid = p && p.id ? str(p.id) : '';
+      for (var i = 0; i < ks.length; i++) {
+        var c = cache[ks[i]];
+        if (!c) continue;
+        if (pid && i === 0) return c.profile ? cleanProfile(c.profile) : null;
+        if (pid && c.id && str(c.id) !== pid) continue;
+        if (c.profile) return cleanProfile(c.profile);
+      }
       return null;
     }
-    // looked up already (with or without a profile)?
-    function known(p) { var ks = keysOf(p); for (var i = 0; i < ks.length; i++) if (cache[ks[i]]) return true; return false; }
+    // looked up already (with or without a profile)? — by its id, when it has one
+    function known(p) {
+      var ks = keysOf(p);
+      if (p && p.id) return !!cache[ks[0]];
+      for (var i = 0; i < ks.length; i++) if (cache[ks[i]]) return true;
+      return false;
+    }
     function remember(p, profile, at) {
-      var rec = { profile: profile || null, at: at || Date.now() };
+      var rec = { profile: profile || null, at: at || Date.now(), id: p && p.id ? str(p.id) : null };
       keysOf(p).forEach(function (k) { cache[k] = rec; });
     }
+    // A player whose answer is still on its way (asked by another lookup — the
+    // whole side's, say) is not asked twice: the promise waits for that answer.
     function lookup(players, force) {
-      var want = (players || []).filter(function (p) {
-        if (!p || !(p.id || lower(p.name))) return false;
+      var waits = [], want = [];
+      (players || []).forEach(function (p) {
+        if (!p || !(p.id || lower(p.name)) || want.length >= 60) return;
         var k = keysOf(p)[0];
-        if (!force && asked[k]) return false;
+        if (!force && asked[k]) { if (inflight[k] && waits.indexOf(inflight[k]) < 0) waits.push(inflight[k]); return; }
         asked[k] = 1;
-        return true;
-      }).slice(0, 60);
-      if (!want.length || !opts.fetch || !opts.ownerUid || !opts.ownerUid()) return Promise.resolve(false);
+        want.push(p);
+      });
+      var waitOthers = function (v) { return waits.length ? Promise.all(waits).then(function () { return v; }) : v; };
+      if (!want.length || !opts.fetch || !opts.ownerUid || !opts.ownerUid()) {
+        want.forEach(function (p) { delete asked[keysOf(p)[0]]; });
+        return Promise.resolve(waitOthers(false));
+      }
+      var ks = want.map(function (p) { return keysOf(p)[0]; });
+      var req = ask(want).then(function (v) { ks.forEach(function (k) { if (inflight[k] === req) delete inflight[k]; }); return v; });
+      ks.forEach(function (k) { inflight[k] = req; });
+      return req.then(waitOthers);
+    }
+    function ask(want) {
       return opts.fetch(opts.url('/api/players/bowling/lookup'), {
         method: 'POST', headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ players: want.map(function (p) { return { id: p.id || null, name: str(p.name).trim() }; }) })
@@ -1105,23 +1144,29 @@
     function heroHtml(cur) {
       var b = cur && cur.bowler;
       if (!b || !b.name) return '<div class="pmap-hero-empty">No bowler set — choose who bowls this over (Set / Change Bowler, or Bowl below).</div>';
-      var prof = host.profiles.get(b), txt = profileText(prof), vars = variationLabels(prof);
+      var prof = host.profiles.get(b), txt = profileText(prof), vars = variationLabels(prof), st = profileStatus(prof);
       var row = (host.bowlers() || []).filter(function (x) { return x.active; })[0];
+      var miss = st.missing.map(function (m) { return m === 'arm' ? 'arm' : 'type'; }).join(' & ');
+      var status = st.state === 'complete' ? '<span class="pmap-st pmap-st-ok" title="Arm and type saved on the player">✓ Profile saved</span>'
+        : st.state === 'partial' ? '<span class="pmap-st pmap-st-part" title="Saved, but not complete">Incomplete · ' + esc(miss) + ' missing</span>'
+          : '<span class="pmap-st pmap-st-none" title="No bowling profile saved for this player yet">Not set up</span>';
       return '<div class="pmap-av" style="--tc:' + esc(cur.color || '#ff7a00') + '">' + esc(initials(b.name)) + '</div>'
-        + '<div class="pmap-hero-m"><div class="pmap-hero-n">' + esc(b.name) + ' <span class="pmap-live"><i></i>BOWLING</span></div>'
+        + '<div class="pmap-hero-m"><div class="pmap-hero-n">' + esc(b.name) + ' <span class="pmap-live"><i></i>BOWLING</span>' + status + '</div>'
         + '<div class="pmap-hero-p">' + (txt ? esc(txt) : '<span class="pmap-dim">Bowling type not set yet</span>') + (row && row.fig ? ' <span class="pmap-fig">· ' + esc(row.fig) + '</span>' : '') + '</div>'
         + (vars.length ? '<div class="pmap-chips">' + vars.slice(0, 6).map(function (v) { return '<span class="pmap-chip">' + esc(v) + '</span>'; }).join('') + (vars.length > 6 ? '<span class="pmap-chip pmap-more">+' + (vars.length - 6) + '</span>' : '') + '</div>' : '')
         + '</div>'
-        + '<button type="button" class="pmap-btn ' + (prof ? 'pmap-soft' : 'pmap-cta') + '" data-pmap-prof="' + esc(b.name) + '" data-pmap-pid="' + esc(b.id || '') + '">' + (prof ? 'Edit' : '＋ Bowling type') + '</button>';
+        + '<button type="button" class="pmap-btn ' + (st.state === 'complete' ? 'pmap-soft' : 'pmap-cta') + '" data-pmap-prof="' + esc(b.name) + '" data-pmap-pid="' + esc(b.id || '') + '">'
+        + (st.state === 'complete' ? 'Edit' : st.state === 'partial' ? 'Complete profile' : '＋ Set up bowler') + '</button>';
     }
     function bowlersHtml() {
       var list = host.bowlers() || [];
       if (!list.length) return '';
       return list.map(function (b) {
-        var prof = host.profiles.get(b);
+        var prof = host.profiles.get(b), st = profileStatus(prof).state;
         return '<div class="pmap-bw' + (b.active ? ' on' : '') + '" role="listitem">'
           + '<div class="pmap-bw-av">' + esc(initials(b.name)) + '</div>'
-          + '<div class="pmap-bw-m"><b>' + esc(b.name) + '</b><span>' + esc(profileShort(prof) || 'Type not set') + '</span><span class="pmap-fig">' + esc(b.fig || '') + '</span></div>'
+          + '<div class="pmap-bw-m"><b>' + esc(b.name) + '</b><span><i class="pmap-sd pmap-sd-' + st + '" title="' + (st === 'complete' ? 'Profile saved' : st === 'partial' ? 'Profile incomplete' : 'Not set up') + '"></i>'
+          + esc(profileShort(prof) || 'Type not set') + '</span><span class="pmap-fig">' + esc(b.fig || '') + '</span></div>'
           + (b.active ? '<span class="pmap-bw-now">Bowling</span>' : '<button type="button" class="pmap-bw-go" data-pmap-bowl="' + esc(b.name) + '" data-pmap-pid="' + esc(b.id || '') + '" title="' + esc(b.name) + ' bowls now (the panel\'s own Set Bowler)">Bowl</button>')
           + '</div>';
       }).join('');
@@ -1670,22 +1715,30 @@
       if (t.hasAttribute('data-clearfor')) { var e3 = entryById(t.getAttribute('data-clearfor')); if (e3) { markEntry(e3, null); sh.sel = null; host.toast('Location removed — the ball itself is unchanged', 2500); renderSheet(); render(true); } return; }
     }
 
-    /* ---------------- the profile editor ---------------- */
-    var pf = { player: null, draft: null, then: null, touched: false };
+    /* ---------------- the profile editor ----------------
+       Two ways in: the card's Edit / Set up button (openProfile), and the
+       new-bowler setup (openSetup), which the panel opens by itself the
+       first time a bowler with no saved profile comes on. The setup asks
+       only what is still missing (a profile with the arm saved asks just
+       the type), and never holds up scoring: Skip, Esc or the next ball's
+       key closes it, and that key still scores. */
+    var pf = { player: null, draft: null, then: null, touched: false, setup: null, showAll: false, status: null };
     function ensureProf() {
       if (ui.prof && ui.prof.isConnected) return ui.prof;
       var ov = doc.createElement('div');
       ov.className = 'pmap-overlay pmap-prof-ov pmap-ui';
       ov.id = 'pmap-prof';
       ov.innerHTML = '<div class="pmap-sheet pmap-prof" role="dialog" aria-modal="true" aria-labelledby="pmap-prof-title">'
-        + '<div class="pmap-head"><div><div class="pmap-kicker">Bowler profile · kept on the player for every match</div><h3 id="pmap-prof-title"></h3></div><button type="button" class="pmap-x" data-pmap-close aria-label="Close">✕</button></div>'
-        + '<div class="pmap-psec"><div class="pmap-psec-t">Bowling arm</div><div class="pmap-seg" id="pmap-arm"><button type="button" data-arm="R">Right arm</button><button type="button" data-arm="L">Left arm</button></div></div>'
-        + '<div class="pmap-psec"><div class="pmap-psec-t">Bowling type</div><div class="pmap-types" id="pmap-types"></div>'
+        + '<div class="pmap-head"><div><div class="pmap-kicker" id="pmap-prof-kick">Bowler profile · kept on the player for every match</div><h3 id="pmap-prof-title"></h3></div><button type="button" class="pmap-x" data-pmap-close aria-label="Close">✕</button></div>'
+        + '<div class="pmap-plead" id="pmap-prof-lead" hidden></div>'
+        + '<div class="pmap-phave" id="pmap-prof-have" hidden></div>'
+        + '<div class="pmap-psec" id="pmap-psec-arm"><div class="pmap-psec-t">Bowling arm</div><div class="pmap-seg" id="pmap-arm"><button type="button" data-arm="R">Right arm</button><button type="button" data-arm="L">Left arm</button></div></div>'
+        + '<div class="pmap-psec" id="pmap-psec-type"><div class="pmap-psec-t">Bowling type</div><div class="pmap-types" id="pmap-types"></div>'
         + '<input type="text" id="pmap-type-other" class="pmap-in" maxlength="40" placeholder="Describe the bowling type" hidden></div>'
-        + '<div class="pmap-psec"><div class="pmap-psec-t">Variations <small>pick any — change them any time</small></div><div class="pmap-vars" id="pmap-vars"></div>'
+        + '<div class="pmap-psec" id="pmap-psec-vars"><div class="pmap-psec-t">Variations <small id="pmap-vars-hint">pick any — change them any time</small></div><div class="pmap-vars" id="pmap-vars"></div>'
         + '<div class="pmap-add"><input type="text" id="pmap-var-new" class="pmap-in" maxlength="30" placeholder="Add your own variation"><button type="button" class="pmap-btn pmap-soft" data-var-add>Add</button></div></div>'
         + '<div class="pmap-note pmap-pnote" id="pmap-prof-note"></div>'
-        + '<div class="pmap-pfoot"><button type="button" class="pmap-btn pmap-soft" data-pmap-close>Not now</button><button type="button" class="pmap-btn" data-pmap-save>Save profile</button></div>'
+        + '<div class="pmap-pfoot"><button type="button" class="pmap-btn pmap-soft" data-pmap-close id="pmap-prof-skip">Not now</button><button type="button" class="pmap-btn" data-pmap-save>Save profile</button></div>'
         + '</div>';
       doc.body.appendChild(ov);
       ui.prof = ov;
@@ -1694,38 +1747,114 @@
       ov.querySelector('#pmap-var-new').addEventListener('keydown', function (e2) { if (e2.key === 'Enter') { e2.preventDefault(); addCustomVar(); } });
       doc.addEventListener('keydown', function (ev) {
         if (!ov.classList.contains('show')) return;
-        if (ev.key === 'Escape') { ev.preventDefault(); closeProfile(); }
-        if (!/^(INPUT|TEXTAREA|SELECT)$/.test((ev.target && ev.target.tagName) || '')) ev.stopImmediatePropagation();
+        var inField = /^(INPUT|TEXTAREA|SELECT)$/.test((ev.target && ev.target.tagName) || '');
+        if (ev.key === 'Escape') { ev.preventDefault(); ev.stopImmediatePropagation(); closeProfile('esc'); return; }
+        if (inField) return;
+        if (pf.setup) {
+          // the new-bowler setup never holds up scoring: the next ball's key
+          // (a digit, W, S, U…) closes it as skipped and still goes to the panel
+          if (ev.ctrlKey || ev.metaKey || ev.altKey || ev.key.length !== 1 || ev.key === ' ') return;
+          closeProfile('key');
+          return;
+        }
+        ev.stopImmediatePropagation();
       }, true);
       return ov;
     }
     function fillDraft() {
       var cur = host.profiles.get(pf.player) || {};
       pf.draft = { arm: cur.arm || '', type: cur.type || '', typeOther: cur.typeOther || '', variations: (cur.variations || []).slice(), extra: (cur.extra || []).slice() };
-      ui.prof.querySelector('#pmap-prof-note').textContent = host.profiles.get(pf.player)
-        ? 'Saved on ' + pf.player.name + '\'s player profile — a change here applies to every later match.'
-        : 'Set it once — it loads by itself whenever ' + pf.player.name + ' bowls again, in any match or tournament.';
+      pf.status = profileStatus(host.profiles.get(pf.player));
+      // what the setup asks: only what the saved profile is missing (the
+      // variations too when none are saved — they stay optional)
+      var part = pf.status.state === 'partial';
+      pf.ask = { arm: !part || pf.status.missing.indexOf('arm') >= 0, type: !part || pf.status.missing.indexOf('type') >= 0,
+        vars: !part || !((cur.variations || []).length || (cur.extra || []).length) };
+      ui.prof.querySelector('#pmap-prof-note').textContent = pf.setup
+        ? 'Saved on ' + pf.player.name + '\'s player profile — asked once, never again in a later over, match or tournament. Change it any time from the bowler card.'
+        : host.profiles.get(pf.player)
+          ? 'Saved on ' + pf.player.name + '\'s player profile — a change here applies to every later match.'
+          : 'Set it once — it loads by itself whenever ' + pf.player.name + ' bowls again, in any match or tournament.';
     }
-    function openProfile(player, then) {
+    function openProfile(player, then, setup) {
       if (!player || !player.name) return;
       var ov = ensureProf();
       pf.player = { name: player.name, id: player.id || null };
       pf.then = then || null;
       pf.touched = false;
+      pf.setup = setup || null;
+      pf.showAll = false;
+      ov.classList.toggle('pmap-setup', !!pf.setup);
       ov.querySelector('#pmap-prof-title').textContent = player.name;
       ov.querySelector('#pmap-var-new').value = '';
+      var skip = ov.querySelector('#pmap-prof-skip');
+      skip.innerHTML = pf.setup ? 'Skip for now <kbd>Esc</kbd>' : 'Not now';
       fillDraft();
       renderProf();
       ov.classList.remove('show'); void ov.offsetWidth; ov.classList.add('show');
       var asked = pf.player;
       // what the server holds for this player (another laptop may have set it)
       host.profiles.lookup([asked], true).then(function (changed) {
-        if (changed && pf.player === asked && ov.classList.contains('show') && !pf.touched) { fillDraft(); renderProf(); }
+        if (changed && pf.player === asked && ov.classList.contains('show') && !pf.touched) {
+          fillDraft();
+          // set up meanwhile on another laptop: nothing left to ask
+          if (pf.setup && pf.status.state === 'complete') { closeProfile('done'); return; }
+          renderProf();
+        }
       });
     }
-    function closeProfile() { if (ui.prof) ui.prof.classList.remove('show'); pf.touched = false; }
+    // The new-bowler setup: opts { onSkip(player, how), onSave(player, profile) }.
+    // how: 'skip' (the button), 'esc', 'key' (the next ball's key), 'outside'.
+    function openSetup(player, opts) {
+      if (!player || !player.name || !on()) return false;
+      openProfile(player, opts && opts.onSave ? function (who, prof) { opts.onSave(who, prof); } : null, { onSkip: (opts && opts.onSkip) || null });
+      return true;
+    }
+    function setupOpen() { return !!(pf.setup && ui.prof && ui.prof.classList.contains('show')); }
+    function setupFor() { return setupOpen() ? { name: pf.player.name, id: pf.player.id, touched: pf.touched } : null; }
+    // how: 'esc' | 'key' | 'outside' | 'skip' | 'done' (nothing left to ask) | 'quiet' (the panel took it away)
+    function closeProfile(how) {
+      var setup = pf.setup, who = pf.player, open = !!(ui.prof && ui.prof.classList.contains('show'));
+      if (ui.prof) ui.prof.classList.remove('show');
+      pf.touched = false;
+      pf.setup = null;
+      if (open && setup && setup.onSkip && how !== 'done' && how !== 'quiet' && how !== 'saved') {
+        try { setup.onSkip(who, how || 'skip'); } catch (e) { /* the panel's own problem */ }
+      }
+    }
     function renderProf() {
       var ov = ui.prof, d = pf.draft;
+      // the setup asks only what is still missing; what is saved shows as a
+      // line above, one tap from changing
+      var st = pf.status || { state: 'none', missing: ['arm', 'type'] };
+      var partial = !!pf.setup && st.state === 'partial' && !pf.showAll;
+      var ask = partial && pf.ask ? pf.ask : { arm: true, type: true, vars: true };
+      var askArm = ask.arm, askType = ask.type, askVars = ask.vars;
+      ov.querySelector('#pmap-psec-arm').hidden = !askArm;
+      ov.querySelector('#pmap-psec-type').hidden = !askType;
+      ov.querySelector('#pmap-psec-vars').hidden = !askVars;
+      var kick = ov.querySelector('#pmap-prof-kick'), lead = ov.querySelector('#pmap-prof-lead'), have = ov.querySelector('#pmap-prof-have');
+      if (pf.setup) {
+        kick.textContent = st.state === 'partial' ? 'Bowler profile · finish setting up' : 'New bowler · set up once';
+        var miss = st.missing.map(function (m) { return m === 'arm' ? 'bowling arm' : 'bowling type'; });
+        lead.innerHTML = st.state === 'partial'
+          ? 'Only the missing answer is asked: <b>' + esc(miss.join(' and ')) + '</b>. Variations are optional.'
+          : 'First time <b>' + esc(pf.player.name) + '</b> bowls with the pitch map on. Pick the arm and the type — variations are optional.';
+        lead.hidden = false;
+        var saved = [];
+        var cur = host.profiles.get(pf.player);
+        if (partial && cur) {
+          if (!askArm && cur.arm) saved.push(cur.arm === 'L' ? 'Left arm' : 'Right arm');
+          if (!askType && cur.type) saved.push(typeOf(cur.type).id === 'other' ? (cur.typeOther || 'Other') : typeOf(cur.type).label);
+          if (!askVars) saved.push(variationLabels(cur).join(', '));
+        }
+        setHtml(have, saved.length ? '<span>Saved</span><b>' + esc(saved.join(' · ')) + '</b><button type="button" class="pmap-link" data-prof-all>Change</button>' : '');
+        have.hidden = !saved.length;
+      } else {
+        kick.textContent = 'Bowler profile · kept on the player for every match';
+        lead.hidden = true; have.hidden = true;
+      }
+      ov.querySelector('#pmap-vars-hint').textContent = pf.setup ? 'optional — pick any, or none' : 'pick any — change them any time';
       Array.prototype.forEach.call(ov.querySelectorAll('#pmap-arm [data-arm]'), function (b) { b.classList.toggle('on', b.getAttribute('data-arm') === d.arm); });
       var groups = [['pace', 'Pace'], ['spin', 'Spin'], ['', 'Other']];
       setHtml(ov.querySelector('#pmap-types'), groups.map(function (g) {
@@ -1751,11 +1880,12 @@
     }
     function onProfClick(ev) {
       var ov = ui.prof;
-      if (ev.target === ov) { closeProfile(); return; }
+      if (ev.target === ov) { closeProfile('outside'); return; }
       var t = ev.target.closest ? ev.target.closest('button') : null;
       if (!t) return;
       var d = pf.draft;
-      if (t.hasAttribute('data-pmap-close')) { closeProfile(); return; }
+      if (t.hasAttribute('data-pmap-close')) { closeProfile('skip'); return; }
+      if (t.hasAttribute('data-prof-all')) { pf.showAll = true; renderProf(); return; }
       if (t.hasAttribute('data-arm')) {
         d.arm = d.arm === t.getAttribute('data-arm') ? '' : t.getAttribute('data-arm');
         // a left-arm-only type does not stay on a right-arm bowler
@@ -1775,10 +1905,12 @@
       if (t.hasAttribute('data-var-add')) { addCustomVar(); return; }
       if (t.hasAttribute('data-pmap-save')) {
         var clean = cleanProfile(d);
-        if (!clean) { host.toast('Pick the arm or the type first — or "Not now"', 2600); return; }
+        if (!clean) { host.toast('Pick the arm or the type first — or "' + (pf.setup ? 'Skip for now' : 'Not now') + '"', 2600); return; }
         host.profiles.set(pf.player, clean);
         var who = pf.player, then = pf.then;
-        closeProfile();
+        // the panel keeps this match's copy of the profile (its report shows it)
+        if (host.profileSaved) { try { host.profileSaved(who, clean); } catch (e) { /* the panel's own problem */ } }
+        closeProfile('saved');
         render(true);
         if (sh.open) renderSheet();
         if (then) then(who, clean);
@@ -1842,10 +1974,19 @@
       openProfile: openProfile,
       remoteView: remoteView,
       remoteMark: remoteMark,
-      // a new bowler: their profile comes from the server once (never a prompt)
-      bowlerSet: function (p) { if (p && p.name && on()) host.profiles.lookup([p]).then(function () { render(true); }); },
+      // a new bowler: their profile comes from the server once; the promise
+      // settles when that answer is in (the panel then decides on the setup)
+      bowlerSet: function (p) {
+        if (!(p && p.name && on())) return Promise.resolve(false);
+        return Promise.resolve(host.profiles.lookup([p])).then(function (r) { render(true); return r; }, function () { return false; });
+      },
       sheetOpen: function () { return sh.open; },
       profileOpen: function () { return !!(ui.prof && ui.prof.classList.contains('show')); },
+      // the new-bowler setup (the panel opens it; it asks only what is missing)
+      openSetup: openSetup,
+      setupOpen: setupOpen,
+      setupFor: setupFor,
+      closeSetup: function () { if (setupOpen()) closeProfile('quiet'); },
       lastDelivery: lastDelivery,
       // the quick popup after a ball scored on the laptop
       openQuick: openQuick,
@@ -2102,6 +2243,25 @@
     '.pmap-pnote{margin:0;}',
     '.pmap-psec-t{font-size:11px;font-weight:900;letter-spacing:.12em;text-transform:uppercase;color:var(--text-dim,#8892a6);}',
     '.pmap-psec-t small{letter-spacing:0;text-transform:none;font-weight:600;}',
+    /* the new-bowler setup: what it asks, what is saved already, the completion status */
+    '.pmap-plead{font-size:13px;line-height:1.45;color:var(--text,#f2f4f8);opacity:.9;margin-top:-4px;}',
+    '.pmap-phave{display:flex;align-items:center;gap:8px;flex-wrap:wrap;padding:8px 12px;border-radius:12px;background:rgba(34,197,94,.08);border:1px solid rgba(34,197,94,.28);font-size:12.5px;}',
+    '.pmap-phave span{font-size:10.5px;font-weight:900;letter-spacing:.12em;text-transform:uppercase;color:#4ade80;}',
+    '.pmap-ui .pmap-link{margin-left:auto;padding:3px 10px;border-radius:999px;border:1px solid rgba(255,255,255,.16);background:transparent;color:var(--text,#f2f4f8);font-size:11.5px;font-weight:800;cursor:pointer;}',
+    '.pmap-pfoot kbd{margin-left:6px;padding:1px 6px;border-radius:6px;font:700 10.5px system-ui,sans-serif;background:rgba(255,255,255,.1);border:1px solid rgba(255,255,255,.14);}',
+    '.pmap-st{display:inline-flex;align-items:center;padding:2px 8px;border-radius:999px;font-size:9.5px;font-weight:900;letter-spacing:.06em;text-transform:uppercase;border:1px solid transparent;}',
+    '.pmap-st-ok{background:rgba(34,197,94,.12);color:#4ade80;border-color:rgba(34,197,94,.32);}',
+    '.pmap-st-part{background:rgba(245,158,11,.13);color:#fbbf24;border-color:rgba(245,158,11,.4);}',
+    '.pmap-st-none{background:rgba(148,163,184,.12);color:#cbd5e1;border-color:rgba(148,163,184,.32);}',
+    '.pmap-sd{display:inline-block;width:7px;height:7px;border-radius:50%;margin-right:5px;vertical-align:1px;background:#94a3b8;}',
+    '.pmap-sd-complete{background:#22c55e;}',
+    '.pmap-sd-partial{background:#f59e0b;}',
+    'html[data-theme="light"] .pmap-plead{color:#0f172a;}',
+    'html[data-theme="light"] .pmap-phave span,html[data-theme="light"] .pmap-st-ok{color:#15803d;}',
+    'html[data-theme="light"] .pmap-st-part{color:#b45309;}',
+    'html[data-theme="light"] .pmap-st-none{color:#475569;}',
+    'html[data-theme="light"] .pmap-ui .pmap-link{border-color:rgba(15,23,42,.18);color:#0f172a;}',
+    'html[data-theme="light"] .pmap-pfoot kbd{background:rgba(15,23,42,.06);border-color:rgba(15,23,42,.14);}',
     '.pmap-types{display:grid;grid-template-columns:repeat(4,1fr);gap:7px;}',
     '.pmap-tg{grid-column:1/-1;font-size:10px;font-weight:800;letter-spacing:.14em;text-transform:uppercase;color:var(--text-dim,#8892a6);margin-top:2px;}',
     '.pmap-ui .pmap-type{display:flex;flex-direction:column;align-items:flex-start;gap:2px;padding:9px 10px;border-radius:13px;border:1px solid rgba(255,255,255,.1);background:rgba(255,255,255,.04);color:var(--text,#f2f4f8);cursor:pointer;text-align:left;transition:all .2s cubic-bezier(.2,.8,.2,1);}',
@@ -2167,7 +2327,7 @@
     configure: configure,
     lineZone: lineZone, lengthZone: lengthZone, classifyLine: classifyLine, classifyLength: classifyLength, classify: classify, offOffset: offOffset,
     typeOf: typeOf, variationOf: variationOf, cleanProfile: cleanProfile, groupOf: groupOf,
-    profileText: profileText, profileShort: profileShort, variationLabels: variationLabels,
+    profileText: profileText, profileShort: profileShort, variationLabels: variationLabels, profileStatus: profileStatus,
     cleanPitch: cleanPitch, samePitch: samePitch, describe: describe,
     factsOf: factsOf, outcomeOf: outcomeOf, outcomeColor: outcomeColor, resultText: resultText, ballGlyph: ballGlyph, batRunsOf: batRunsOf,
     isDelivery: isDelivery, isRegulation: isRegulation, phaseKeyOf: phaseKeyOf,

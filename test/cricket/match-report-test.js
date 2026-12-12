@@ -10,9 +10,13 @@
 //     they faced; every player of both XIs: batting, bowling, fielding
 //   • a four-innings match (a Test): each innings, each batter's two wheels
 //   • the real Excel + PDF files (when exceljs / jspdf are installed — set
-//     MR_LIBS=<dir holding node_modules> to point at them): the page flow,
-//     a card + wheel for every batter of both sides, the second innings
-//     there, no wheel invented for a batter without placed shots
+//     MR_LIBS=<dir holding node_modules> to point at them; the PDF is read
+//     back with ./pdf-spy.js): the flow of parts (its bookmarks), every page
+//     titled and none blank, the brand only in the corners (the clean logo
+//     top left, never stretched, no frame of its own; the name bottom left;
+//     "Page x of n" bottom right), no tiny text, a card + wheel for every
+//     batter of both sides, the second innings there, no wheel invented for
+//     a batter without placed shots, "-" (never 0) for what was not recorded
 //   • both panels: the Session card, Excel / PDF / Both buttons, and the
 //     automatic download the moment the match ends (once, after the last
 //     wagon wheel is placed, never for an old match just opened)
@@ -240,66 +244,86 @@ async function filesSuite(ctx){
   }
   if(!jspdf){ console.log('  SKIP  PDF checks — jspdf not installed (set MR_LIBS)'); }
   else {
+    const { spyPdf, pngInfo, EMPTY_WHEEL } = require('./pdf-spy');
     const doc = M.buildPdf(jspdf.jsPDF, ctx.m, imgs);
     const buf = Buffer.from(doc.output('arraybuffer'));
-    const titlesOf = (model) => { const tt = []; function S(o){ const d = new jspdf.jsPDF(o); const tx = d.text.bind(d); d.text = function(t, x, yy){ if(Math.abs(yy - 25) < 0.01) tt.push(String(t)); return tx.apply(null, arguments); }; return d; } const dd = M.buildPdf(S, model, imgs); return { tt, pages: dd.getNumberOfPages() }; };
-    const flow = titlesOf(ctx.m);
-    const lbl = (i) => i.label.toUpperCase(), sh = (k) => ctx.m.teams[k].short.toUpperCase(), opp = (k) => k === 'A' ? 'B' : 'A';
-    const want = ['MATCH SUMMARY'].concat(...ctx.m.innings.map(i => ['SCORECARD  ·  ' + lbl(i), 'BATTING  ·  ' + sh(i.team) + '  ·  ' + lbl(i), 'BOWLING  ·  ' + sh(opp(i.team)) + '  ·  ' + lbl(i)]), ['PLAYER PERFORMANCES', 'PLAYER OF THE MATCH', 'RESULT & MATCH RECORDS']);
-    const firsts = flow.tt.filter(t => !/CONTINUED/.test(t));
-    eq('PDF: the flow — summary, then per innings scorecard → batting (with wheels) → bowling, then players, player of the match, result', firsts.filter(t => want.includes(t) || /^BOWLING/.test(t) === false).filter(t => want.includes(t)), want.filter(t => !/^BOWLING/.test(t) || firsts.includes(t)));
-    eq('PDF: …both innings there (the second is not left out)', ctx.m.innings.every(i => firsts.includes('SCORECARD  ·  ' + lbl(i)) && firsts.includes('BATTING  ·  ' + sh(i.team) + '  ·  ' + lbl(i))), true);
-    eq('PDF: every page has its title, page count ' + flow.pages, flow.tt.length, flow.pages - 1);
+    const R = spyPdf(jspdf, M, ctx.m, imgs);
+    const sh = (k) => ctx.m.teams[k].short, opp = (k) => k === 'A' ? 'B' : 'A';
+    // the flow, read from the report's bookmarks: its parts, in order
+    const wantParts = ['Match summary', 'Innings Overview'].concat(...ctx.m.innings.map(i => [i.label + ' - ' + sh(i.team) + ' batting', i.label + ' - ' + sh(opp(i.team)) + ' bowling']), ['Player Performances', 'Match records']);
+    eq('PDF: the flow — summary, innings overview, then per innings its batting → its bowling, then the players and the match records', R.parts.map(p => p.title), wantParts.map(M.pdfSafe));
+    eq('PDF: …in page order, the summary alone on page 1', [R.parts.every((p, i) => !i || p.pg >= R.parts[i - 1].pg), R.parts[0].pg, R.parts[1].pg], [true, 1, 2]);
+    eq('PDF: …both innings there (the second is not left out)', ctx.m.innings.every(i => R.parts.some(p => p.title === M.pdfSafe(i.label + ' - ' + sh(i.team) + ' batting'))), true);
+    const perPage = Array.from({ length: R.pages }, (_, i) => R.texts.filter(x => x.pg === i + 1).length);
+    eq('PDF: every page but the cover opens with its title (a part\'s, or the running one), page count ' + R.pages, Object.keys(R.titles).length, R.pages - 1);
+    eq('PDF: no page is left with only a title (no blank pages)', perPage.every(n => n >= 10), true);
     eq('PDF: a real PDF file', buf.slice(0, 5).toString(), '%PDF-');
-    const seen = { logos: 0, texts: [] };
-    function Spy(o){ const d = new jspdf.jsPDF(o); const ai = d.addImage.bind(d), tx = d.text.bind(d);
-      d.addImage = function(){ if(arguments[6] === 'brand') seen.logos++; return ai.apply(null, arguments); };
-      d.text = function(t){ seen.texts.push(String(t)); return tx.apply(null, arguments); };
-      return d; }
-    const sd = M.buildPdf(Spy, ctx.m, imgs);
-    eq('PDF: the All Sports Live logo + name on every page', [seen.logos, seen.texts.filter(t => t === 'ALL SPORTS LIVE').length], [sd.getNumberOfPages(), sd.getNumberOfPages()]);
+    // the brand stays in the corners: the logo small at the top left, the name bottom left, the page number bottom right
+    const brand = R.images.filter(im => im.alias === 'brand');
+    eq('PDF: the All Sports Live logo + name on every page', [brand.length, new Set(brand.map(b => b.pg)).size, R.count('ALL SPORTS LIVE')], [R.pages, R.pages, R.pages]);
+    eq('PDF: …the logo small in the top left corner, above the header line (never over the content)', brand.every(b => b.x === 15 && b.y >= 5 && b.y + b.h <= 18.5 && b.w <= 14 && b.h <= 10), true);
+    eq('PDF: …the name bottom left and "Page x of n" on every page',
+      [R.texts.filter(x => x.t === 'ALL SPORTS LIVE').every(x => x.x === 15 && x.y > 280), Array.from({ length: R.pages }, (_, i) => R.has('Page ' + (i + 1) + ' of ' + R.pages)).every(Boolean)], [true, true]);
+    const logo = pngInfo(Buffer.from(String(brand[0].data).split(',')[1], 'base64'));
+    const white = (c) => c[0] >= 245 && c[1] >= 245 && c[2] >= 245 && c[3] === 255;
+    eq('PDF: …the clean logo: a PNG with no frame or rounded corners of its own (white to its very edge), drawn whole, never stretched',
+      [String(brand[0].data).indexOf('data:image/png;base64,') === 0, !!logo.ring && logo.ring.every(white), brand.every(b => Math.abs(b.w / b.h - logo.w / logo.h) < 0.01)], [true, true, true]);
+    eq('PDF: no tiny text (nothing under 6.4 pt)', Math.min(...R.texts.map(x => x.size)) >= 6.4, true);
     const al = [];
     function Spy2(o){ const d = new jspdf.jsPDF(o); const ai = d.addImage.bind(d); d.addImage = function(){ al.push(arguments[6]); return ai.apply(null, arguments); }; return d; }
     M.buildPdf(Spy2, ctx.m, Object.assign({}, imgs, { logos: { A: png, B: png } }));
     eq('PDF: both team logos go in the team badges', [al.includes('logoA'), al.includes('logoB')], [true, true]);
-    seen.texts.length = 0;
+    // who did not bat, under each innings — and while the match is on, who is yet to bat
     const tbPdf = JSON.parse(JSON.stringify(ctx.m));
     tbPdf.innings[0].toBat = ['Yogesh Shinde']; tbPdf.innings[1].toBat = ['Rohit Bhere'];
-    M.buildPdf(Spy, tbPdf, imgs);
-    eq('PDF: "To bat:" under each innings — both teams', [seen.texts.filter(t => t === 'To bat:').length, seen.texts.some(t => /Yogesh Shinde/.test(t)), seen.texts.some(t => /Rohit Bhere/.test(t))], [2, true, true]);
-    seen.texts.length = 0; M.buildPdf(Spy, ctx.m, imgs);
-    eq('PDF: officials are the two captains only', [seen.texts.filter(t => t === 'Captain').length, seen.texts.some(t => /Umpire|Scorer/.test(t))], [2, false]);
+    const TB = spyPdf(jspdf, M, tbPdf, imgs);
+    eq('PDF: "Did not bat:" under each innings — both teams', [TB.count('Did not bat:'), TB.texts.some(t => /Yogesh Shinde/.test(t.t)), TB.texts.some(t => /Rohit Bhere/.test(t.t))], [2, true, true]);
+    tbPdf.meta.result = '';
+    const TL = spyPdf(jspdf, M, tbPdf, imgs);
+    eq('PDF: …while the match is on, the side batting now has "Yet to bat:"', [TL.count('Did not bat:'), TL.count('Yet to bat:')], [1, 1]);
+    eq('PDF: officials are the two captains only', [R.count('Captain'), R.texts.some(t => /Umpire|Scorer/.test(t.t))], [2, false]);
     const odd = M.buildModel(Object.assign(makeMatch({ seed: 5 }), {}));
     odd.innings[0].batting[0].name = 'राहुल “Rocket” Sharma';
     let ok = true; try{ M.buildPdf(jspdf.jsPDF, odd, {}).output('arraybuffer'); }catch(e){ ok = false; }
     eq('PDF: names outside the PDF font never break it', ok, true);
     eq('PDF: …and come out readable', M.pdfSafe('राहुल “Rocket” Sharma — c †Raj'), ' "Rocket" Sharma - c Raj');
-    // every batter's card + wheel
-    const tx2 = [], imgs2 = [];
-    function Spy3(o){ const d = new jspdf.jsPDF(o); const tx = d.text.bind(d), ai = d.addImage.bind(d); d.text = function(t){ tx2.push(String(t)); return tx.apply(null, arguments); }; d.addImage = function(){ imgs2.push(arguments[6]); return ai.apply(null, arguments); }; return d; }
-    M.buildPdf(Spy3, ctx.m, imgs);
+    // every batter's card with their own wheel; each side's scoring areas; the player of the match's own
     const bats = ctx.m.innings.reduce((a, i) => a.concat(i.batting.filter(b => b.balls > 0 || b.runs > 0 || b.out).map(b => ({ b, i }))), []);
     const withWheel = bats.filter(x => x.b.wheel.mapped);
     const starW = (ctx.m.star.innings || []).filter(si => si.bat.wheel.mapped);
-    eq(`PDF: a wagon wheel for every batter with placed shots, both sides (${withWheel.length}) + the player of the match's own`, tx2.filter(t => t === 'RIGHT-HANDED' || t === 'LEFT-HANDED').length, withWheel.length + starW.length);
-    eq('PDF: …each in the batter\'s own hand', tx2.filter(t => t === 'LEFT-HANDED').length, withWheel.filter(x => x.b.wheel.hand === 'L').length + starW.filter(si => si.bat.wheel.hand === 'L').length);
-    eq('PDF: …a card for every batter who batted, both sides', bats.every(x => tx2.some(t => t.indexOf(M.pdfSafe(x.b.name)) === 0)), true);
-    eq('PDF: …drawn as vectors (no wheel pictures embedded)', imgs2.filter(n => n !== 'brand' && !/^logo/.test(n || '')).length, 0);
-    eq('PDF: every player of both XIs on the performances page', ['A', 'B'].every(k => ctx.m.teams[k].players.every(p => tx2.some(t => t.indexOf(M.pdfSafe(p.name)) === 0))), true);
-    eq('PDF: did-not-bat players marked DNB', tx2.filter(t => t === 'DNB').length, ['A', 'B'].reduce((n, k) => n + ctx.m.players[k].filter(p => !p.bat.length && ctx.m.innings.some(i => i.team === k)).length, 0));
-    eq('PDF: the player of the match spotlight', [tx2.includes('PLAYER OF THE MATCH'), tx2.filter(t => t === M.pdfSafe(ctx.m.star.name)).length > 0], [true, true]);
-    eq('PDF: no page is left with only a title (no blank pages)', flow.tt.length === flow.pages - 1, true);
-    const size = Buffer.from(M.buildPdf(jspdf.jsPDF, ctx.m, imgs).output('arraybuffer')).length;
-    eq('PDF: a small file (' + Math.round(size / 1024) + ' KB)', size < 1200 * 1024, true);
+    const sides = ctx.m.innings.filter(i => i.wheel && i.wheel.mapped);
+    const drawn = R.wheels.filter(w => !w.empty);
+    eq(`PDF: a wagon wheel for every batter with placed shots, both sides (${withWheel.length}), each side's scoring areas (${sides.length}) and the player of the match's own`, drawn.length, withWheel.length + sides.length + starW.length);
+    eq('PDF: …each in the batter\'s own hand; a side\'s scoring areas in the right-hander\'s view',
+      [drawn.filter(w => w.hand === 'L').length, R.wheels.filter(w => w.view).length, R.wheels.filter(w => w.view).every(w => w.hand === 'R')],
+      [withWheel.filter(x => x.b.wheel.hand === 'L').length + starW.filter(si => si.bat.wheel.hand === 'L').length, sides.length, true]);
+    const noShot = bats.filter(x => !x.b.wheel.mapped && x.i.batting.some(b => b.wheel.mapped));
+    eq('PDF: …the same card for every batter: one with no placed shot gets an empty wheel that says why, nothing drawn on it',
+      [R.wheels.filter(w => w.empty).length, R.wheels.filter(w => w.empty).every(w => EMPTY_WHEEL.includes(w.empty))], [noShot.length, true]);
+    eq('PDF: …a card for every batter who batted, both sides', bats.every(x => R.texts.some(t => t.t.indexOf(M.pdfSafe(x.b.name)) === 0)), true);
+    eq('PDF: …drawn as vectors (no wheel pictures embedded)', R.images.filter(n => n.alias !== 'brand' && !/^logo/.test(n.alias || '')).length, 0);
+    eq('PDF: every player of both XIs on the performances page', ['A', 'B'].every(k => ctx.m.teams[k].players.every(p => R.texts.some(t => t.t.indexOf(M.pdfSafe(p.name)) === 0))), true);
+    eq('PDF: did-not-bat players marked DNB', R.count('DNB'), ['A', 'B'].reduce((n, k) => n + ctx.m.players[k].filter(p => !p.bat.length && ctx.m.innings.some(i => i.team === k)).length, 0));
+    eq('PDF: the player of the match on the cover, on their card and in the match records', [R.has('PLAYER OF THE MATCH'), R.has('Player of the Match'), R.has(M.pdfSafe(ctx.m.star.name))], [true, true, true]);
+    const fowPages = [...new Set(R.texts.filter(x => /^\d+-\d+$/.test(x.t)).map(x => x.pg))];
+    eq('PDF: a table that runs on to the next page repeats its header there (fall of wickets)', fowPages.every(p => R.texts.some(x => x.pg === p && x.t === 'Batter out')), true);
+    eq('PDF: a small file (' + Math.round(buf.length / 1024) + ' KB)', buf.length < 1200 * 1024, true);
     // a match without placed shots: numbers only, and it says why
-    const tx3 = [];
-    function Spy4(o){ const d = new jspdf.jsPDF(o); const tx = d.text.bind(d); d.text = function(t){ tx3.push(String(t)); return tx.apply(null, arguments); }; return d; }
-    const nd = M.buildPdf(Spy4, ctx.none, {});
-    eq('PDF: a match without wagon wheel shots still builds — no batter wheel invented', [nd.getNumberOfPages() > 5, tx3.filter(t => t === 'RIGHT-HANDED' || t === 'LEFT-HANDED').length], [true, 0]);
-    eq('PDF: …each batter with runs says their shots were not placed', tx3.filter(t => /Shot locations not recorded - no wagon wheel/.test(t)).length, ctx.none.innings.reduce((n, i) => n + i.batting.filter(b => b.runs > 0).length, 0));
+    const N = spyPdf(jspdf, M, ctx.none, {});
+    eq('PDF: a match without wagon wheel shots still builds — no wheel invented', [N.pages > 5, N.wheels.length], [true, 0]);
+    eq('PDF: …each innings says there are no wheels, and lists what every ball faced produced',
+      N.texts.filter(t => /^Shot locations were not recorded for this innings/.test(t.t)).length, ctx.none.innings.filter(i => i.batting.some(b => b.balls > 0 || b.runs > 0 || b.out)).length);
+    // an old match with no ball-by-ball record: what it never recorded shows "-", never 0
+    const oldSnap = makeMatch({ seed: 7 }); oldSnap.balls = []; delete oldSnap.hands;
+    const om = M.buildModel(oldSnap), O = spyPdf(jspdf, M, om, {});
+    const unk = '"-" = not recorded: it needs the ball-by-ball record.';
+    eq('PDF: an old match without the ball-by-ball record builds; what it never recorded shows "-", never 0',
+      [O.pages > 5, O.count(unk), O.has('The run progression needs the ball-by-ball record, which this match does not have.'), R.count(unk), O.wheels.length],
+      [true, om.innings.length, true, 0, 0]);
     // a Test: every innings
-    const tf = titlesOf(ctx.test);
-    eq('PDF: a four-innings match — scorecard and batting pages for all four innings', ['FIRST', 'SECOND', 'THIRD', 'FOURTH'].every(o => tf.tt.includes('SCORECARD  ·  ' + o + ' INNINGS') && tf.tt.some(t => new RegExp('^BATTING .* ' + o + ' INNINGS$').test(t))), true);
+    const tf = spyPdf(jspdf, M, ctx.test, imgs);
+    eq('PDF: a four-innings match — batting and bowling for all four innings', ['First', 'Second', 'Third', 'Fourth'].map(o => ['batting', 'bowling'].map(k => tf.parts.some(p => p.title.indexOf(o + ' Innings - ') === 0 && p.title.endsWith(' ' + k)))),
+      [[true, true], [true, true], [true, true], [true, true]]);
   }
 }
 
