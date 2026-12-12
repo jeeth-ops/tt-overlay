@@ -5771,7 +5771,7 @@
       }
       fill(colOf(k)); doc.circle(x, y, r, 'F');
       var ini = initials(m.teams[k]);
-      T(ini, x, y + r * 0.3, { size: r * (ini.length > 3 ? 1.25 : 1.6), bold: true, color: C.white, align: 'center' });
+      T(ini, x, y + r * 0.3, { size: Math.max(6.4, r * (ini.length > 3 ? 1.25 : 1.6)), bold: true, color: C.white, align: 'center' });
     };
     // a small rounded label; x is its left edge (its right edge with o.right), yy its middle
     var pill = function (text, x, yy, o) {
@@ -6178,6 +6178,9 @@
        mirrored, so the off side is always on the left. A ball nobody marked
        is not drawn anywhere. */
     var PMOD = m.pitch && m.pitch.on ? pitchModule() : null;
+    // switched on but never used (no ball marked, no bowler set up): the report reads as with it off
+    if (PMOD && !m.innings.some(function (i) { return i.bowling.some(function (w) { return w.pitch && ((w.pitch.a && w.pitch.a.mapped) || w.pitch.text || w.pitch.profile); }); })) PMOD = null;
+    var pitchOf = function (w) { return PMOD ? w.pitch : null; };
     var PC = { grass: [44, 122, 46], strip: [228, 204, 156], band: [214, 187, 133], edge: [190, 160, 104], crease: [255, 255, 255],
       lane: [246, 232, 200], ink: [92, 64, 26] };
     var PY0 = -0.9, PY1 = 14.2; // metres shown: just behind the stumps, to a bouncer's length
@@ -6517,9 +6520,9 @@
       });
     };
     // a bowler in brief (no ball of theirs marked, or the pitch map off): the figures, the profile, the batters they dismissed
-    var bowlCardH = function (w) { return 38 + (w.pitch ? 9.5 : 0) + Math.max(1, w.victims.length) * 4.8; };
+    var bowlCardH = function (w) { return 38 + (pitchOf(w) ? 9.5 : 0) + Math.max(1, w.victims.length) * 4.8; };
     var bowlCard = function (inn, w, x, yy, wd, h) {
-      var oppK = inn.team === 'A' ? 'B' : 'A', c = colOf(oppK), star2 = isStar(oppK, w.name), pm = w.pitch;
+      var oppK = inn.team === 'A' ? 'B' : 'A', c = colOf(oppK), star2 = isStar(oppK, w.name), pm = pitchOf(w);
       fill(C.white); draw(star2 ? C.gold : C.line); doc.setLineWidth(star2 ? 0.45 : 0.25); doc.roundedRect(x, yy, wd, h - 3, 1.5, 1.5, 'FD');
       fill(c); doc.rect(x, yy + 2, 1.2, h - 7, 'F');
       T(w.name + (w.captain ? ' (c)' : ''), x + 4, yy + 7, { size: 12, bold: true, color: C.ink, maxW: wd - 38 });
@@ -6723,7 +6726,7 @@
         { h: 'W', w: 10, align: 'right' }, { h: 'Econ', w: 15, align: 'right' }, { h: 'Dots', w: 13, align: 'right' }, { h: '4s', w: 11, align: 'right' }, { h: '6s', w: 11, align: 'right' },
         { h: 'Wd', w: 11, align: 'right' }, { h: 'Nb', w: 11, align: 'right' }],
         inn.bowling.map(function (w) {
-          return [w.no, { t: w.name + (w.captain ? ' (c)' : ''), tag: w.pitch && w.pitch.profile ? PMOD.profileShort(w.pitch.profile) : '' }, w.overs, w.maidens, w.runs, { t: w.wickets, bold: true }, w.econ,
+          return [w.no, { t: w.name + (w.captain ? ' (c)' : ''), tag: PMOD && w.pitch && w.pitch.profile ? PMOD.profileShort(w.pitch.profile) : '' }, w.overs, w.maidens, w.runs, { t: w.wickets, bold: true }, w.econ,
             known(w, 'dots'), known(w, 'fours'), known(w, 'sixes'), known(w, 'wd'), known(w, 'nb')];
         }), { hi: hiW, accent: co });
       if (unknown) note('"-" = not recorded: it needs the ball-by-ball record.');
