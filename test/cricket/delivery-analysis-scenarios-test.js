@@ -709,6 +709,11 @@ const FIREBASE_STUB = `window.firebase = { initializeApp: function(){ return {};
     ok(26, '…every section for each bowler', ['Over or Around the Wicket', 'Variations Bowled', 'What the Batters Did', 'Length by Line', 'Coach\'s Notes'].every(t => r.count(t) === 2) && r.count('Shots and Where They Went') + r.count('Where the Shots Went') === 2);
     ok(26, '…the run out and the bowled say how in the appendix', r.texts.some(x => /^run out/i.test(x.t) && x.size === 7.5) && r.texts.some(x => /^bowled/i.test(x.t) && x.size === 7.5));
     ok(26, '…the appendix last, on landscape pages', r.parts[r.parts.length - 1].title === 'Appendix - ball by ball' && (r.bytes.toString('latin1').match(/\/MediaBox \[0 0 841\.8\d* 595\.2\d*\]/g) || []).length >= 1);
+    // the Player of the Match's card on the records page: how many of their balls were marked, never "none"
+    const star = full.m.star, sw = star && full.m.innings.filter(i => i.team !== star.team).map(i => i.bowling.find(w => w.name === star.name)).find(Boolean);
+    const pa = sw && sw.pitch && sw.pitch.a;
+    ok(26, `…the Player of the Match's card (${star && star.name}): "${pa && pa.mapped} of ${pa && pa.total} balls marked", never "none"`,
+      !!(pa && pa.mapped) && r.has(`${pa.mapped} of ${pa.total} ball${pa.total === 1 ? '' : 's'} marked on the pitch map (${pa.coverage}%)`) && !r.texts.some(x => /^None of the .* was marked on the pitch map$/.test(x.t)), pa);
   }
 
   console.log('\n— a match without any analysis');

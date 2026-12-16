@@ -183,6 +183,20 @@ function pdfSuite(ctx){
   const pt = run(pmd);
   eq('a bowler nobody marked: a short card that says so, no page or map made up', [yd.pitch.a.mapped, pt.has('None of the ' + yd.pitch.a.total + ' balls was marked on the pitch map'),
     pt.kids.some(k => k.title === 'Yuvraj Desai'), pt.has('Bowlers with no balls marked')], [0, true, false, true]);
+  // the Player of the Match's card on the records page is the same short card: a bowler whose balls
+  // were marked is told how many — never "none of them was marked"
+  const mStar = M.buildModel(withSwitch(ctx.base, true));
+  const mk = markedOf(mStar.innings)[0], mkInn = mStar.innings.find(i => i.bowling.includes(mk));
+  const mkTeam = opp(mkInn.team);
+  mStar.star = { team: mkTeam, teamName: mStar.teams[mkTeam].name, name: mk.name, player: null, bat: null,
+    bowl: { wickets: mk.wickets, balls: mk.ballsBowled, overs: mk.overs, econ: mk.econ }, innings: [] };
+  const starRun = run(mStar);
+  const recPg = (starRun.texts.find(x => x.t === 'Player of the Match' && x.size >= 12) || {}).pg;
+  const onRec = starRun.texts.filter(x => x.pg === recPg).map(x => x.t);
+  const ma = mk.pitch.a, nBalls = (n) => n + (n === 1 ? ' ball' : ' balls');
+  eq('the Player of the Match\'s card: "' + ma.mapped + ' of ' + nBalls(ma.total) + ' marked", never "none" (' + mk.name + ')',
+    [!!recPg, ma.mapped > 0, onRec.includes(ma.mapped + ' of ' + nBalls(ma.total) + ' marked on the pitch map (' + ma.coverage + '%)'), onRec.some(t => /^None of the .* was marked on the pitch map$/.test(t))],
+    [true, true, true, false]);
   // switch on but nothing marked and no bowler set up: the report reads as with it off
   const bare = clone(ctx.base); bare.balls.forEach(b => { delete b.pitch; });
   const bareRun = run(M.buildModel(withSwitch(bare, true, [])));

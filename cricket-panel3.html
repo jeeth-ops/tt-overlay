@@ -7036,7 +7036,10 @@
         T(v.name + '  ' + v.runs + ' (' + v.balls + ')', x + 7.8, vy, { size: 9, bold: true, color: C.text, maxW: (wd - 12) * 0.5 });
         T(v.status, x + wd - 4, vy, { size: 8.5, color: C.dim, align: 'right', maxW: (wd - 12) * 0.48 });
       });
-      if (pm && pm.a) T(pm.a.total ? 'None of the ' + plural(pm.a.total, 'ball') + ' was marked on the pitch map' : 'No ball-by-ball record for this spell', x + 4, yy + h - 5.6, { size: 7.5, color: C.dim, maxW: wd - 8 });
+      // (the Player of the Match's card can be a bowler whose balls were marked: it says how many, never "none")
+      if (pm && pm.a) T(!pm.a.total ? 'No ball-by-ball record for this spell'
+        : !pm.a.mapped ? 'None of the ' + plural(pm.a.total, 'ball') + ' was marked on the pitch map'
+        : pm.a.mapped + ' of ' + plural(pm.a.total, 'ball') + ' marked on the pitch map (' + pm.a.coverage + '%)', x + 4, yy + h - 5.6, { size: 7.5, color: C.dim, maxW: wd - 8 });
     };
     var bowlCards = function (inn, list) {
       var halfW = (CW - 4) / 2;
