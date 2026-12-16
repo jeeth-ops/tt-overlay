@@ -330,6 +330,24 @@
     if (a.edge && EDGE[a.edge]) t += ' · ' + EDGE[a.edge].label.toLowerCase();
     return t;
   }
+  // the same, in a narrow column: "Inswing, Slower ball", "Outside edge", "Played & missed"
+  function variationShort(a) {
+    a = cleanAnalysis(a);
+    if (!a) return '';
+    var parts = tagsOf(a).map(function (t) { return t.short || t.label; });
+    if (a.varText) parts.push(a.varText);
+    return parts.join(', ');
+  }
+  function responseShort(a) {
+    a = cleanAnalysis(a);
+    if (!a || !a.response) return '';
+    var R = RESP[a.response];
+    if (R.id === 'other') return a.responseText || R.short;
+    return a.edge && EDGE[a.edge] ? EDGE[a.edge].label : R.short;
+  }
+  // a shot on the ground is coloured as its ball is on the pitch map: one key for both maps
+  function spotOutcome(p) { return p.wicket ? 'wicket' : p.six ? 'six' : p.four ? 'four' : p.bat ? 'runs' : 'dot'; }
+  var SPOT_KEY = [['dot', 'no run'], ['runs', 'runs'], ['four', 'four'], ['six', 'six'], ['wicket', 'out']];
 
   /* ================================================================
      4. A DELIVERY — its pitch, length, line, contact and direction.
@@ -496,7 +514,7 @@
     var P = pmod();
     var list = filterDeliveries(balls, fl, opts);
     var s = {
-      total: list.length, all: blank(), analysed: 0, complete: 0,
+      total: list.length, all: blank(), analysed: 0, complete: 0, recorded: 0,
       sides: { over: blank(), around: blank() }, sideKnown: 0,
       tags: {}, groups: {}, varKnown: 0,
       lengths: {}, lengthKnown: 0, lines: {}, lineKnown: 0,
@@ -513,6 +531,7 @@
       add(s.all, f);
       if (st.state !== 'none') s.analysed++;
       if (st.state === 'complete') s.complete++;
+      if (a) s.recorded++;
       if (a && a.side) { add(s.sides[a.side], f); s.sideKnown++; }
       var tags = tagsOf(a);
       if (tags.length || (a && a.varText)) s.varKnown++;
@@ -568,8 +587,8 @@
       if (opts.rows) {
         s.rows.push({
           id: str(e.deliveryId || ('i' + i)), over: str(e.over), innings: num(e.innings || 1), bowler: str(e.bowler), striker: str(e.striker),
-          side: a && a.side ? a.side : null, variation: variationText(a, ', '), length: len, line: ln,
-          response: responseText(a), shot: shotText(a), dir: d ? d.label : '', result: P.resultText(e, f), glyph: P.ballGlyph(e, f),
+          side: a && a.side ? a.side : null, variation: variationText(a, ', '), varShort: variationShort(a), length: len, line: ln,
+          response: responseText(a), respShort: responseShort(a), shot: shotText(a), dir: d ? d.label : '', result: P.resultText(e, f), glyph: P.ballGlyph(e, f),
           outcome: P.outcomeOf(f), state: st.state
         });
       }
@@ -615,7 +634,7 @@
       out.push({ k: 'length', t: lenLabel(best.id) + ' was the most economical length: ' + best.st.runs + ' runs off ' + best.st.legal + ' balls (economy ' + best.st.econ + ').', n: best.st.legal });
     }
     var wl = Object.keys(s.lengths).filter(function (k) { return s.lengths[k].wickets; });
-    if (wl.length) {
+    if (wl.length && s.lengthKnown >= min) {
       wl.sort(function (a, b) { return s.lengths[b].wickets - s.lengths[a].wickets; });
       out.push({ k: 'wickets', t: 'Wickets came from ' + wl.map(function (k) { return lenLabel(k).toLowerCase() + ' (' + s.lengths[k].wickets + ')'; }).join(', ') + '.', n: s.lengthKnown });
     }
@@ -647,6 +666,7 @@
     use: use, esc: esc, cleanText: cleanText,
     allowOf: allowOf, cleanAnalysis: cleanAnalysis, sameAnalysis: sameAnalysis, cleanDir: cleanDir,
     hasVariation: hasVariation, tagsOf: tagsOf, variationText: variationText, shotText: shotText, responseText: responseText,
+    variationShort: variationShort, responseShort: responseShort, spotOutcome: spotOutcome, SPOT_KEY: SPOT_KEY,
     angleAt: angleAt, regionAt: regionAt, regionLabel: regionLabel, dirLabel: dirLabel, pointAt: pointAt,
     pitchOf: pitchOf, lengthOf: lengthOf, lineOf: lineOf, contactOf: contactOf, wagonSpot: wagonSpot, directionOf: directionOf,
     statusOf: statusOf, overNo: overNo, filterDeliveries: filterDeliveries, summarise: summarise, insights: insights
@@ -1886,11 +1906,11 @@
     function renderDir(all, s) {
       var hands = {};
       s.spots.forEach(function (p) { hands[p.hand === 'L' ? 'L' : 'R'] = 1; });
-      var hand = hands.L && !hands.R ? 'L' : 'R';
+      var hand = hands.L && !hands.R ? 'L' : 'R', P = pmod();
       var g = ui.ov.querySelector('#dan-d-ground');
       var dots = s.spots.map(function (p) {
         var x = p.hand !== hand ? -p.x : p.x, y = p.y;
-        var c = p.wicket ? '#ff453a' : p.six ? '#bf5af2' : p.four ? '#0a84ff' : p.bat ? '#ffd60a' : '#e5e7eb';
+        var c = P.outcomeColor(spotOutcome(p));
         return '<g class="dan-spot" data-ball="' + esc(p.id) + '"><path d="M' + G(GROUND.batX) + ' ' + G(GROUND.batY) + 'L' + G(x) + ' ' + G(y) + '" stroke="' + c + '"/><circle cx="' + G(x) + '" cy="' + G(y) + '" r="2.6" fill="' + c + '"/></g>';
       }).join('');
       var sig = hand + '|' + dots;
@@ -1901,7 +1921,7 @@
       ui.ov.querySelector('#dan-d-dir-h').textContent = s.dirKnown ? s.dirKnown + ' with a direction' + (hands.L && hands.R ? ' · left-handers mirrored' : '') : '';
       if (!s.dirKnown) { setHtml(ui.ov.querySelector('#dan-d-dir'), '<div class="dan-empty">No shot direction recorded for these balls yet.</div>'); return; }
       var rids = Object.keys(s.regions).sort(function (a, b) { return s.regions[b].n - s.regions[a].n || s.regions[b].bat - s.regions[a].bat; });
-      setHtml(ui.ov.querySelector('#dan-d-dir'), '<div class="dan-legend"><i style="background:#e5e7eb"></i>no run<i style="background:#ffd60a"></i>runs<i style="background:#0a84ff"></i>four<i style="background:#bf5af2"></i>six<i style="background:#ff453a"></i>out</div>'
+      setHtml(ui.ov.querySelector('#dan-d-dir'), '<div class="dan-legend">' + SPOT_KEY.map(function (k) { return '<i style="background:' + P.outcomeColor(k[0]) + '"></i>' + k[1]; }).join('') + '</div>'
         + '<div class="dan-fields">' + FIELDS.map(function (fd) { var st = s.fields[fd.id]; return '<div class="dan-fieldc"><span>' + esc(fd.label) + '</span><b>' + st.n + '</b><em>' + st.pct + '% · ' + nOf(st.bat, 'run') + '</em></div>'; }).join('') + '</div>'
         + '<table class="dan-tbl"><thead><tr><th>Region</th><th>Shots</th><th>Runs</th><th>4s</th><th>6s</th></tr></thead><tbody>'
         + rids.map(function (id) { var st = s.regions[id]; return '<tr><td>' + esc(id === 'other' ? 'Other — not on the map' : REGION[id].label) + '</td><td>' + st.n + '</td><td><b>' + st.bat + '</b></td><td>' + st.fours + '</td><td>' + st.sixes + '</td></tr>'; }).join('')

@@ -105,13 +105,33 @@
     ZONES.forEach(function (q) { z[q.id] = { id: q.id, name: q.name, side: q.side, runs: 0, shots: 0, fours: 0, sixes: 0 }; });
     return z;
   }
+  // Where the shot went as the ball-by-ball analysis has it (Bowler Type &
+  // Pitch Map on, the wagon wheel off): the same field units, the spot the
+  // scorer tapped on the analysis's own ground; its region worked out as the
+  // wheel's own picker does. A direction given only in words has no spot,
+  // and is not drawn. Never anything worked out from the runs.
+  function dirShot(e) {
+    var d = e && e.analysis && e.analysis.dir;
+    if (!d || d.x === null || d.y === null || d.x === undefined || d.y === undefined || d.x === '' || d.y === '') return null;
+    var x = Number(d.x), y = Number(d.y);
+    if (!isFinite(x) || !isFinite(y) || (!x && !y)) return null;
+    x = Math.max(-1.2, Math.min(1.2, x)); y = Math.max(-1.2, Math.min(1.2, y));
+    var hand = d.hand === 'L' ? 'L' : 'R';
+    var deg = (Math.atan2(x, -y) * 180 / Math.PI + 360) % 360;
+    if (hand === 'L') deg = (360 - deg) % 360;
+    var z = ZONES.filter(function (q) { return deg >= q.from && deg < q.from + 45; })[0] || ZONES[0];
+    return { zone: z.id, depth: Math.hypot(x, y) * 100 > R_IN ? 'deep' : 'inner', hand: hand, x: x, y: y };
+  }
   /* Everything one wagon wheel needs. opts:
        team   'A' | 'B'   — only that side's innings
        innings no         — only that innings (a Test batter's two innings apart)
        batter name        — only that batter's shots
        hand   'R' | 'L'   — the view to draw in; a shot played by a batter of
                             the other hand is mirrored into it, so a team's
-                            right- and left-handers share one picture. */
+                            right- and left-handers share one picture.
+       dirs   true        — a ball with no wagon-wheel shot may use the
+                            direction the ball-by-ball analysis recorded
+                            (the match had Bowler Type & Pitch Map on) */
   function wagonOf(balls, opts) {
     opts = opts || {};
     var view = opts.hand === 'L' ? 'L' : 'R';
@@ -124,13 +144,14 @@
       var runs = batRunsOf(e);
       if (runs <= 0) return;
       w.scoringShots++;
-      if (!e.shot || !e.shot.zone) return;
-      var hand = e.shot.hand === 'L' ? 'L' : 'R';
-      var p = shotPoint(e.shot, hand);
+      var shot = e.shot && e.shot.zone ? e.shot : (opts.dirs ? dirShot(e) : null);
+      if (!shot) return;
+      var hand = shot.hand === 'L' ? 'L' : 'R';
+      var p = shotPoint(shot, hand);
       if (hand !== view) p = [-p[0], p[1]];
       var four = isFour(e), six = isSix(e);
-      w.shots.push({ x: p[0], y: p[1], runs: runs, four: four, six: six, zone: e.shot.zone, depth: e.shot.depth || '', batter: e.striker || '', hand: hand });
-      var z = w.zones[e.shot.zone];
+      w.shots.push({ x: p[0], y: p[1], runs: runs, four: four, six: six, zone: shot.zone, depth: shot.depth || '', batter: e.striker || '', hand: hand });
+      var z = w.zones[shot.zone];
       if (z) { z.runs += runs; z.shots++; if (four) z.fours++; if (six) z.sixes++; if (z.side === 'off') w.offRuns += runs; else w.legRuns += runs; }
       w.runs += runs; w.mapped++;
       if (four) w.fours++;
@@ -202,6 +223,21 @@
     try { if (typeof require === 'function') return require('./pitch-map.js'); } catch (e) { /* not available here */ }
     return null;
   }
+  // the ball-by-ball analysis (the same switch): /delivery-analysis.js
+  function analysisModule() {
+    if (typeof DeliveryAnalysis !== 'undefined' && DeliveryAnalysis && DeliveryAnalysis.summarise) return DeliveryAnalysis;
+    try { if (typeof require === 'function') return require('./delivery-analysis.js'); } catch (e) { /* not available here */ }
+    return null;
+  }
+  // how the analysis reads a ball: the bowler's own scale (pace or spin, from
+  // the profile) for its length, the batter's hand from the match
+  function analysisOpts(PM, inp) {
+    var profs = inp.pitchMap && inp.pitchMap.profiles, hands = inp.hands || {};
+    return {
+      kindOf: function (e) { var p = PM.cleanProfile(profileFrom(profs, e && e.bowler, e && e.bowlerId)); return p ? PM.groupOf(p) : null; },
+      handOf: function (e) { return hands[e && e.striker] === 'L' ? 'L' : 'R'; }
+    };
+  }
   function profileFrom(list, name, id) {
     list = Array.isArray(list) ? list : [];
     var i;
@@ -228,6 +264,8 @@
     var start = times.length ? Math.min.apply(null, times) : null;
     var end = times.length ? Math.max.apply(null, times) : null;
     var hands = inp.hands || {};
+    // Bowler Type & Pitch Map on: the ball-by-ball analysis is part of the report
+    var anOn = !!(inp.pitchMap && inp.pitchMap.on);
 
     function arrivalOf(name) {
       for (var i = 0; i < iballs.length; i++) {
@@ -261,7 +299,7 @@
         sr: sr(num(r.runs), num(r.balls)), out: !!r.out,
         // this innings' own shots (in the batter's own view) and what they faced —
         // from the deliveries only; an innings without a ball log has neither
-        wheel: wagonOf(iballs, { batter: r.name, hand: h === 'L' ? 'L' : 'R' }),
+        wheel: wagonOf(iballs, { batter: r.name, hand: h === 'L' ? 'L' : 'R', dirs: anOn }),
         faced: facedOf(iballs, r.name)
       };
     });
@@ -302,6 +340,39 @@
     // Bowler Type & Pitch Map on: each bowler's own pitch map and profile
     var PMOD = inp.pitchMap && inp.pitchMap.on ? pitchModule() : null;
     if (PMOD) bowling.forEach(function (w) { try { w.pitch = bowlerPitch(PMOD, inp, balls, inn, w.name); } catch (e) { w.pitch = null; } });
+    // …and what was recorded ball by ball: each bowler's (how they came in,
+    // what they bowled, what the batters did with it, where it went), and
+    // every ball of the innings for the report's appendix. Only what the
+    // scorer recorded: a ball with nothing recorded is counted as that.
+    var DA = PMOD ? analysisModule() : null, analysis = null;
+    if (DA) {
+      try {
+        var aopts = analysisOpts(PMOD, inp);
+        bowling.forEach(function (w) {
+          if (!w.pitch) return;
+          var fl = { innings: inn.no, bowler: w.name, bowlerId: w.pitch.id };
+          var s = DA.summarise(balls, fl, aopts);
+          s.notes = DA.insights(s, { min: 6, kind: w.pitch.kind });
+          // where the balls pitched, length by line (the line as the batter saw it; middle and off / leg as middle)
+          var grid = { cells: {}, lens: {}, nospot: {}, max: 0, ft: 0 };
+          DA.filterDeliveries(balls, fl, aopts).forEach(function (e) {
+            var len = DA.lengthOf(e, aopts);
+            if (!len) return;
+            if (len === 'fulltoss') { grid.ft++; return; }
+            grid.lens[len] = (grid.lens[len] || 0) + 1;
+            var ln = DA.lineOf(e), q = ln ? (PMOD.QUICK_LINE_OF[ln] || ln) : null;
+            if (!q) { grid.nospot[len] = (grid.nospot[len] || 0) + 1; return; }
+            var key = len + '|' + q;
+            grid.cells[key] = (grid.cells[key] || 0) + 1;
+            if (grid.cells[key] > grid.max) grid.max = grid.cells[key];
+          });
+          s.grid = grid;
+          w.an = s;
+        });
+        var all = DA.summarise(iballs, {}, { kindOf: aopts.kindOf, handOf: aopts.handOf, rows: true });
+        analysis = { total: all.total, analysed: all.analysed, complete: all.complete, recorded: all.recorded, coverage: all.coverage, rows: all.rows };
+      } catch (e) { analysis = null; bowling.forEach(function (w) { delete w.an; }); }
+    }
 
     var ex = inn.extras || {};
     var extras = { b: num(ex.b), lb: num(ex.lb), wd: num(ex.wd), nb: num(ex.nb), pen: num(ex.pen) };
@@ -369,7 +440,7 @@
       batting: batting, bowling: bowling, toBat: toBat, extras: extras, fow: fow, worm: worm, wormWickets: wkts, partnerships: parts,
       // whether this innings has a ball-by-ball record (an old match may not),
       // and the side's own wagon wheel for it (left-handers mirrored)
-      ballData: iballs.length > 0, wheel: wagonOf(iballs, { team: team }),
+      ballData: iballs.length > 0, wheel: wagonOf(iballs, { team: team, dirs: anOn }), analysis: analysis,
       topBat: topBat && topBat.runs > 0 ? topBat.name : null,
       topBowl: topBowl && (topBowl.wickets > 0 || topBowl.ballsBowled > 0) ? topBowl.name : null
     };
@@ -455,10 +526,11 @@
     });
 
     // Wagon wheels: each team, and the match's top scorer.
-    var wagon = { A: wagonOf(balls, { team: 'A' }), B: wagonOf(balls, { team: 'B' }) };
+    var anOn = !!(inp.pitchMap && inp.pitchMap.on);
+    var wagon = { A: wagonOf(balls, { team: 'A', dirs: anOn }), B: wagonOf(balls, { team: 'B', dirs: anOn }) };
     var starBat = null;
     batters.some(function (b) {
-      var w = wagonOf(balls, { team: b.team, batter: b.name, hand: (inp.hands || {})[b.name] === 'L' ? 'L' : 'R' });
+      var w = wagonOf(balls, { team: b.team, batter: b.name, hand: (inp.hands || {})[b.name] === 'L' ? 'L' : 'R', dirs: anOn });
       if (w.mapped) { starBat = { name: b.name, team: b.team, teamName: teams[b.team].name, bat: b, hand: w.hand, wheel: w }; return true; }
       return false;
     });
@@ -525,7 +597,9 @@
       best: { batters: batters.slice(0, 3), bowlers: bowlers.slice(0, 3) },
       star: star, numbers: numbers, wagon: wagon, players: players,
       // the bowlers' pitch maps: only when the match had the switch on
-      pitch: { on: !!(inp.pitchMap && inp.pitchMap.on && pitchModule()) }
+      pitch: { on: !!(inp.pitchMap && inp.pitchMap.on && pitchModule()) },
+      // the ball-by-ball analysis: the same switch
+      analysis: { on: !!(inp.pitchMap && inp.pitchMap.on && pitchModule() && analysisModule()) }
     };
   }
 
@@ -1083,8 +1157,13 @@
       T(hdrRight, PW - MX, 12.8, { size: 7.5, color: C.dim, align: 'right', maxW: CW - 16 });
       draw(C.line); doc.setLineWidth(0.25); doc.line(MX, 18.5, PW - MX, 18.5);
     };
-    var y = TOP, pages = 0, part = '', marks = [];
-    var addPage = function () { if (pages) doc.addPage(); pages++; frame(); };
+    var y = TOP, pages = 0, part = '', marks = [], ORIENT = 'p';
+    var addPage = function () { if (pages) { if (ORIENT === 'l') doc.addPage('a4', 'l'); else doc.addPage(); } pages++; frame(); };
+    // the appendix's wide tables go on landscape pages: the same frame, the same margins
+    var landscape = function (on) {
+      ORIENT = on ? 'l' : 'p';
+      PW = on ? 297 : 210; PH = on ? 210 : 297; CW = PW - 2 * MX; BOTTOM = PH - 19;
+    };
     // a new part of the report: a kicker and the part's title (20 pt). It starts on a
     // fresh page, or under a rule on this one when at least half of it is still empty
     // and its opening block (`lead` mm: say, a whole scorecard) fits there too, so a
@@ -1133,7 +1212,8 @@
        tag (a short label at the cell's right edge, inside it), mark (a
        colour square before the text), sub (a second, smaller line: the
        player's side), bar (0-1: a share drawn after the text) };
-       columns { h, w, align, wrap (up to three lines), bold }. ---- */
+       columns { h, w, align, wrap (up to three lines), bold }; o.band(i):
+       which rows are shaded, when not every other one. ---- */
     var table = function (cols, rows, o) {
       o = o || {};
       var x = o.x != null ? o.x : MX, size = o.size || 9, rh = o.rowH || 7, lh = size * 0.42, subSize = 7.5;
@@ -1178,7 +1258,7 @@
         if (!o.noBreak && (y + h > BOTTOM || widow)) { contPage(); header(); }
         var hi = o.hi && o.hi.indexOf(i) >= 0;
         if (hi) { fill(C.goldSoft); doc.rect(x, y, tw, h, 'F'); fill(C.gold); doc.rect(x, y, 0.9, h, 'F'); }
-        else if (i % 2 === 1) { fill(C.soft); doc.rect(x, y, tw, h, 'F'); }
+        else if (o.band ? o.band(i) : i % 2 === 1) { fill(C.soft); doc.rect(x, y, tw, h, 'F'); }
         var cx = x;
         cols.forEach(function (col, j) {
           var cl = cellOf(r[j]), sz = cl.size || size, bold = cl.bold != null ? cl.bold : !!col.bold;
@@ -1437,7 +1517,7 @@
        is not drawn anywhere. */
     var PMOD = m.pitch && m.pitch.on ? pitchModule() : null;
     // switched on but never used (no ball marked, no bowler set up): the report reads as with it off
-    if (PMOD && !m.innings.some(function (i) { return i.bowling.some(function (w) { return w.pitch && ((w.pitch.a && w.pitch.a.mapped) || w.pitch.text || w.pitch.profile); }); })) PMOD = null;
+    if (PMOD && !m.innings.some(function (i) { return i.bowling.some(function (w) { return w.pitch && ((w.pitch.a && w.pitch.a.mapped) || w.pitch.text || w.pitch.profile || (w.an && w.an.recorded)); }); })) PMOD = null;
     var pitchOf = function (w) { return PMOD ? w.pitch : null; };
     var PC = { grass: [44, 122, 46], strip: [228, 204, 156], band: [214, 187, 133], edge: [190, 160, 104], crease: [255, 255, 255],
       lane: [246, 232, 200], ink: [92, 64, 26] };
@@ -1777,6 +1857,249 @@
         y += 6;
       });
     };
+    /* ---- the ball-by-ball analysis of a bowler (Bowler Type & Pitch Map on) ----
+       Only what the scorer recorded, ball by ball: over or around the wicket,
+       the variations bowled (never the profile's list), what the batters
+       did with them, the shots and where they went — on the analysis's own
+       ground, separate from the pitch map and the wagon wheel — and where
+       the balls pitched, length by line. Every share names what it is out
+       of; every note names its sample, and none is made from under 6 balls. */
+    var DAN = m.analysis && m.analysis.on ? analysisModule() : null;
+    // a bowler's analysis pages need something from the workspace on at least one ball: a
+    // pitch mark alone (an older match, or the pitch map without the analysis) is the pitch page's
+    var hasAn = function (w) { return !!(DAN && w.an && w.an.recorded > 0); };
+    // a shot on the analysis's ground is coloured as its ball is on the pitch map: one key for both maps
+    var SPOT = {};
+    ['dot', 'runs', 'four', 'six', 'wicket'].forEach(function (k) { SPOT[k] = (PMOD && hexRgb(PMOD.outcomeColor(k))) || [148, 163, 184]; });
+    var spotRgb = function (sp) { return SPOT[DAN.spotOutcome(sp)]; };
+    // one count of the analysis: balls, its share (with a bar), runs, wickets, economy
+    var anTable = function (label, list, total, c, o) {
+      o = o || {};
+      var top = list.reduce(function (mx, r) { return Math.max(mx, r.st.n); }, 0);
+      var cols = [{ h: label, w: CW - (o.econ ? 128 : 110), wrap: true }, { h: 'Balls', w: 18, align: 'right' }, { h: 'Share', w: 56 },
+        { h: 'Runs', w: 18, align: 'right' }, { h: 'Wkts', w: 18, align: 'right' }];
+      if (o.econ) cols.push({ h: 'Econ', w: 18, align: 'right' });
+      table(cols, list.map(function (r) {
+        var lead = r.st.n === top;
+        var row = [{ t: r.label, bold: lead, color: r.dim ? C.dim : C.text }, { t: r.st.n, bold: lead }, { t: r.st.pct + '%', bar: top ? r.st.n / top : 0, barColor: lead ? C.gold : c },
+          r.st.runs, { t: r.st.wickets, bold: r.st.wickets > 0 }];
+        if (o.econ) row.push({ t: r.st.econ != null ? r.st.econ : '-', color: r.st.econ != null ? C.text : C.faint });
+        return row;
+      }), { accent: c, rowH: 6.4, size: 9, keep: true });
+    };
+    var anTableH = function (n) { return 7 + n * 7.2; };
+    var noteH = function (text, size) { size = size || 8.5; return wrap(text, size, false, CW).length * size * 0.42 + 2.6; };
+    // the analysis's own ground: the regions the scorer picks from, named round the rope,
+    // every shot with a direction from the striker to where it went, coloured by what came of the ball
+    var groundVec = function (spots, x, yy, bw, size, hand) {
+      var G = DAN.GROUND, cx = x + bw / 2, cy = yy + size / 2 - 1.5, R = size * 0.32, k = R / G.rope;
+      var P = function (px, py) { return [cx + px * k, cy + py * k]; };
+      fill(WG.rim); doc.circle(cx, cy, R * 1.06, 'F');
+      for (var i = 0; i < 6; i++) { fill(mix(WG.grassIn, WG.grassOut, i / 5)); doc.circle(cx, cy, R * (1 - i * 0.16), 'F'); }
+      // the regions: a spoke from the striker at each boundary between two of them
+      draw(mix([255, 255, 255], WG.grass, 0.45)); doc.setLineWidth(0.15);
+      DAN.REGIONS.forEach(function (z) {
+        var a = DAN.pointAt(z.from, 0.16, hand), b = DAN.pointAt(z.from, 1, hand), pa = P(a[0], a[1]), pb = P(b[0], b[1]);
+        doc.line(pa[0], pa[1], pb[0], pb[1]);
+      });
+      doc.setLineDashPattern([0.9, 0.8], 0); draw(mix([255, 255, 255], WG.grass, 0.7)); doc.setLineWidth(0.22);
+      doc.circle(cx, cy, G.ring * k, 'S'); doc.setLineDashPattern([], 0);
+      draw([255, 255, 255]); doc.setLineWidth(0.5); doc.circle(cx, cy, R, 'S');
+      fill(WG.pitch); doc.rect(cx - 0.042 * k, cy - 0.15 * k, 0.084 * k, 0.3 * k, 'F');
+      // each region named outside the rope, at the middle of its arc
+      DAN.REGIONS.forEach(function (z) {
+        var mid = (z.from + z.to) / 2, b = DAN.pointAt(mid, 1, hand), len = Math.hypot(b[0], b[1]) || 1, ux = b[0] / len, uy = b[1] / len;
+        var lx = cx + ux * (R * 1.06 + 1.6), ly = cy + uy * (R * 1.06 + 1.6);
+        var al = ux > 0.28 ? 'left' : ux < -0.28 ? 'right' : 'center';
+        T(z.label, lx, ly + (uy > 0.28 ? 2.4 : uy < -0.28 ? -0.4 : 1.1), { size: 7, bold: true, color: C.text, align: al });
+      });
+      // the shots: no-run strokes underneath, wickets on top
+      var rank = function (sp) { return sp.wicket ? 4 : sp.six ? 3 : sp.four ? 2 : sp.bat ? 1 : 0; };
+      var s0 = P(G.batX, G.batY);
+      spots.slice().sort(function (p, q) { return rank(p) - rank(q); }).forEach(function (sp) {
+        var sx = sp.hand !== hand ? -sp.x : sp.x, pt = P(sx, sp.y), cl = spotRgb(sp);
+        draw(cl); doc.setLineWidth(sp.four || sp.six ? 0.45 : 0.32); doc.line(s0[0], s0[1], pt[0], pt[1]);
+        fill(cl); draw(C.white); doc.setLineWidth(0.22); doc.circle(pt[0], pt[1], sp.wicket ? 1.3 : 1, 'FD');
+      });
+      fill([255, 247, 230]); draw([122, 90, 44]); doc.setLineWidth(0.15); doc.circle(s0[0], s0[1], 0.7, 'FD');
+      var off = hand === 'L' ? 'LEG SIDE' : 'OFF SIDE', leg = hand === 'L' ? 'OFF SIDE' : 'LEG SIDE', sy = Math.min(yy + size - 1, cy + R * 1.06 + 9.5);
+      T(off, x + 1, sy, { size: 7, bold: true, color: C.dim });
+      T(leg, x + bw - 1, sy, { size: 7, bold: true, color: C.dim, align: 'right' });
+      T(hand === 'L' ? 'LEFT-HANDED VIEW' : 'RIGHT-HANDED VIEW', cx, sy, { size: 7, bold: true, color: C.faint, align: 'center' });
+      return sy;
+    };
+    var anLenLabel = function (id, kind) { if (id === 'fulltoss') return 'Full toss'; var z = PMOD.lengthZone(id, kind || 'pace'); return z ? z.label : id; };
+    var anLineLabel = function (id) { var z = PMOD.lineZone(id); return z ? z.label : (PMOD.QUICK_LINE_LABEL[id] || id); };
+    var lenGrid = function (s, kind, c) {
+      var g = s.grid, QL = PMOD.QUICK_LINES;
+      var lens = PMOD.LENGTH_ORDER.filter(function (id) { return id !== 'fulltoss' && g.lens[id]; });
+      var anyNo = Object.keys(g.nospot).length > 0;
+      var lw = 36, mws = [13, 13, 12, 13], nw = anyNo ? 13 : 0, cw2 = (CW - lw - nw - 51) / QL.length;
+      var hh = 9.4, rh = 7.2, n = lens.length + (g.ft ? 1 : 0);
+      ensure(hh + n * rh + 3);
+      var x0 = MX, y0 = y, mx0 = x0 + lw + QL.length * cw2;
+      var mxs = [0, 1, 2, 3].map(function (i) { return mx0 + nw + mws.slice(0, i).reduce(function (a, b) { return a + b; }, 0); });
+      fill(C.head); doc.rect(x0, y0, CW, hh, 'F'); fill(c); doc.rect(x0, y0, CW, 0.6, 'F');
+      var head = function (t, cx, w, al) {
+        var ls = wrap(t, 7.4, true, w - 1.8).slice(0, 2);
+        ls.forEach(function (ln, i) {
+          T(ln, al === 'center' ? cx + w / 2 : al === 'right' ? cx + w - 2.2 : cx + 2.4, y0 + (ls.length === 1 ? 5.9 : 4.2 + i * 3.2), { size: 7.4, bold: true, color: C.dim, align: al });
+        });
+      };
+      head('Length  ·  ' + kind + ' scale', x0, lw, 'left');
+      QL.forEach(function (q, j) { head(PMOD.QUICK_LINE_LABEL[q], x0 + lw + j * cw2, cw2, 'center'); });
+      if (anyNo) head('No spot', mx0, nw, 'center');
+      ['Balls', 'Runs', 'Wkts', 'Econ'].forEach(function (t, i) { head(t, mxs[i], mws[i], 'right'); });
+      var margins = function (ry, vals) {
+        vals.forEach(function (v, i) { T(String(v), mxs[i] + mws[i] - 2.2, ry + rh / 2 + 1.2, { size: 9, bold: i === 0, color: v === '-' ? C.faint : C.text, align: 'right' }); });
+      };
+      lens.forEach(function (len, i) {
+        var ry = y0 + hh + i * rh, st = s.lengths[len] || { runs: 0, wickets: 0, econ: null };
+        if (i % 2 === 1) { fill(C.soft); doc.rect(x0, ry, CW, rh, 'F'); }
+        fill(hexRgb(PMOD.ZONE_TINT[len]) || C.faint); doc.rect(x0 + 2.4, ry + rh / 2 - 1.2, 2.4, 2.4, 'F');
+        T(anLenLabel(len, kind), x0 + 6.2, ry + rh / 2 + 1.2, { size: 9, bold: true, color: C.text, maxW: lw - 7 });
+        QL.forEach(function (q, j) {
+          var n2 = g.cells[len + '|' + q] || 0, cx = x0 + lw + j * cw2;
+          if (!n2) return;
+          var t = g.max ? n2 / g.max : 0;
+          fill(mix([234, 88, 12], C.white, 0.16 + 0.68 * t)); doc.roundedRect(cx + 0.6, ry + 0.6, cw2 - 1.2, rh - 1.2, 0.8, 0.8, 'F');
+          T(String(n2), cx + cw2 / 2, ry + rh / 2 + 1.2, { size: 9, bold: true, color: t > 0.55 ? C.white : C.ink, align: 'center' });
+        });
+        if (anyNo && g.nospot[len]) T(String(g.nospot[len]), mx0 + nw / 2, ry + rh / 2 + 1.2, { size: 9, color: C.dim, align: 'center' });
+        margins(ry, [g.lens[len], st.runs, st.wickets, st.econ != null ? st.econ : '-']);
+        draw(C.line); doc.setLineWidth(0.15); doc.line(x0, ry + rh, x0 + CW, ry + rh);
+      });
+      if (g.ft) {
+        var ry = y0 + hh + lens.length * rh, fs = s.lengths.fulltoss || { runs: 0, wickets: 0, econ: null };
+        if (lens.length % 2 === 1) { fill(C.soft); doc.rect(x0, ry, CW, rh, 'F'); }
+        fill([191, 90, 242]); doc.rect(x0 + 2.4, ry + rh / 2 - 1.2, 2.4, 2.4, 'F');
+        T('Full toss', x0 + 6.2, ry + rh / 2 + 1.2, { size: 9, bold: true, color: C.text });
+        T('did not pitch - no line', x0 + lw + QL.length * cw2 / 2, ry + rh / 2 + 1.2, { size: 8.5, color: C.dim, align: 'center' });
+        margins(ry, [g.ft, fs.runs, fs.wickets, fs.econ != null ? fs.econ : '-']);
+        draw(C.line); doc.setLineWidth(0.15); doc.line(x0, ry + rh, x0 + CW, ry + rh);
+      }
+      y = y0 + hh + n * rh + 2;
+    };
+    var bowlerAnalysis = function (inn, w, idx, count) {
+      var s = w.an, oppK = inn.team === 'A' ? 'B' : 'A', c = colOf(oppK), kind = w.pitch && w.pitch.kind === 'spin' ? 'spin' : 'pace';
+      contPage('Bowler Analysis', 'Ball by ball  ·  Bowler ' + idx + ' of ' + count);
+      if (marks.length) marks[marks.length - 1].kids.push({ title: w.name + ' - ball by ball', page: pages });
+      // who, and how much of the spell was recorded
+      T(w.name + (w.captain ? ' (c)' : ''), MX, y + 7, { size: 16, bold: true, color: C.ink, maxW: CW - 84 });
+      T(w.pitch && w.pitch.text ? w.pitch.text : 'Bowling profile not recorded', MX, y + 13.4, { size: 9.5, color: C.dim, maxW: CW - 84 });
+      T(s.analysed + ' of ' + plural(s.total, 'ball') + ' analysed (' + s.coverage + '%)', PW - MX, y + 7, { size: 11, bold: true, color: s.coverage >= 80 ? C.win : C.ink, align: 'right' });
+      T(s.complete + ' complete  ·  ' + (s.analysed - s.complete) + ' in part', PW - MX, y + 13.4, { size: 9, color: C.dim, align: 'right' });
+      y += 19;
+      tiles([['Wides', known(w, 'wd')], ['No balls', known(w, 'nb')], ['Dots', s.all.legal ? s.all.dotPct + '%' : '-'], ['Boundaries', s.all.legal ? s.all.boundaryPct + '%' : '-'],
+        ['Runs', s.all.runs], ['Wkts', s.all.wickets]], MX, y, CW, 12.5, { valueSize: 12 });
+      y += 16;
+      var econNote = 'Econ: runs per 6 legal balls, shown from 6 legal balls.';
+      // how they came in
+      var sides = DAN.SIDES.filter(function (x) { return s.sides[x.id].n; });
+      var tids = Object.keys(s.tags).sort(function (a, b) { return s.tags[b].n - s.tags[a].n; });
+      h2('Over or Around the Wicket', c, s.sideKnown ? 'Out of the ' + plural(s.sideKnown, 'ball') + ' with the side recorded' : '', s.sideKnown ? anTableH(sides.length) + (tids.length ? 0 : noteH(econNote)) + 1.5 : 8);
+      if (!s.sideKnown) note('Not recorded for this spell.', 9);
+      else {
+        anTable('Approach', sides.map(function (x) { return { label: x.label, st: s.sides[x.id] }; }), s.sideKnown, c, { econ: true });
+        if (!tids.length) note(econNote);
+      }
+      y += 2;
+      // what they bowled: only what was recorded on a ball
+      var tagSum = tids.reduce(function (n, id) { return n + s.tags[id].n; }, 0);
+      var varNote = econNote + (tagSum > s.varKnown ? ' A ball can carry more than one variation (a swing and a slower ball, say), so the shares can add up to more than 100%.' : '');
+      h2('Variations Bowled', c, s.varKnown ? 'Out of the ' + plural(s.varKnown, 'ball') + ' with one recorded' : '', tids.length ? Math.min(anTableH(tids.length) + noteH(varNote) + 1.5, 120) : 8);
+      if (!tids.length) note('No variation was recorded on a ball of this spell' + (w.pitch && w.pitch.vars && w.pitch.vars.length ? ' (the profile lists ' + w.pitch.vars.join(', ') + ' - not counted here).' : '.'), 9);
+      else {
+        anTable('Variation', tids.map(function (id) { var t = DAN.TAG[id]; return { label: t ? t.label : 'Wide yorker', st: s.tags[id], dim: t && t.plain }; }), s.varKnown, c, { econ: true });
+        note(varNote);
+      }
+      y += 2;
+      // what the batters did
+      var resps = DAN.RESPONSES.filter(function (R) { return s.responses[R.id]; });
+      var missNote = 'Missed = beaten + played and missed, out of the ' + plural(s.playedAt, 'ball') + ' played at (' + s.misses + ' of ' + s.playedAt + '). A ball left alone is never counted as missed. Bat on ball = defended, edged or struck.';
+      h2('What the Batters Did', c, s.respKnown ? 'Out of the ' + plural(s.respKnown, 'ball') + ' with an answer' : '', s.respKnown ? Math.min(16 + noteH(missNote) + anTableH(resps.length) + 1.5, 130) : 8);
+      if (!s.respKnown) note('Not recorded for this spell.', 9);
+      else {
+        ensure(16);
+        tiles([['Missed', s.playedAt ? s.missPct + '%' : '-'], ['Bat on ball', s.playedAt ? s.contactPct + '%' : '-'], ['Played at', s.playedAt], ['Left alone', s.leaves], ['Edged', s.edges]], MX, y, CW, 13, { valueSize: 13 });
+        y += 16;
+        note(missNote);
+        anTable('Answer', resps.map(function (R) { return { label: R.label, st: s.responses[R.id] }; }), s.respKnown, c);
+      }
+      y += 2;
+      // the shots and where they went: the analysis's own ground (not the wagon wheel, not the
+      // pitch map), with the sides of the ground and the shot types, with their runs, beside it
+      var hands = {};
+      s.spots.forEach(function (p) { hands[p.hand === 'L' ? 'L' : 'R'] = 1; });
+      var view = hands.L && !hands.R ? 'L' : 'R';
+      var sids = Object.keys(s.shots).sort(function (a, b) { return s.shots[b].n - s.shots[a].n || s.shots[b].bat - s.shots[a].bat; });
+      var rids = Object.keys(s.regions).sort(function (a, b) { return s.regions[b].n - s.regions[a].n || s.regions[b].bat - s.regions[a].bat; });
+      var shotName = function (k) { return k === 'custom' ? 'In the scorer\'s own words' : DAN.SHOT[k] ? DAN.SHOT[k].label : k; };
+      var regionName = function (id) { return id === 'other' ? 'Other - not on the map' : DAN.REGION[id] ? DAN.REGION[id].label : id; };
+      var beside = !!s.dirKnown && sids.length > 0 && sids.length <= 10;
+      if (s.dirKnown) {
+        var gw = 100, gh = 88, rx = MX + gw + 4, rw = CW - gw - 4;
+        h2(sids.length ? 'Shots and Where They Went' : 'Where the Shots Went', c, 'Out of the ' + plural(s.dirKnown, 'ball') + ' with a direction', gh + 8);
+        var y0 = y, gEnd = groundVec(s.spots, MX, y0, gw, gh, view) + 5.6;
+        keyRow(DAN.SPOT_KEY.map(function (k) { return { c: SPOT[k[0]], label: k[1] }; }), MX + 4, gEnd, gw - 8, { size: 7.8 });
+        tiles(DAN.FIELDS.map(function (f) { var st = s.fields[f.id]; return [f.label, st.n + '  ·  ' + st.pct + '%']; }), rx, y0, rw, 12.5, { valueSize: 11 });
+        T('Runs off the bat: off ' + s.fields.off.bat + '  ·  straight ' + s.fields.straight.bat + '  ·  leg ' + s.fields.leg.bat, rx, y0 + 17, { size: 8.5, color: C.dim, maxW: rw });
+        y = y0 + 21;
+        if (beside) {
+          T('Shots played  ·  ' + plural(s.shotKnown, 'ball') + ' with a shot', rx, y + 3, { size: 8.5, bold: true, color: C.text, maxW: rw });
+          y += 5;
+          table([{ h: 'Shot', w: rw - 46, wrap: true, bold: true }, { h: 'Balls', w: 10, align: 'right' }, { h: 'Runs', w: 11, align: 'right' }, { h: '4s', w: 8, align: 'right' },
+            { h: '6s', w: 8, align: 'right' }, { h: 'Out', w: 9, align: 'right' }],
+            sids.map(function (k) { var st = s.shots[k]; return [shotName(k), st.n, { t: st.bat, bold: true }, st.fours, st.sixes, { t: st.wickets, bold: st.wickets > 0 }]; }),
+            { x: rx, noBreak: true, rowH: 6.4, size: 8.8, accent: c });
+        } else {
+          table([{ h: 'Region', w: rw - 50, wrap: true }, { h: 'Shots', w: 12, align: 'right' }, { h: 'Runs', w: 14, align: 'right' }, { h: '4s', w: 12, align: 'right' }, { h: '6s', w: 12, align: 'right' }],
+            rids.slice(0, 8).map(function (id, i) {
+              var st = s.regions[id];
+              return [{ t: regionName(id), bold: i === 0 }, st.n, { t: st.bat, bold: i === 0 }, st.fours, st.sixes];
+            }), { x: rx, noBreak: true, rowH: 6, size: 8.8 });
+          if (rids.length > 8) T('+ ' + plural(rids.length - 8, 'more region'), rx, y + 4, { size: 8, color: C.dim });
+        }
+        y = Math.max(y + (!beside && rids.length > 8 ? 6 : 2), gEnd + 2.6);
+        var most = rids.filter(function (id) { return s.regions[id].bat > 0; }).sort(function (a, b) { return s.regions[b].bat - s.regions[a].bat || s.regions[b].n - s.regions[a].n; }).slice(0, 3);
+        note((beside && most.length ? 'Most runs: ' + most.map(function (id) { var st = s.regions[id]; return regionName(id) + ' ' + st.bat + ' (' + plural(st.n, 'shot') + ')'; }).join('  ·  ') + '. ' : '')
+          + 'Runs are off the bat. A direction is where the scorer marked the shot - never worked out from the runs.'
+          + (hands.L && hands.R ? ' Left-handers\' shots are mirrored into a right-hander\'s view.' : ''));
+        y += 2;
+      }
+      if (!beside) {
+        // the shots in a table of their own: too many to sit beside the ground, or no direction recorded
+        h2('Shots Played', c, s.shotKnown ? 'Out of the ' + plural(s.shotKnown, 'ball') + ' with a shot recorded' : '', sids.length ? Math.min(anTableH(sids.length), 120) : 8);
+        if (!sids.length) note('No shot was recorded for this spell.', 9);
+        else table([{ h: 'Shot', w: 62, wrap: true, bold: true }, { h: 'Kind', w: 40 }, { h: 'Balls', w: 15, align: 'right' }, { h: 'Runs', w: 17, align: 'right' },
+          { h: '4s', w: 15, align: 'right' }, { h: '6s', w: 15, align: 'right' }, { h: 'Out', w: 16, align: 'right' }],
+          sids.map(function (k) {
+            var st = s.shots[k], sh = DAN.SHOT[k], fam = sh ? DAN.FAMILY[sh.family] : null;
+            return [shotName(k), { t: fam ? fam.label : '-', color: C.dim }, st.n, { t: st.bat, bold: true }, st.fours, st.sixes, { t: st.wickets, bold: st.wickets > 0 }];
+          }), { accent: c, rowH: 6.4, keep: true });
+        if (!s.dirKnown) note('No shot direction was recorded for this spell.', 9);
+        y += 2;
+      }
+      // where it pitched: length by line
+      if (s.grid && (Object.keys(s.grid.lens).length || s.grid.ft)) {
+        var gn = PMOD.LENGTH_ORDER.filter(function (id) { return id !== 'fulltoss' && s.grid.lens[id]; }).length + (s.grid.ft ? 1 : 0);
+        h2('Length by Line', c, 'Balls that pitched there  ·  darker = more', 9.4 + gn * 7.2 + 12);
+        lenGrid(s, kind, c);
+        note('Lines as the batter sees them (a left-hander\'s off side is their own); middle and off, middle and leg are counted as middle. A full toss did not pitch: it has no line. Economy from 6 legal balls.');
+        y += 2;
+      }
+      // notes a coach can trust: each with its sample, kept together under their heading
+      var notes = (s.notes || []).map(function (nt) { return pdfSafe(nt.t) + '  (sample: ' + plural(nt.n, 'ball') + ')'; });
+      var notesH = notes.reduce(function (h, t) { return h + wrap(t, 9.5, false, CW - 4.5).length * 4 + 2.4; }, 0);
+      h2('Coach\'s Notes', c, 'Each with its sample  ·  none under 6 balls', Math.min(Math.max(8, notesH), 120));
+      if (!notes.length) note('Not enough balls yet for a fair note - every note needs at least 6.', 9);
+      notes.forEach(function (t) {
+        ensure(7);
+        fill(c); doc.circle(MX + 1.4, y + 2.7, 0.9, 'F');
+        var h = para(t, MX + 4.5, y + 3.6, CW - 4.5, { size: 9.5, color: C.text });
+        y += h + 2.4;
+      });
+    };
     // a bowler in brief (no ball of theirs marked, or the pitch map off): the figures, the profile, the batters they dismissed
     var bowlCardH = function (w) { return 38 + (pitchOf(w) ? 9.5 : 0) + Math.max(1, w.victims.length) * 4.8; };
     var bowlCard = function (inn, w, x, yy, wd, h) {
@@ -2000,12 +2323,16 @@
       llTable(inn, co);
       if (!marked.length) note('No ball of this innings was marked on the pitch map - every bowler\'s figures and profile are below; nothing is guessed.');
       // every bowler with marked balls: a page each — where the balls pitched, line and length, the wickets
-      marked.forEach(function (w, i) { bowlerFull(inn, w, i + 1, marked.length); });
+      // a bowler with a ball-by-ball analysis: it follows their pitch map page
+      var anList = inn.bowling.filter(hasAn);
+      marked.forEach(function (w, i) { bowlerFull(inn, w, i + 1, marked.length); if (hasAn(w)) bowlerAnalysis(inn, w, anList.indexOf(w) + 1, anList.length); });
       // then every bowler with none: their own card (figures and profile), nothing guessed
       if (rest.length) {
         h2(marked.length ? 'Bowlers with no balls marked' : 'Each Bowler\'s Spell', co, marked.length ? 'Figures and profile only' : '', bowlCardH(rest[0]));
         bowlCards(inn, rest);
       }
+      // a bowler with no ball marked on the pitch map, but an analysis: it follows the cards
+      rest.filter(hasAn).forEach(function (w) { bowlerAnalysis(inn, w, anList.indexOf(w) + 1, anList.length); });
     });
 
     /* ======================= EVERY PLAYER OF BOTH SIDES ======================= */
@@ -2156,16 +2483,52 @@
     table([{ h: 'No', w: 12, align: 'center' }, { h: 'Name', w: 92, wrap: true, bold: true }, { h: 'Role', w: 30 }, { h: 'Signature', w: CW - 134 }],
       off.map(function (o, i) { return [i + 1, o[0], o[1], '']; }), { rowH: 12, keep: true });
 
-    // the footer on every page: the brand bottom left, the page number bottom right
+    /* ======================= APPENDIX — EVERY BALL, AS RECORDED ======================= */
+    // Bowler Type & Pitch Map on and something recorded: every delivery of
+    // each innings with an analysis, in the order bowled. Landscape pages, so
+    // every column reads at full size; the column names repeat on each page.
+    var anInns = DAN && PMOD ? m.innings.filter(function (i) { return i.analysis && i.analysis.recorded > 0; }) : [];
+    if (anInns.length) {
+      landscape(true);
+      newPart('Ball-by-Ball Analysis', 'Appendix  ·  every delivery as recorded', 'Appendix - ball by ball', true);
+      note('Every delivery of each innings with an analysis, in the order it was bowled, with what the scorer recorded for it ("-" = not recorded). Lines and lengths as the batter saw them, on the bowler\'s own scale; directions as the batter played them. Runs and results are the scorecard\'s own.');
+      anInns.forEach(function (inn) {
+        var c = colOf(inn.team), byName = {}, A = inn.analysis;
+        inn.bowling.forEach(function (w) { byName[lower(w.name)] = w; });
+        h2(inn.teamName + ' batting  ·  ' + inn.label, c, A.analysed + ' of ' + plural(A.total, 'ball') + ' analysed (' + A.coverage + '%)', 30);
+        var dash = function (v) { return v ? { t: v } : { t: '-', color: C.faint }; };
+        var LINE_SHORT = { wideoff: 'Wide off', outoff: 'Outside off', off: 'Off stump', midoff: 'Middle & off', middle: 'Middle', midleg: 'Middle & leg', leg: 'Leg stump', outleg: 'Outside leg', wideleg: 'Wide leg' };
+        var overOf = function (r) { var o = parseInt(String(r.over || '').split('.')[0], 10); return isNaN(o) ? 0 : o; };
+        // every column at one size, the short names a scorer uses; the overs shaded in turn
+        table([{ h: 'Ball', w: 13, bold: true }, { h: 'Bowler', w: 26, wrap: true }, { h: 'Batter', w: 26, wrap: true }, { h: 'Side', w: 14 },
+          { h: 'Type', w: 24, wrap: true }, { h: 'Variation', w: 26, wrap: true }, { h: 'Line', w: 22, wrap: true }, { h: 'Length', w: 26, wrap: true },
+          { h: 'Batter did', w: 23, wrap: true }, { h: 'Shot', w: 24, wrap: true }, { h: 'Direction', w: 25, wrap: true }, { h: 'Result', w: 18, wrap: true }],
+          A.rows.map(function (r) {
+            var w = byName[lower(r.bowler)], pm = w && w.pitch, kind = pm && pm.kind === 'spin' ? 'spin' : 'pace';
+            var res = r.outcome === 'wicket'
+              ? { t: 'WICKET', bold: true, color: C.wkt, sub: String(r.result || '').replace(/^WICKET\s*\S?\s*/, '') || null, subColor: C.wkt }
+              : { t: r.result, bold: r.outcome === 'four' || r.outcome === 'six', color: C.text };
+            return [r.over, r.bowler || '-', r.striker || '-', dash(r.side ? (r.side === 'over' ? 'Over' : 'Around') : ''),
+              dash(pm && pm.profile ? PMOD.profileShort(pm.profile) : ''), dash(r.varShort != null ? r.varShort : r.variation),
+              dash(r.line ? (LINE_SHORT[r.line] || anLineLabel(r.line)) : ''), dash(r.length ? anLenLabel(r.length, kind) : ''),
+              dash(r.respShort != null ? r.respShort : r.response), dash(r.shot), dash(r.dir), res];
+          }), { accent: c, size: 8.4, rowH: 6.2, band: function (i) { return overOf(A.rows[i]) % 2 === 1; } });
+        y += 4;
+      });
+      landscape(false);
+    }
+
+    // the footer on every page: the brand bottom left, the page number bottom right (each page's own size)
     var n = doc.getNumberOfPages();
     var gen = new Date(m.generatedAt || Date.now());
     var genText = dateText(isoOf(gen)) + ', ' + clockText(gen.getTime());
     for (var p = 1; p <= n; p++) {
       doc.setPage(p);
-      draw(C.line); doc.setLineWidth(0.25); doc.line(MX, PH - 13, PW - MX, PH - 13);
-      var bw0 = T(BRAND.name, MX, PH - 8.2, { size: 7.5, bold: true, color: C.dim });
-      T('Match report  ·  generated ' + genText, MX + bw0 + 2.5, PH - 8.2, { size: 7.5, color: C.faint, maxW: 110 });
-      T('Page ' + p + ' of ' + n, PW - MX, PH - 8.2, { size: 7.5, bold: true, color: C.dim, align: 'right' });
+      var pw = doc.internal.pageSize.getWidth(), ph = doc.internal.pageSize.getHeight();
+      draw(C.line); doc.setLineWidth(0.25); doc.line(MX, ph - 13, pw - MX, ph - 13);
+      var bw0 = T(BRAND.name, MX, ph - 8.2, { size: 7.5, bold: true, color: C.dim });
+      T('Match report  ·  generated ' + genText, MX + bw0 + 2.5, ph - 8.2, { size: 7.5, color: C.faint, maxW: 110 });
+      T('Page ' + p + ' of ' + n, pw - MX, ph - 8.2, { size: 7.5, bold: true, color: C.dim, align: 'right' });
     }
     // the report's bookmarks: every part (and each bowler's page), for the PDF viewer's side panel
     try {
