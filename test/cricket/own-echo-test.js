@@ -15,10 +15,17 @@
 //      the overlay ends on the newest state
 //   3. the server going back to an older state of this panel's (a copy of it
 //      sent again by another page): the panel sends its newest again, no toast
-//   4. another device's older state (two balls short): as before — the
+//   4. another device a ball further: its state is taken; then the panel's
+//      own newest push lands on the server last: the newer state goes up
+//      again, no toast (the old code put it right too, with a toast)
+//   5. another device's older state (three balls short): as before — the
 //      panel's state goes up again and the toast says so
-//   5. a dead line (it still reads "connected"), two balls, the line back:
-//      "Back online — 2 balls scored offline…", and the overlay gets them
+//   6. a dead line (it still reads "connected"), a ball, the line back:
+//      "Back online — 1 ball scored offline…", and the overlay gets it
+//   7. the line dropping and straight back with nothing scored meanwhile, and
+//      a plain page reload: no "Back online" (the Clipper panel said it on
+//      every reload: it pushes as it connects, so the server's copy of what
+//      it already had came back older than the page)
 //
 //   node test/cricket/own-echo-test.js   (needs playwright + chromium; gsap from node_modules or its CDN)
 const fs = require('fs');
@@ -40,6 +47,14 @@ async function main(){
   const errors = [];
   async function open(url, w, h){
     const ctx = await browser.newContext({ viewport: { width: w, height: h } });
+    // every toast a panel shows, kept for the checks below (through a reload too)
+    await ctx.addInitScript(() => {
+      window.__toasts = [];
+      document.addEventListener('DOMContentLoaded', () => {
+        const el = document.getElementById('toast');
+        if(el) new MutationObserver(() => window.__toasts.push(el.textContent)).observe(el, { childList: true, characterData: true, subtree: true });
+      });
+    });
     const page = await ctx.newPage();
     page.on('pageerror', e => errors.push(url + ': ' + e.message));
     await page.route('**/*', (route) => {
@@ -64,10 +79,6 @@ async function main(){
     const P = await open(`/${file}?room=${room}`, 1500, 950);
     await connected(P.page);
     await P.page.evaluate(() => {
-      // every toast the panel shows, kept for the checks below
-      window.__toasts = [];
-      const shown = window.toast;
-      window.toast = function(msg){ window.__toasts.push(String(msg)); return shown.apply(this, arguments); };
       state.format = 'T20'; state.battingTeam = 'A';
       state.teamA.players = ['Arav', 'Bilal', 'Chirag', 'Dev', 'Eshan', 'Farhan', 'Gagan', 'Harsh', 'Ishaan', 'Jai', 'Kabir'].map((n, i) => ({ id: 'a' + (i + 1), name: n, isXI: true }));
       state.teamB.players = [{ id: 'm1', name: 'Manav', isXI: true }, { id: 'r1', name: 'Rohan', isXI: true }];
@@ -119,27 +130,57 @@ async function main(){
     eq(L('…the panel keeps its own'), await panel(), ['4/0', '0.3', 3]);
     eq(L('…with no "Back online" toast'), await backOnline(), []);
 
-    // 4. another device's older state (two balls short): taken as before
+    // 4. another device a ball further: taken; then this panel's own newest push lands on the server last
+    const newest = await P.page.evaluate(() => JSON.parse(JSON.stringify(lastBroadcastState)));   // the newest state this panel sent
+    const further = await P.page.evaluate(() => {
+      const s = JSON.parse(JSON.stringify(state));
+      s.ballLog.push({ ...s.ballLog[s.ballLog.length - 1], over: '0.4', runs: 1, ballType: '1', scoreAfter: '5-0' });
+      s.score = { runs: 5, wickets: 0, overs: 0, balls: 4 }; s.thisOver = [...(s.thisOver || []), '1'];
+      s.localRev = (s.localRev || 0) + 50; s.localRevAt = Date.now();
+      return s;
+    });
+    await OV.page.evaluate((s) => socket.emit('updateCricketScore', s), further);
+    eq(L('another device a ball further → its state is taken'), await until(panel, v => v[1] === '0.4'), ['5/0', '0.4', 4]);
+    await clearToasts();
+    await OV.page.evaluate((s) => socket.emit('updateCricketScore', s), newest);   // (as the server takes this panel's push last)
+    await sleep(1500);
+    eq(L('the panel\'s own newest push landing on the server last → the newer state goes up again'), await until(overlay, v => v && v[1] === '0.4'), ['5/0', '0.4']);
+    eq(L('…the panel keeps the newer state'), await panel(), ['5/0', '0.4', 4]);
+    eq(L('…with no "Back online" toast'), await backOnline(), []);
+
+    // 5. another device's older state (three balls short): taken as before
     await OV.page.evaluate((s) => socket.emit('updateCricketScore', s), { ...old, localRevAt: (old.localRevAt || 0) + 7 });
     await sleep(1500);
-    eq(L('another device\'s older state → the panel\'s goes up again'), await until(overlay, v => v && v[1] === '0.3'), ['4/0', '0.3']);
-    eq(L('…the panel keeps its own'), await panel(), ['4/0', '0.3', 3]);
-    eq(L('…and says so, as before'), (await backOnline()).map(t => /2 balls scored offline/.test(t)), [true]);
+    eq(L('another device\'s older state → the panel\'s goes up again'), await until(overlay, v => v && v[1] === '0.4'), ['5/0', '0.4']);
+    eq(L('…the panel keeps its own'), await panel(), ['5/0', '0.4', 4]);
+    eq(L('…and says so, as before'), (await backOnline()).map(t => /3 balls scored offline/.test(t)), [true]);
     await clearToasts();
 
-    // 5. a genuine outage: the line dies without saying so, two balls, the line back
+    // 6. a genuine outage: the line dies without saying so, a ball, the line back
     await P.page.evaluate(() => { const e = socket.io.engine; e.write = e.send = function(){}; });
-    await P.page.evaluate(() => recordBall('0'));
+    await P.page.evaluate(() => recordBall('1'));
     await sleep(300);
-    await P.page.evaluate(() => recordBall('2'));
-    await sleep(300);
-    eq(L('a dead line, two balls → the panel: 6/0 after 0.5'), await panel(), ['6/0', '0.5', 5]);
+    eq(L('a dead line, a ball → the panel: 6/0 after 0.5'), await panel(), ['6/0', '0.5', 5]);
     await P.page.evaluate(() => socket.io.engine.close());           // the line comes back
     await connected(P.page);
     await sleep(2500);
-    eq(L('the line back → "Back online — 2 balls scored offline"'), (await backOnline()).map(t => /2 balls scored offline/.test(t)), [true]);
-    eq(L('…and the overlay gets them'), await until(overlay, v => v && v[1] === '0.5'), ['6/0', '0.5']);
-    eq(L('…the panel keeps them'), await panel(), ['6/0', '0.5', 5]);
+    eq(L('the line back → "Back online — 1 ball scored offline"'), (await backOnline()).map(t => /1 ball scored offline/.test(t)), [true]);
+    eq(L('…and the overlay gets it'), await until(overlay, v => v && v[1] === '0.5'), ['6/0', '0.5']);
+    eq(L('…the panel keeps it'), await panel(), ['6/0', '0.5', 5]);
+
+    // 7. no outage at all: the line drops and comes straight back, then a plain page reload
+    await clearToasts();
+    await P.page.evaluate(() => socket.io.engine.close());
+    await connected(P.page);
+    await sleep(2500);
+    eq(L('the line drops and comes straight back, nothing scored meanwhile → no "Back online" toast'), await backOnline(), []);
+    eq(L('…the panel as it was'), await panel(), ['6/0', '0.5', 5]);
+    await P.page.reload();
+    await connected(P.page);
+    await sleep(2500);
+    eq(L('a plain page reload → no "Back online" toast'), await backOnline(), []);
+    eq(L('…the panel as it was'), await panel(), ['6/0', '0.5', 5]);
+    eq(L('…and the overlay'), await until(overlay, v => v && v[1] === '0.5'), ['6/0', '0.5']);
     await OV.ctx.close(); await P.ctx.close();
   }
   eq('no page errors', errors, []);

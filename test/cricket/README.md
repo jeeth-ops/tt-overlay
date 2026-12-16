@@ -14,9 +14,10 @@ node test/cricket/regress.js      # downstream builders, persistence, backward c
 node test/cricket/recovery-test.js # the match-data safety net + the Recovery Centre's converters
 node test/cricket/outbox-test.js  # the ball outbox: no delivery is lost when the line drops
 node test/cricket/own-echo-test.js # 🔁 both panels, real server + overlay: the server's echo of the panel's own earlier push is not an
-                                   # outage (no "Back online" toast, nothing taken back before the first ball); the server back on
-                                   # an older state of the panel's gets the newest again; another device's older state and a real
-                                   # dead line still say "Back online — N balls scored offline" and send them up
+                                   # outage (no "Back online" toast, nothing taken back before the first ball); the server left on
+                                   # an older state of the panel's gets the newest again, silently; no "Back online" after a plain
+                                   # reload or a drop with nothing missed; another device's older state and a real dead line still
+                                   # say "Back online — N balls scored offline" and send them up
 node test/cricket/clip-attribution-panel-test.js # both panels: every clip names the players of ITS delivery
 node test/cricket/clip-linkage-server-test.js    # the website links a clip to the same delivery and dismissed batter
 node test/clip-attribution.test.js               # the shared ownership rule + clip organiser folders/names
