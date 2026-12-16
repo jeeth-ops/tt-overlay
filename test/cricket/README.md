@@ -179,6 +179,9 @@ node test/cricket/delivery-workspace-test.js     # 🏏 the Delivery Analysis Wo
 node test/cricket/delivery-dashboard-test.js     # 🏏 the analysis dashboard with its filters, both panels, every number worked out by hand
 node test/cricket/delivery-analysis-report-test.js # 🏏📑 the report's ball-by-ball analysis: bowler pages, the landscape appendix, the four
                                                   # switches, never a direction from the runs (MR_LIBS=<dir> for the real PDF)
+node test/cricket/delivery-analysis-scenarios-test.js # 🏏 the brief's 30 scenarios in one match, both panels, each check labelled S01-S30: setup,
+                                                  # profiles across tournaments, variations, pitch, every answer, the four switches, extras,
+                                                  # run outs, corrections, reload, a phone screen, a cut line, the PDF; the score untouched
 node test/cricket/run-out-crossing-test.js       # 🏏 Run Out ends (Laws 18.8.2, 18.12.1): "had they crossed?" asked every time; last-ball crossed
                                                   # → the original striker faces the next over; not crossed, striker out, mid-over, a run then a
                                                   # run out, wide / no ball on the 6th ball, the incoming batter, reload + another device, both panels
