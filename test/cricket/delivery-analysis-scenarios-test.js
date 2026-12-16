@@ -24,7 +24,8 @@
 //
 //   node test/cricket/delivery-analysis-scenarios-test.js          (both panels; PANEL=cricket-panel3 for one)
 //   MR_LIBS=<dir> node test/cricket/delivery-analysis-scenarios-test.js
-//        (jspdf installed there: S26 and S27 build the real PDF of the match)
+//        (jspdf installed there: S26 and S27 build the real PDF of the match;
+//         PDF_OUT=<dir> also writes both PDFs there, to look at)
 'use strict';
 const path = require('path');
 const { rig, sleep, until } = require('./remote-diagnosis/remote-rig.js');
@@ -651,6 +652,7 @@ const FIREBASE_STUB = `window.firebase = { initializeApp: function(){ return {};
     if(!jspdf){ console.log('  ⏭  the PDF itself — jspdf not installed (set MR_LIBS)'); return out; }
     const r = spyPdf(jspdf, M, m, {});
     out.r = r;
+    if(process.env.PDF_OUT) require('fs').writeFileSync(path.join(process.env.PDF_OUT, `${panel}-${sc === 26 ? 'every-ball' : 'some-balls'}.pdf`), r.bytes);
     ok(sc, `${label}: a "ball by ball" part for each bowler with answers`, JSON.stringify(anKids(r)) === JSON.stringify(['Lalit - ball by ball', 'Nikhil - ball by ball']), anKids(r));
     ['Lalit', 'Nikhil'].forEach(who => {
       const balls = snap.balls.filter(e => e.bowler === who && (e.innings || 1) === 1);

@@ -133,6 +133,17 @@ function modelSuite(){
   const notes = all.reduce((a, x) => a.concat(x.w.an.notes || []), []);
   eq('coach\'s notes: there are some, each with its sample, none from under 6 balls', [notes.length > 5, notes.every(n => n.n >= 6 && typeof n.t === 'string' && n.t.length > 10)], [true, true]);
   eq('each innings: its analysis, every ball as a row', m.innings.map(i => i.analysis && i.analysis.rows.length === snap.balls.filter(b => b.innings === i.no && b.ballType !== 'PEN').length), m.innings.map(() => true));
+  // a Super Over's balls: their answers stay on them, but they are not the innings' spell
+  const so = clone(snap);
+  so.balls.push({ innings: 3, battingTeam: 'A', over: '0.1', ballType: '4', runs: 4, striker: 'Aman Khan', bowler: 'Yuvraj Desai', superOverId: 'X-SO1', phase: 'SUPER_OVER',
+    bowlerFacts: { legal: true, runs: 4 }, deliveryId: 'X-SO1-1', analysis: { side: 'over', swing: 'inswing', response: 'aggressive', shot: 'pull', dir: { x: 0.5, y: -0.4, hand: 'R' } } });
+  const sm = M.buildModel(so);
+  const ydIn = (mm) => bowlers(mm).find(x => x.w.name === 'Yuvraj Desai' && x.w.an);
+  eq('a Super Over ball\'s answer is not counted in the innings\' analysis, nor a row of it',
+    [ydIn(sm).w.an.recorded, ydIn(sm).w.an.total, sm.innings.map(i => i.analysis && i.analysis.rows.length)],
+    [ydIn(m).w.an.recorded, ydIn(m).w.an.total, m.innings.map(i => i.analysis && i.analysis.rows.length)]);
+  const soS = DA.summarise(so.balls.filter(x => !PM.isRegulation(x)), { superOver: true });
+  eq('…it is the Super Over\'s own (the dashboard\'s "Super overs")', [soS.total, soS.recorded, soS.shots.pull && soS.shots.pull.bat], [1, 1, 4]);
   // pitch marks alone are not an analysis
   const pm = M.buildModel(on(base()));
   eq('pitch marks alone: nothing recorded ball by ball', bowlers(pm).every(x => !x.w.an || x.w.an.recorded === 0) && pm.innings.every(i => !i.analysis || i.analysis.recorded === 0), true);
