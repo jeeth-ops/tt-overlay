@@ -14467,6 +14467,7 @@ function connect(){
   bcgWireSocket(socket);
 
   socket.on('connect', () => {
+    forgetSent(); // a new connection: its own pushes only
     mlAuthSocket(matchId);
     dot.classList.add('on'); toast('Connected');
     checkOwnerAccess(); // re-check now uid/login may have settled since initial page load
@@ -14493,7 +14494,7 @@ function connect(){
     clearTimeout(initialHydrationTimer);
     initialHydrationTimer = setTimeout(completeInitialHydration, 1200);
   });
-  socket.on('disconnect', () => { dot.classList.remove('on'); renderStreamUrlStatus(); });
+  socket.on('disconnect', () => { forgetSent(); dot.classList.remove('on'); renderStreamUrlStatus(); });
   socket.on('connect_error', () => { dot.classList.remove('on'); renderStreamUrlStatus(); });
 
   // 🛠 The owner corrected an earlier delivery on the website (Advanced
@@ -14550,6 +14551,14 @@ function connect(){
     // never recorded a ball has nothing to protect, so the server wins.
     const localHasScoring = (state.ballLog && state.ballLog.length > 0)
       || (state.score && (state.score.runs > 0 || state.score.wickets > 0 || state.score.overs > 0 || state.score.balls > 0));
+    // 🔁 this panel's own earlier push, back after a newer one has gone (see
+    // OUR OWN ECHO by send()): nothing to take, nothing to send again — unless
+    // the server already sent a newer one back and went back to this one
+    const own = ownEcho(serverState);
+    if(own && localRev > serverRev){
+      if(own === 'behind' && lastBroadcastState) send(lastBroadcastState);
+      return;
+    }
 
     if(localHasScoring && localRev > serverRev){
       // We are ahead of the server. Do NOT take its state. Re-assert ours
@@ -17007,11 +17016,41 @@ document.getElementById('open-led-btn').addEventListener('click', () => {
    always go through (Start Next Innings, Reset, visibility toggle, Undo). */
 let pushTimer = null;
 let lastBroadcastState = null; // deep snapshot of the last state actually emitted to the server/overlay
+/* 🔁 OUR OWN ECHO. The server sends every state to the whole room — this
+   panel included. Two pushes close together (a wicket, then its new
+   batter; two quick edits) and the echo of the first comes back after the
+   second has left: its revision is lower than this panel's, which read
+   exactly like "the server is behind — the line dropped": a "Back online"
+   toast with no outage and the state sent again, or (before the first
+   ball) the older state taken over the newer one. The revisions this panel
+   sent on this connection, each with the moment it was made, tell its own
+   echo apart from the server's stored copy after a reconnect or another
+   device's state; a new connection starts a new list. */
+let sentOnLine = [], echoTop = 0;
+function forgetSent(){ sentOnLine = []; echoTop = 0; }
+function noteSent(obj){
+  const rev = Number(obj && obj.localRev) || 0;
+  if(!rev) return;
+  sentOnLine.push([rev, Number(obj.localRevAt) || 0]);
+  if(sentOnLine.length > 64) sentOnLine.splice(0, sentOnLine.length - 64);
+}
+// What a state from the server is to this panel: 'echo' — one it sent on
+// this connection; 'behind' — one of those, older than one the server has
+// already sent back (the server went back to it: it is behind, and the last
+// state sent goes up again); '' — anything else.
+function ownEcho(s){
+  const rev = Number(s && s.localRev) || 0, at = Number(s && s.localRevAt) || 0;
+  if(!rev || !sentOnLine.some(x => x[0] === rev && x[1] === at)) return '';
+  if(rev < echoTop) return 'behind';
+  echoTop = rev;
+  return 'echo';
+}
 function send(obj){
   // ⚡ once the server has said it takes them, only what changed goes up
   // (see /live-sync.js) — the server rebuilds the whole state from it
   if(socket && socket.connected){
     if(socket.lsUp) socket.lsUp.send(obj); else socket.emit('updateCricketScore', obj);
+    noteSent(obj);
   }
   lastBroadcastState = JSON.parse(JSON.stringify(obj));
 }
