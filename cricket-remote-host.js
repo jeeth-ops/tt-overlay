@@ -50,8 +50,9 @@
   // The laptop's own quick pitch popup (after a ball scored on the laptop) is
   // one of them too: the phone marks its balls on its own pitch sheet. So is
   // the Delivery Analysis Workspace (a ball's over/around, variation, the
-  // batter's response): it never stops the next ball, scored anywhere.
-  const NOT_POPUPS = new Set(['cr-remote-overlay', 'pmap-overlay', 'pmap-quick-overlay', 'dan-overlay']);
+  // batter's response): it never stops the next ball, scored anywhere —
+  // nor does the analysis built from it (a review tool on the laptop).
+  const NOT_POPUPS = new Set(['cr-remote-overlay', 'pmap-overlay', 'pmap-quick-overlay', 'dan-overlay', 'dan-dash-overlay']);
   const BALL_KINDS = ['0', '1', '2', '3', '4', '5', '6', 'W', 'Wd', 'Nb', 'B', 'LB', 'OT'];
   // WICKET straight into one dismissal of the panel's own Wicket Details.
   const BALL_PICKS = ['Run Out'];

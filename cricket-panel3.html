@@ -11512,6 +11512,396 @@
   }
 
   /* ================================================================
+     8b. THE ANALYSIS — every ball so far, filtered any way (bowler vs
+     batter, innings, overs, over / around, variation, length, line, what
+     the batter did, the shot, where it went): the approach, the
+     variations, where it pitched (a heat grid of length × line), what the
+     batters did (each rate says what it is out of), the shots and their
+     runs, where they went, notes a coach can trust (each with its sample)
+     and every ball — a tap opens it in the workspace to correct.
+     host: isOn(), balls(), kindOf(e), handOf(e), profileOf(e),
+       inningsList() → [{ no, label }], openBall(id), doc
+     ================================================================ */
+  function nOf(n, one, many) { return n + ' ' + (n === 1 ? one : (many || one + 's')); }
+  var DASH_LINES = ['wideoff', 'outoff', 'off', 'middle', 'leg', 'outleg', 'wideleg'];
+  var DASH_LENS = ['yorker', 'full', 'good', 'back', 'short', 'bouncer'];
+  function createDashboard(host) {
+    var doc = host.doc || document, win = doc.defaultView || window;
+    injectCss(doc);
+    var ui = { ov: null, view: null }, fl = {}, sel = null, shownSig = '';
+    function on() { try { return !!host.isOn(); } catch (e) { return false; } }
+    function balls() { try { return host.balls() || []; } catch (e) { return []; } }
+    function kindOf(e) { try { return host.kindOf ? host.kindOf(e) : null; } catch (x) { return null; } }
+    function hostHand(e) { try { return host.handOf ? host.handOf(e) : ''; } catch (x) { return ''; } }
+    var mopts = { kindOf: kindOf, handOf: hostHand };
+    function isOpen() { return !!(ui.ov && ui.ov.classList.contains('show')); }
+    function personKey(id, name) { return id ? 'id:' + id : 'n:' + lower(name); }
+
+    // the choices offered: from every delivery of the match, so a choice never vanishes
+    function choices(all) {
+      var bowlers = {}, batters = {}, tags = {}, shots = {}, regions = {}, inns = {}, so = false, resp = {};
+      var P = pmod();
+      all.forEach(function (e) {
+        if (!isDel(e)) return;
+        if (!P.isRegulation(e)) so = true;
+        else inns[num(e.innings || 1)] = 1;
+        if (e.bowler) { var bk = personKey(e.bowlerId, e.bowler); if (!bowlers[bk]) bowlers[bk] = { key: bk, name: str(e.bowler), id: e.bowlerId || null }; }
+        if (e.striker) { var sk = personKey(e.strikerId, e.striker); if (!batters[sk]) batters[sk] = { key: sk, name: str(e.striker), id: e.strikerId || null }; }
+        var a = cleanAnalysis(e.analysis);
+        if (a) {
+          tagsOf(a).forEach(function (t) { tags[t.id] = 1; });
+          if (a.type === 'wideyorker') tags.wideyorker = 1;
+          if (a.shot) shots[a.shot] = 1;
+          if (a.response) resp[a.response] = 1;
+        }
+        var d = directionOf(e);
+        if (d) regions[d.region] = 1;
+      });
+      return { bowlers: bowlers, batters: batters, tags: tags, shots: shots, regions: regions, inns: inns, so: so, resp: resp };
+    }
+    // the filters as summarise() takes them
+    function filterOf(ch) {
+      var f = {};
+      if (fl.innings === 'so') f.superOver = true;
+      else if (fl.innings) f.innings = num(fl.innings);
+      if (fl.bowler && ch.bowlers[fl.bowler]) { f.bowler = ch.bowlers[fl.bowler].name; if (ch.bowlers[fl.bowler].id) f.bowlerId = ch.bowlers[fl.bowler].id; }
+      if (fl.batter && ch.batters[fl.batter]) { f.batter = ch.batters[fl.batter].name; if (ch.batters[fl.batter].id) f.batterId = ch.batters[fl.batter].id; }
+      if (fl.overFrom) f.overFrom = num(fl.overFrom);
+      if (fl.overTo) f.overTo = num(fl.overTo);
+      ['side', 'tag', 'length', 'line', 'response', 'shot'].forEach(function (k) { if (fl[k]) f[k] = fl[k]; });
+      if (fl.dir) { var m = /^(f|r):(.+)$/.exec(fl.dir); if (m) f[m[1] === 'f' ? 'field' : 'region'] = m[2]; }
+      return f;
+    }
+    function scope(all) {
+      // super overs only, when asked; else the regular innings (summarise's own rule)
+      if (fl.innings === 'so') { var P = pmod(); return all.filter(function (e) { return isDel(e) && !P.isRegulation(e); }); }
+      return all;
+    }
+    function active() { return Object.keys(fl).filter(function (k) { return fl[k] !== '' && fl[k] != null; }).length; }
+
+    function ensure() {
+      if (ui.ov && ui.ov.isConnected) return ui.ov;
+      var ov = doc.createElement('div');
+      ov.className = 'pmap-overlay pmap-ui dan-ov dan-dash-ov';
+      ov.id = 'dan-dash-overlay';
+      ov.innerHTML = '<div class="pmap-sheet dan-ws dan-dash" role="dialog" aria-modal="true" aria-labelledby="dan-dash-title">'
+        + '<div class="dan-grab" aria-hidden="true"></div>'
+        + '<div class="dan-head"><div class="dan-head-m"><div class="pmap-kicker">Ball-by-ball analysis</div>'
+        + '<h3 id="dan-dash-title">Analysis <span class="pmap-res" id="dan-dash-n"></span></h3></div>'
+        + '<div class="dan-head-r"><span class="dan-pill dan-pill-none" id="dan-dash-cov"></span>'
+        + '<button type="button" class="pmap-x" data-dash-close aria-label="Close">✕</button></div></div>'
+        + '<div class="dan-fbar"><div class="dan-filters" id="dan-dash-f" role="group" aria-label="Filters"></div>'
+        + '<div class="dan-f-sum" id="dan-dash-sum" aria-live="polite"></div></div>'
+        + '<div class="dan-dash-body" id="dan-dash-body">'
+        + '  <div class="dan-kpis" id="dan-dash-kpi"></div>'
+        + '  <section class="dan-sec dan-d-a"><div class="dan-h"><b>Approach</b><span>over / around the wicket</span></div><div class="dan-rows" id="dan-d-side"></div>'
+        + '    <div class="dan-h dan-h2"><b>Variations</b><span id="dan-d-var-h"></span></div><div class="dan-rows" id="dan-d-var"></div></section>'
+        + '  <section class="dan-sec dan-d-b"><div class="dan-h"><b>Pitch map</b><span id="dan-d-pitch-h"></span></div>'
+        + '    <div class="dan-d-pitch" id="dan-d-pitch"></div><div class="dan-d-sel" id="dan-d-sel"></div></section>'
+        + '  <section class="dan-sec dan-d-c"><div class="dan-h"><b>What the batters did</b><span id="dan-d-resp-h"></span></div><div class="dan-rows" id="dan-d-resp"></div></section>'
+        + '  <section class="dan-sec dan-d-d"><div class="dan-h"><b>Shot direction</b><span id="dan-d-dir-h"></span></div>'
+        + '    <div class="dan-ground dan-d-ground" id="dan-d-ground"></div><div id="dan-d-dir"></div></section>'
+        + '  <section class="dan-sec dan-d-heat"><div class="dan-h"><b>Length × line</b><span>balls · darker = more</span></div><div id="dan-d-heat"></div></section>'
+        + '  <section class="dan-sec dan-d-shots"><div class="dan-h"><b>Shots</b><span>runs off the bat</span></div><div id="dan-d-shots"></div></section>'
+        + '  <section class="dan-sec dan-d-who"><div class="dan-h"><b>Batters</b><span>faced in these balls</span></div><div id="dan-d-who"></div></section>'
+        + '  <section class="dan-sec dan-d-notes"><div class="dan-h"><b>Coach\'s notes</b><span>each with its sample · nothing from fewer than 6 balls</span></div><div id="dan-d-notes"></div></section>'
+        + '  <section class="dan-sec dan-d-balls"><div class="dan-h"><b>Every ball</b><span>tap one to open it</span></div><div id="dan-d-balls"></div></section>'
+        + '</div></div>';
+      doc.body.appendChild(ov);
+      ui.ov = ov;
+      ui.view = pmod().createView(ov.querySelector('#dan-d-pitch'), { range: 'batting', rail: true, mode: 'review', uid: 'dand', hand: 'R', k: 'pace',
+        onSelect: function (id) { sel = id || null; renderSel(); } });
+      ov.addEventListener('click', onClick);
+      ov.addEventListener('change', onChange);
+      win.addEventListener('keydown', onKey, true);
+      return ov;
+    }
+    function onChange(ev) {
+      var t = ev.target, k = t && t.getAttribute && t.getAttribute('data-f');
+      if (!k) return;
+      var v = str(t.value).trim();
+      if ((k === 'overFrom' || k === 'overTo') && v !== '') v = String(Math.max(1, Math.round(num(v))));
+      fl[k] = v;
+      if (!v) delete fl[k];
+      sel = null;
+      render(true);
+    }
+    function onClick(ev) {
+      if (ev.target === ui.ov) { close(); return; }
+      var b = ev.target.closest ? ev.target.closest('button,[data-ball]') : null;
+      if (!b || b.disabled) return;
+      if (b.hasAttribute('data-dash-close')) { close(); return; }
+      if (b.hasAttribute('data-dash-clear')) { fl = {}; sel = null; render(true); return; }
+      if (b.hasAttribute('data-dash-only')) { var kv = b.getAttribute('data-dash-only').split('='); fl[kv[0]] = kv[1]; sel = null; render(true); return; }
+      var id = b.getAttribute('data-ball');
+      if (id && host.openBall) host.openBall(id);
+    }
+    function onKey(ev) {
+      if (!isOpen()) return;
+      // the workspace or a profile open over it: theirs to answer
+      if (doc.querySelector('#dan-overlay.show, #pmap-prof.show')) return;
+      var t = ev.target, tag = t && t.tagName ? t.tagName.toLowerCase() : '';
+      if (ev.key === 'Escape') { ev.preventDefault(); ev.stopImmediatePropagation(); if (tag === 'input' || tag === 'select') { t.blur(); return; } close(); return; }
+      if (tag === 'input' || tag === 'select' || tag === 'textarea') return;
+      if (ev.key === 'Enter' && t && t.getAttribute && t.getAttribute('data-ball')) { ev.preventDefault(); ev.stopImmediatePropagation(); if (host.openBall) host.openBall(t.getAttribute('data-ball')); return; }
+      // a review tool: keys typed here are for it, never for scoring
+      if (ev.key && ev.key.length === 1 && !ev.ctrlKey && !ev.metaKey && !ev.altKey) ev.stopImmediatePropagation();
+    }
+    function open() {
+      if (!on()) return false;
+      ensure();
+      sel = null;
+      ui.ov.classList.add('show');
+      render(true);
+      return true;
+    }
+    function close() { if (ui.ov) ui.ov.classList.remove('show'); sel = null; shownSig = ''; }
+
+    /* ---------- drawing it ---------- */
+    function opt(lbl, v, cur) { return '<option value="' + esc(v) + '"' + (str(cur) === str(v) ? ' selected' : '') + '>' + esc(lbl) + '</option>'; }
+    function sel$(k, label, list, allLabel) {
+      var cur = fl[k] || '';
+      return '<label class="dan-f' + (cur ? ' on' : '') + '"><span>' + esc(label) + '</span><select data-f="' + k + '" aria-label="' + esc(label) + '">' + opt(allLabel || 'All', '', cur)
+        + list.map(function (x) { return x.group ? '<optgroup label="' + esc(x.group) + '">' + x.items.map(function (y) { return opt(y[1], y[0], cur); }).join('') + '</optgroup>' : opt(x[1], x[0], cur); }).join('') + '</select></label>';
+    }
+    function renderFilters(ch, n, total) {
+      var P = pmod(), lists = {};
+      var inns = [];
+      var known = {};
+      try { (host.inningsList ? host.inningsList() : []).forEach(function (i) { known[num(i.no)] = i.label; }); } catch (x) { /* none */ }
+      Object.keys(ch.inns).map(num).sort().forEach(function (no) { inns.push([String(no), known[no] || ('Innings ' + no)]); });
+      if (ch.so) inns.push(['so', 'Super overs']);
+      lists.bowler = Object.keys(ch.bowlers).map(function (k) { return [k, ch.bowlers[k].name]; }).sort(function (a, b) { return a[1].localeCompare(b[1]); });
+      lists.batter = Object.keys(ch.batters).map(function (k) { return [k, ch.batters[k].name]; }).sort(function (a, b) { return a[1].localeCompare(b[1]); });
+      var tagList = VAR_GROUPS.map(function (g) { return { group: g.label, items: g.tags.filter(function (t) { return ch.tags[t.id]; }).map(function (t) { return [t.id, t.label]; }) }; }).filter(function (g) { return g.items.length; });
+      if (ch.tags.wideyorker) tagList.push({ group: 'Delivery', items: [['wideyorker', 'Wide yorker']] });
+      var lenList = DASH_LENS.map(function (id) { return [id, P.lengthZone(id, 'pace').label + (id === 'bouncer' ? ' / short ball' : '')]; }).concat([['fulltoss', 'Full toss']]);
+      var lineList = P.LINES.map(function (z) { return [z.id, z.label]; });
+      var respList = RESPONSES.map(function (R) { return [R.id, R.label]; });
+      var shotList = SHOT_CATS.map(function (c) { return { group: c.label, items: c.shots.filter(function (s) { return ch.shots[s[0]]; }).map(function (s) { return [s[0], s[1]]; }) }; }).filter(function (g) { return g.items.length; });
+      var dirList = [{ group: 'Side of the ground', items: FIELDS.map(function (f) { return ['f:' + f.id, f.label]; }) },
+        { group: 'Region', items: REGIONS.filter(function (z) { return ch.regions[z.id]; }).map(function (z) { return ['r:' + z.id, z.label + (z.deep ? ' / ' + z.deep.toLowerCase() : '')]; }).concat(ch.regions.other ? [['r:other', 'Other — not on the map']] : []) }].filter(function (g) { return g.items.length; });
+      var h = sel$('innings', 'Innings', inns, 'All innings')
+        + sel$('bowler', 'Bowler', lists.bowler, 'All bowlers')
+        + sel$('batter', 'Batter', lists.batter, 'All batters')
+        + '<label class="dan-f dan-f-ov' + (fl.overFrom || fl.overTo ? ' on' : '') + '"><span>Overs</span><span class="dan-f-ovs"><input type="number" min="1" inputmode="numeric" data-f="overFrom" placeholder="from" aria-label="From over" value="' + esc(fl.overFrom || '') + '"><i>–</i><input type="number" min="1" inputmode="numeric" data-f="overTo" placeholder="to" aria-label="To over" value="' + esc(fl.overTo || '') + '"></span></label>'
+        + sel$('side', 'Side', SIDES.map(function (s) { return [s.id, s.label]; }), 'Both')
+        + sel$('tag', 'Variation', tagList, 'All')
+        + sel$('length', 'Length', lenList, 'All')
+        + sel$('line', 'Line', lineList, 'All')
+        + sel$('response', 'Response', respList, 'Any answer')
+        + sel$('shot', 'Shot', shotList, 'All')
+        + sel$('dir', 'Direction', dirList, 'All');
+      // only redrawn when the choices change: a select open under the pointer is never pulled away
+      var key = h;
+      var box = ui.ov.querySelector('#dan-dash-f');
+      if (box.getAttribute('data-sig') !== key) {
+        var focus = doc.activeElement && box.contains(doc.activeElement) ? doc.activeElement.getAttribute('data-f') : null;
+        box.innerHTML = h;
+        box.setAttribute('data-sig', key);
+        if (focus) { var again = box.querySelector('[data-f="' + focus + '"]'); if (again) again.focus(); }
+      }
+      // the count sits outside the strip of filters, so on a phone it never scrolls away with them
+      var sum = '<span><b>' + n + '</b> of ' + total + ' balls</span>' + (active() ? '<button type="button" class="dan-link" data-dash-clear>Clear filters</button>' : '');
+      var sumBox = ui.ov.querySelector('#dan-dash-sum');
+      if (sumBox.innerHTML !== sum) sumBox.innerHTML = sum;
+    }
+    function bar(share, tint) { return '<i class="dan-bar"><i style="width:' + Math.max(0, Math.min(100, share)) + '%' + (tint ? ';background:' + tint : '') + '"></i></i>'; }
+    function econ(st) { return st.econ != null ? st.econ : '—'; }
+    function lenLabel(id, k) { if (id === 'fulltoss') return 'Full toss'; var z = pmod().lengthZone(id, k || 'pace'); return z ? z.label : id; }
+    function lineLabel(id) { var z = pmod().lineZone(id); return z ? z.label : (pmod().QUICK_LINE_LABEL[id] || id); }
+
+    function render(force) {
+      if (!isOpen()) return;
+      if (!on()) { close(); return; }
+      var all = balls(), ch = choices(all), f = filterOf(ch), list = scope(all);
+      var s = summarise(list, f, { kindOf: kindOf, handOf: hostHand, rows: true });
+      var key = JSON.stringify([fl, all.length, all.map(function (e) { return [e.deliveryId, e.analysis || 0, e.pitch || 0, e.shot || 0, e.runs, e.ballType]; })]);
+      if (!force && key === shownSig) return;
+      shownSig = key;
+      var P = pmod();
+      var total = all.filter(isDel).length;
+      renderFilters(ch, s.total, total);
+      ui.ov.querySelector('#dan-dash-n').textContent = s.total + (s.total === 1 ? ' ball' : ' balls');
+      var cov = ui.ov.querySelector('#dan-dash-cov');
+      cov.textContent = s.total ? s.analysed + ' analysed · ' + s.complete + ' complete' : 'No balls';
+      cov.className = 'dan-pill ' + (s.total && s.complete === s.total ? 'dan-pill-ok' : s.analysed ? 'dan-pill-part' : 'dan-pill-none');
+      // the numbers at a glance
+      var A = s.all;
+      setHtml(ui.ov.querySelector('#dan-dash-kpi'), [
+        ['Balls', s.total, A.legal + ' legal'],
+        ['Analysed', s.coverage + '%', s.analysed + ' of ' + s.total],
+        ['Runs', A.runs, nOf(A.bat, 'run') + ' off the bat'],
+        ['Wickets', A.wickets, A.outs > A.wickets ? '+ ' + (A.outs - A.wickets) + ' not to the bowler' : 'to the bowler'],
+        ['Dot balls', A.legal ? A.dotPct + '%' : '—', A.dots + ' of ' + A.legal + ' legal'],
+        ['Boundaries', A.legal ? A.boundaryPct + '%' : '—', nOf(A.fours, 'four') + ' · ' + nOf(A.sixes, 'six', 'sixes')]
+      ].map(function (k) { return '<div class="dan-kpi"><span>' + esc(k[0]) + '</span><b>' + esc(k[1]) + '</b><em>' + esc(k[2]) + '</em></div>'; }).join(''));
+      var none = '<div class="dan-empty">Nothing recorded for these balls yet.</div>';
+      // the approach
+      var sideH = s.sideKnown ? SIDES.map(function (x) {
+        var st = s.sides[x.id];
+        return '<div class="dan-row"><div class="dan-row-t"><b>' + esc(x.label) + '</b><span>' + st.n + ' · ' + st.pct + '%</span></div>' + bar(st.pct, x.id === 'over' ? '#0a84ff' : '#ff9f0a')
+          + '<div class="dan-row-s">' + nOf(st.runs, 'run') + ' · ' + st.wickets + ' wkt · economy ' + econ(st) + '</div></div>';
+      }).join('') + '<div class="dan-den">Out of ' + s.sideKnown + ' balls with the side recorded</div>' : none;
+      setHtml(ui.ov.querySelector('#dan-d-side'), sideH);
+      // variations
+      var tids = Object.keys(s.tags).sort(function (a, b) { return s.tags[b].n - s.tags[a].n; });
+      ui.ov.querySelector('#dan-d-var-h').textContent = s.varKnown ? 'out of ' + s.varKnown + ' balls with one' : '';
+      setHtml(ui.ov.querySelector('#dan-d-var'), tids.length ? tids.map(function (id) {
+        var st = s.tags[id], t = TAG[id], lbl = t ? t.label : 'Wide yorker';
+        return '<div class="dan-row' + (t && t.plain ? ' dan-plainrow' : '') + '"><div class="dan-row-t"><b>' + esc(lbl) + '</b><span>' + st.n + ' · ' + st.pct + '%</span></div>' + bar(st.pct, '#bf5af2')
+          + '<div class="dan-row-s">' + nOf(st.runs, 'run') + ' · ' + st.wickets + ' wkt' + (st.legal >= 6 ? ' · economy ' + st.econ : '') + '</div></div>';
+      }).join('') : none);
+      renderPitch(all, s);
+      renderHeat(all, f, list);
+      // what the batters did
+      var rids = RESPONSES.filter(function (R) { return s.responses[R.id]; });
+      ui.ov.querySelector('#dan-d-resp-h').textContent = s.respKnown ? 'out of ' + s.respKnown + ' balls with an answer' : '';
+      setHtml(ui.ov.querySelector('#dan-d-resp'), s.respKnown ? '<div class="dan-tiles">'
+          + '<div class="dan-tile"><span>Missed</span><b>' + (s.playedAt ? s.missPct + '%' : '—') + '</b><em>' + s.misses + ' of ' + s.playedAt + ' played at</em></div>'
+          + '<div class="dan-tile"><span>Bat on ball</span><b>' + (s.playedAt ? s.contactPct + '%' : '—') + '</b><em>' + s.contacts + ' of ' + s.playedAt + ' played at</em></div>'
+          + '<div class="dan-tile"><span>Left alone</span><b>' + s.leaves + '</b><em>not counted as missed</em></div></div>'
+          + rids.map(function (R) {
+            var st = s.responses[R.id];
+            return '<div class="dan-row"><div class="dan-row-t"><b>' + esc(R.label) + '</b><span>' + st.n + ' · ' + st.pct + '%</span></div>' + bar(st.pct, RESP_TINT[R.id]) + '<div class="dan-row-s">' + nOf(st.runs, 'run') + ' · ' + st.wickets + ' wkt</div></div>';
+          }).join('') + '<div class="dan-den">Played at = every answer but "left alone" and "other"; missed = beaten + played and missed' + (s.edges ? ' · ' + s.edges + ' edged' : '') + '</div>'
+        : none);
+      renderDir(all, s);
+      // shots
+      var sids = Object.keys(s.shots).sort(function (a, b) { return s.shots[b].n - s.shots[a].n || s.shots[b].bat - s.shots[a].bat; });
+      var fams = Object.keys(s.families).sort(function (a, b) { return s.families[b].n - s.families[a].n; });
+      setHtml(ui.ov.querySelector('#dan-d-shots'), sids.length
+        ? '<div class="dan-chips dan-fams">' + fams.map(function (k) { var st = s.families[k]; return '<span class="dan-fam">' + esc((FAMILY[k] || { label: k }).label) + ' <b>' + st.n + '</b> · ' + nOf(st.bat, 'run') + '</span>'; }).join('') + '</div>'
+          + '<table class="dan-tbl"><thead><tr><th>Shot</th><th>Balls</th><th>Runs</th><th>4s</th><th>6s</th><th>Out</th></tr></thead><tbody>'
+          + sids.map(function (k) { var st = s.shots[k]; return '<tr><td>' + esc(k === 'custom' ? 'Own words' : SHOT[k].label) + '</td><td>' + st.n + '</td><td><b>' + st.bat + '</b></td><td>' + st.fours + '</td><td>' + st.sixes + '</td><td>' + st.wickets + '</td></tr>'; }).join('')
+          + '</tbody></table><div class="dan-den">Out of ' + s.shotKnown + ' balls with a shot recorded</div>'
+        : none);
+      // batters faced
+      setHtml(ui.ov.querySelector('#dan-d-who'), s.batters.length
+        ? '<table class="dan-tbl"><thead><tr><th>Batter</th><th>Balls</th><th>Runs</th><th>Missed</th><th>Bat on ball</th><th>Left</th></tr></thead><tbody>'
+          + s.batters.map(function (b) { return '<tr><td>' + esc(b.name) + '</td><td>' + b.s.n + '</td><td><b>' + b.s.bat + '</b></td><td>' + (b.playedAt ? b.missPct + '% <small>(' + b.misses + '/' + b.playedAt + ')</small>' : '—') + '</td><td>' + (b.playedAt ? b.contactPct + '%' : '—') + '</td><td>' + b.leaves + '</td></tr>'; }).join('')
+          + '</tbody></table>'
+        : none);
+      // notes
+      var kinds = {};
+      list.forEach(function (e) { if (matches(e, f, mopts)) kinds[kindOf(e) || 'pace'] = 1; });
+      var notes = insights(s, { min: 6, kind: kinds.spin && !kinds.pace ? 'spin' : 'pace' });
+      setHtml(ui.ov.querySelector('#dan-d-notes'), notes.length
+        ? '<ul class="dan-notes">' + notes.map(function (x) { return '<li>' + esc(x.t) + '<span>sample: ' + x.n + ' balls</span></li>'; }).join('') + '</ul>'
+        : '<div class="dan-empty">Not enough balls for a fair note yet — every note needs at least 6.</div>');
+      renderBalls(s);
+    }
+    // the bowler's spots on one pitch: a left-hander's mirrored when both kinds of batter are shown
+    function renderPitch(all, s) {
+      var P = pmod(), ids = {};
+      s.rows.forEach(function (r) { ids[r.id] = 1; });
+      var spots = [], hands = {}, kinds = {};
+      all.forEach(function (e) {
+        if (!ids[str(e.deliveryId)]) return;
+        var p = pitchOf(e);
+        if (!p || p.ft) return;
+        hands[p.hand === 'L' ? 'L' : 'R'] = 1;
+        kinds[kindOf(e) || p.k || 'pace'] = 1;
+        spots.push({ e: e, p: p });
+      });
+      var hand = hands.L && !hands.R ? 'L' : 'R', k = kinds.spin && !kinds.pace ? 'spin' : 'pace';
+      ui.view.update({ hand: hand, k: k, mode: 'review' });
+      var marks = spots.map(function (x) { return { id: str(x.e.deliveryId), x: x.p.hand !== hand ? -x.p.x : x.p.x, y: x.p.y, hand: hand, outcome: P.outcomeOf(P.factsOf(x.e)) }; });
+      if (sel && !marks.some(function (m) { return m.id === sel; })) sel = null;
+      ui.view.setMarkers(marks, sel);
+      ui.ov.querySelector('#dan-d-pitch-h').textContent = spots.length ? spots.length + ' marked' + (hands.L && hands.R ? ' · left-handers mirrored' : hand === 'L' ? ' · left-handers' : '') : 'none marked';
+      renderSel();
+    }
+    function renderSel() {
+      var box = ui.ov && ui.ov.querySelector('#dan-d-sel');
+      if (!box) return;
+      var e = null;
+      if (sel) balls().some(function (b) { if (str(b.deliveryId) === sel) { e = b; return true; } return false; });
+      if (!e) { setHtml(box, '<span class="pmap-dim">Tap a ball on the pitch for its details</span>'); return; }
+      var P = pmod(), f = P.factsOf(e);
+      setHtml(box, '<b>' + esc(str(e.over)) + '</b> ' + esc(e.bowler || '') + ' to ' + esc(e.striker || '') + ' · <span class="pmap-res pmap-o-' + P.outcomeOf(f) + '">' + esc(P.resultText(e, f)) + '</span>'
+        + ' <button type="button" class="dan-link" data-ball="' + esc(str(e.deliveryId)) + '">Open ›</button>');
+    }
+    // length × line: where they pitched, how often, and what came of it
+    function renderHeat(all, f, list) {
+      var P = pmod(), cells = {}, rows = {}, cols = {}, max = 0, nospot = {}, ftN = blank(), kinds = {};
+      list.forEach(function (e) {
+        if (!matches(e, f, mopts)) return;
+        var len = lengthOf(e, { kindOf: kindOf });
+        if (!len) return;
+        kinds[kindOf(e) || 'pace'] = 1;
+        var fx_ = P.factsOf(e);
+        if (len === 'fulltoss') { add(ftN, fx_); return; }
+        if (!rows[len]) rows[len] = blank();
+        add(rows[len], fx_);
+        var ln = lineOf(e), q = ln ? (P.QUICK_LINE_OF[ln] || ln) : null;
+        if (!q) { nospot[len] = (nospot[len] || 0) + 1; return; }
+        var key = len + '|' + q;
+        cells[key] = (cells[key] || 0) + 1;
+        if (cells[key] > max) max = cells[key];
+        if (!cols[q]) cols[q] = blank();
+        add(cols[q], fx_);
+      });
+      var k = kinds.spin && !kinds.pace ? 'spin' : 'pace';
+      var lens = DASH_LENS.filter(function (id) { return rows[id]; });
+      if (!lens.length && !ftN.n) { setHtml(ui.ov.querySelector('#dan-d-heat'), '<div class="dan-empty">No lengths recorded for these balls yet.</div>'); return; }
+      var anyNo = Object.keys(nospot).length;
+      var h = '<div class="dan-heat-wrap"><table class="dan-heat"><thead><tr><th></th>' + DASH_LINES.map(function (q) { return '<th>' + esc(P.QUICK_LINE_LABEL[q]) + '</th>'; }).join('')
+        + (anyNo ? '<th class="dan-heat-x">No spot</th>' : '') + '<th class="dan-heat-m">Balls</th><th class="dan-heat-m">Runs</th><th class="dan-heat-m">Wkt</th><th class="dan-heat-m">Econ</th></tr></thead><tbody>';
+      lens.forEach(function (len) {
+        var r = finish(rows[len], 0);
+        h += '<tr><th style="--qt:' + P.ZONE_TINT[len] + '"><i></i>' + esc(lenLabel(len, k)) + '</th>'
+          + DASH_LINES.map(function (q) { var c = cells[len + '|' + q] || 0; return '<td' + (c ? ' class="dan-hc' + (c / max > 0.55 ? ' dan-hot' : '') + '" style="--a:' + (0.12 + 0.78 * c / max).toFixed(2) + '"' : '') + '>' + (c || '') + '</td>'; }).join('')
+          + (anyNo ? '<td class="dan-heat-x">' + (nospot[len] || '') + '</td>' : '')
+          + '<td class="dan-heat-m">' + r.n + '</td><td class="dan-heat-m">' + r.runs + '</td><td class="dan-heat-m">' + r.wickets + '</td><td class="dan-heat-m">' + econ(r) + '</td></tr>';
+      });
+      if (ftN.n) { finish(ftN, 0); h += '<tr class="dan-heat-ft"><th style="--qt:#bf5af2"><i></i>Full toss</th><td colspan="' + (DASH_LINES.length + (anyNo ? 1 : 0)) + '" class="dan-heat-x">did not pitch</td><td class="dan-heat-m">' + ftN.n + '</td><td class="dan-heat-m">' + ftN.runs + '</td><td class="dan-heat-m">' + ftN.wickets + '</td><td class="dan-heat-m">' + econ(ftN) + '</td></tr>'; }
+      h += '<tr class="dan-heat-sum"><th>Runs</th>' + DASH_LINES.map(function (q) { return '<td>' + (cols[q] ? cols[q].runs : '') + '</td>'; }).join('') + (anyNo ? '<td></td>' : '') + '<td colspan="4"></td></tr>';
+      h += '</tbody></table></div><div class="dan-den">Lines as the batter sees them (a left-hander\'s off side is his own) · economy from 6 legal balls</div>';
+      setHtml(ui.ov.querySelector('#dan-d-heat'), h);
+    }
+    // where the shots went: one ground, each spot as the batter played it
+    function renderDir(all, s) {
+      var hands = {};
+      s.spots.forEach(function (p) { hands[p.hand === 'L' ? 'L' : 'R'] = 1; });
+      var hand = hands.L && !hands.R ? 'L' : 'R';
+      var g = ui.ov.querySelector('#dan-d-ground');
+      var dots = s.spots.map(function (p) {
+        var x = p.hand !== hand ? -p.x : p.x, y = p.y;
+        var c = p.wicket ? '#ff453a' : p.six ? '#bf5af2' : p.four ? '#0a84ff' : p.bat ? '#ffd60a' : '#e5e7eb';
+        return '<g class="dan-spot" data-ball="' + esc(p.id) + '"><path d="M' + G(GROUND.batX) + ' ' + G(GROUND.batY) + 'L' + G(x) + ' ' + G(y) + '" stroke="' + c + '"/><circle cx="' + G(x) + '" cy="' + G(y) + '" r="2.6" fill="' + c + '"/></g>';
+      }).join('');
+      var sig = hand + '|' + dots;
+      if (g.getAttribute('data-sig') !== sig) {
+        g.innerHTML = '<svg class="dan-ground-svg dan-ground-ro" viewBox="-112 -112 224 224" role="img" aria-label="Where the shots went">' + groundSvg(hand, 'dand-g') + '<g class="dan-spots">' + dots + '</g></svg>';
+        g.setAttribute('data-sig', sig);
+      }
+      ui.ov.querySelector('#dan-d-dir-h').textContent = s.dirKnown ? s.dirKnown + ' with a direction' + (hands.L && hands.R ? ' · left-handers mirrored' : '') : '';
+      if (!s.dirKnown) { setHtml(ui.ov.querySelector('#dan-d-dir'), '<div class="dan-empty">No shot direction recorded for these balls yet.</div>'); return; }
+      var rids = Object.keys(s.regions).sort(function (a, b) { return s.regions[b].n - s.regions[a].n || s.regions[b].bat - s.regions[a].bat; });
+      setHtml(ui.ov.querySelector('#dan-d-dir'), '<div class="dan-legend"><i style="background:#e5e7eb"></i>no run<i style="background:#ffd60a"></i>runs<i style="background:#0a84ff"></i>four<i style="background:#bf5af2"></i>six<i style="background:#ff453a"></i>out</div>'
+        + '<div class="dan-fields">' + FIELDS.map(function (fd) { var st = s.fields[fd.id]; return '<div class="dan-fieldc"><span>' + esc(fd.label) + '</span><b>' + st.n + '</b><em>' + st.pct + '% · ' + nOf(st.bat, 'run') + '</em></div>'; }).join('') + '</div>'
+        + '<table class="dan-tbl"><thead><tr><th>Region</th><th>Shots</th><th>Runs</th><th>4s</th><th>6s</th></tr></thead><tbody>'
+        + rids.map(function (id) { var st = s.regions[id]; return '<tr><td>' + esc(id === 'other' ? 'Other — not on the map' : REGION[id].label) + '</td><td>' + st.n + '</td><td><b>' + st.bat + '</b></td><td>' + st.fours + '</td><td>' + st.sixes + '</td></tr>'; }).join('')
+        + '</tbody></table><div class="dan-den">Out of ' + s.dirKnown + ' balls with a direction · runs are off the bat, never a direction guessed from them</div>');
+    }
+    function renderBalls(s) {
+      var rows = s.rows.slice().reverse(), more = rows.length > 400;
+      if (more) rows = rows.slice(0, 400);
+      setHtml(ui.ov.querySelector('#dan-d-balls'), rows.length
+        ? '<div class="dan-tbl-wrap"><table class="dan-tbl dan-balls"><thead><tr><th>Ball</th><th>Bowler</th><th>Batter</th><th>Side</th><th>Variation</th><th>Length</th><th>Line</th><th>Batter did</th><th>Shot</th><th>Direction</th><th>Result</th><th></th></tr></thead><tbody>'
+          + rows.map(function (r) {
+            return '<tr data-ball="' + esc(r.id) + '" tabindex="0"><td><b>' + esc(r.over) + '</b>' + (r.innings > 1 ? '<small> · inn ' + r.innings + '</small>' : '') + '</td><td>' + esc(r.bowler) + '</td><td>' + esc(r.striker) + '</td>'
+              + '<td>' + esc(r.side ? (r.side === 'over' ? 'Over' : 'Around') : '—') + '</td><td>' + esc(r.variation || '—') + '</td><td>' + esc(r.length ? lenLabel(r.length) : '—') + '</td><td>' + esc(r.line ? lineLabel(r.line) : '—') + '</td>'
+              + '<td>' + esc(r.response || '—') + '</td><td>' + esc(r.shot || '—') + '</td><td>' + esc(r.dir || '—') + '</td><td><span class="pmap-res pmap-o-' + r.outcome + '">' + esc(r.result) + '</span></td>'
+              + '<td><span class="dan-st dan-st-' + r.state + '">' + (r.state === 'complete' ? '✓' : r.state === 'none' ? '○' : '◐') + '</span></td></tr>';
+          }).join('') + '</tbody></table></div>' + (more ? '<div class="dan-den">The latest 400 balls — narrow the filters for the rest</div>' : '')
+        : '<div class="dan-empty">No balls match these filters.</div>');
+    }
+    return { open: open, close: close, isOpen: isOpen, render: function () { if (isOpen()) render(false); }, filters: function () { return copyOf(fl); }, setFilters: function (o) { fl = copyOf(o); sel = null; render(true); } };
+  }
+
+  /* ================================================================
      9. THE LOOK — scoped to .dan-*, on the pitch map's own glass
      (.pmap-overlay, .pmap-sheet, .pmap-btn, .pmap-seg, .pmap-q-b)
      ================================================================ */
@@ -11696,6 +12086,108 @@
       + '.pmap-cap-read.dan-pitch-read{flex-direction:row;flex-wrap:wrap;align-items:baseline;gap:1px 8px;padding:7px 10px;}'
       + '.pmap-ui .dan-resp{min-height:44px;padding:6px 9px;}.pmap-ui .dan-chip{min-height:30px;padding:4px 11px;}'
       + '.pmap-ui .dan-sidebtn{min-height:42px;}.dan-ground{max-width:270px;}}',
+    /* ---------- the analysis (dashboard) ---------- */
+    '.pmap-overlay.dan-dash-ov{z-index:10047;}',
+    '.pmap-sheet.dan-ws.dan-dash{height:calc(100vh - 20px);}',
+    '.pmap-sheet.dan-ws>.dan-fbar{flex:0 0 auto;}',
+    '.pmap-sheet.dan-ws>.dan-dash-body{flex:1 1 auto;min-height:0;}',
+    '.dan-fbar{display:flex;align-items:flex-end;gap:12px;padding:2px 0 10px;border-bottom:1px solid var(--lq-line,rgba(255,255,255,.08));}',
+    '.dan-filters{flex:1 1 auto;min-width:0;display:flex;flex-wrap:wrap;align-items:flex-end;gap:8px;}',
+    '.dan-f{display:flex;flex-direction:column;gap:3px;min-width:0;}',
+    '.dan-f>span{font-size:10.5px;font-weight:800;letter-spacing:.06em;text-transform:uppercase;color:var(--text-dim,#8892a6);}',
+    '.dan-f select,.dan-f-ovs input{appearance:none;-webkit-appearance:none;height:34px;max-width:190px;padding:0 28px 0 11px;border-radius:10px;border:1px solid var(--lq-line,rgba(255,255,255,.13));background:var(--lq-tile,rgba(255,255,255,.05)) url("data:image/svg+xml,%3Csvg xmlns=%27http://www.w3.org/2000/svg%27 width=%2710%27 height=%276%27%3E%3Cpath d=%27M1 1l4 4 4-4%27 fill=%27none%27 stroke=%27%238892a6%27 stroke-width=%271.6%27/%3E%3C/svg%3E") no-repeat right 10px center;color:var(--text,#f2f4f8);font:600 13px system-ui,-apple-system,sans-serif;cursor:pointer;}',
+    '.dan-f select option,.dan-f select optgroup{color:#0f172a;background:#fff;}',
+    '.dan-f.on select,.dan-f.on .dan-f-ovs input{border-color:var(--accent,#ff7a00);box-shadow:0 0 0 3px color-mix(in srgb,var(--accent,#ff7a00) 16%,transparent);}',
+    '.dan-f select:focus-visible,.dan-f-ovs input:focus-visible{outline:2px solid #0a84ff;outline-offset:1px;}',
+    '.dan-f-ovs{display:flex;align-items:center;gap:4px;}',
+    '.dan-f-ovs input{width:62px;padding:0 8px;background-image:none;cursor:text;}',
+    '.dan-f-ovs i{font-style:normal;color:var(--text-dim,#8892a6);}',
+    '.dan-f-sum{flex:0 0 auto;margin-left:auto;min-height:34px;font-size:12.5px;color:var(--text-dim,#8892a6);display:flex;gap:10px;align-items:center;white-space:nowrap;}',
+    '.dan-f-sum b{color:var(--text,#f2f4f8);font-size:14px;}',
+    '.dan-dash-body{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:12px;align-items:start;overflow:auto;padding:12px 1px 2px;overscroll-behavior:contain;}',
+    '.dan-kpis{grid-column:1 / -1;display:grid;grid-template-columns:repeat(6,minmax(0,1fr));gap:8px;}',
+    '.dan-kpi{display:flex;flex-direction:column;gap:1px;padding:10px 12px;border-radius:14px;background:var(--lq-tile,rgba(255,255,255,.045));border:1px solid var(--lq-line,rgba(255,255,255,.08));min-width:0;}',
+    '.dan-kpi span{font-size:10.5px;font-weight:800;letter-spacing:.06em;text-transform:uppercase;color:var(--text-dim,#8892a6);}',
+    '.dan-kpi b{font-size:22px;font-weight:800;letter-spacing:-.02em;font-variant-numeric:tabular-nums;}',
+    '.dan-kpi em{font-style:normal;font-size:11.5px;color:var(--text-dim,#8892a6);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;}',
+    '.dan-d-heat{grid-column:1 / span 2;}.dan-d-shots,.dan-d-who{grid-row:span 2;}.dan-d-notes{grid-column:1 / span 2;}.dan-d-balls{grid-column:1 / -1;}',
+    '.dan-h2{margin-top:6px;padding-top:9px;border-top:1px solid var(--lq-line,rgba(255,255,255,.07));}',
+    '.dan-rows{display:flex;flex-direction:column;gap:11px;}',
+    '.dan-row{display:flex;flex-direction:column;gap:4px;}',
+    '.dan-row-t{display:flex;justify-content:space-between;gap:8px;font-size:13px;}',
+    '.dan-row-t span{color:var(--text-dim,#8892a6);font-variant-numeric:tabular-nums;white-space:nowrap;}',
+    '.dan-row-s{font-size:11.5px;color:var(--text-dim,#8892a6);}',
+    '.dan-plainrow .dan-row-t b{font-weight:600;color:var(--text-dim,#8892a6);}',
+    '.dan-bar{display:block;height:7px;border-radius:4px;background:rgba(255,255,255,.08);overflow:hidden;}',
+    '.dan-bar>i{display:block;height:100%;border-radius:4px;background:var(--accent,#ff7a00);transition:width .35s cubic-bezier(.2,.8,.2,1);}',
+    '.dan-den{font-size:11px;color:var(--text-dim,#8892a6);line-height:1.4;}',
+    '.dan-empty{font-size:12.5px;color:var(--text-dim,#8892a6);padding:6px 0;}',
+    '.dan-d-pitch{width:100%;max-width:300px;margin:0 auto;}',
+    '.dan-d-pitch .pmap-svg{max-height:420px;width:100%;}',
+    '.dan-d-sel{font-size:12.5px;min-height:22px;text-align:center;}',
+    '.dan-tiles{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:6px;}',
+    '.dan-tile{display:flex;flex-direction:column;gap:1px;padding:8px 10px;border-radius:12px;background:var(--lq-tile,rgba(255,255,255,.045));border:1px solid var(--lq-line,rgba(255,255,255,.08));min-width:0;}',
+    '.dan-tile span{font-size:10.5px;font-weight:800;letter-spacing:.05em;text-transform:uppercase;color:var(--text-dim,#8892a6);}',
+    '.dan-tile b{font-size:19px;font-weight:800;font-variant-numeric:tabular-nums;}',
+    '.dan-tile em{font-style:normal;font-size:11px;color:var(--text-dim,#8892a6);}',
+    '.dan-tbl-wrap{overflow:auto;max-height:420px;border-radius:10px;}',
+    '.dan-tbl{width:100%;border-collapse:collapse;font-size:12.5px;font-variant-numeric:tabular-nums;}',
+    '.dan-tbl th{position:sticky;top:0;z-index:1;text-align:left;font-size:10.5px;font-weight:800;letter-spacing:.05em;text-transform:uppercase;color:var(--text-dim,#8892a6);padding:6px 8px;background:var(--dan-th,#151d30);border-bottom:1px solid var(--lq-line,rgba(255,255,255,.1));white-space:nowrap;}',
+    '.dan-tbl td{padding:6px 8px;border-bottom:1px solid var(--lq-line,rgba(255,255,255,.06));vertical-align:top;}',
+    '.dan-tbl td small{color:var(--text-dim,#8892a6);}',
+    '.dan-balls tr[data-ball]{cursor:pointer;}',
+    '.dan-balls tr[data-ball]:hover td,.dan-balls tr[data-ball]:focus td{background:rgba(255,255,255,.05);}',
+    '.dan-balls tr[data-ball]:focus{outline:none;}',
+    '.dan-balls td{white-space:nowrap;}',
+    '.dan-st{font-weight:900;}.dan-st-complete{color:#4ade80;}.dan-st-partial{color:#fdba74;}.dan-st-none{color:var(--text-dim,#8892a6);}',
+    '.dan-fams{display:flex;flex-wrap:wrap;gap:6px;}',
+    '.dan-fam{font-size:11.5px;padding:4px 9px;border-radius:999px;background:var(--lq-tile,rgba(255,255,255,.05));border:1px solid var(--lq-line,rgba(255,255,255,.1));color:var(--text-dim,#8892a6);}',
+    '.dan-fam b{color:var(--text,#f2f4f8);}',
+    '.dan-heat-wrap{overflow-x:auto;}',
+    '.dan-heat{border-collapse:separate;border-spacing:3px;font-size:12px;font-variant-numeric:tabular-nums;width:100%;}',
+    '.dan-heat th{font-size:10px;font-weight:800;letter-spacing:.04em;text-transform:uppercase;color:var(--text-dim,#8892a6);text-align:center;padding:2px 4px;white-space:nowrap;}',
+    '.dan-heat tbody th{text-align:left;text-transform:none;font-size:12px;font-weight:700;letter-spacing:0;color:var(--text,#f2f4f8);}',
+    '.dan-heat tbody th i{display:inline-block;width:8px;height:8px;border-radius:50%;background:var(--qt);margin-right:6px;}',
+    '.dan-heat td{height:30px;min-width:34px;text-align:center;border-radius:7px;background:rgba(255,255,255,.035);font-weight:700;}',
+    '.dan-heat td.dan-hc{background:rgba(255,122,0,var(--a));}',
+    '.dan-heat td.dan-hot{color:#fff;}',
+    '.dan-heat .dan-heat-m{background:transparent;color:var(--text-dim,#8892a6);font-weight:600;min-width:30px;}',
+    '.dan-heat .dan-heat-x{background:transparent;color:var(--text-dim,#8892a6);font-weight:600;font-size:11px;}',
+    '.dan-heat .dan-heat-sum td{background:transparent;color:var(--text-dim,#8892a6);font-weight:600;height:20px;}',
+    '.dan-heat .dan-heat-sum th{color:var(--text-dim,#8892a6);font-size:10px;font-weight:800;text-transform:uppercase;}',
+    '.dan-d-ground{max-width:280px;}',
+    '.dan-ground-ro{cursor:default;}',
+    '.dan-ground-ro .dan-rg{pointer-events:none;}',
+    '.dan-spots path{stroke-width:.9;opacity:.55;stroke-linecap:round;}',
+    '.dan-spots circle{stroke:rgba(0,0,0,.45);stroke-width:.5;}',
+    '.dan-spot{cursor:pointer;}',
+    '.dan-spot:hover path{opacity:1;stroke-width:1.6;}',
+    '.dan-legend{display:flex;flex-wrap:wrap;align-items:center;gap:4px 10px;font-size:11px;color:var(--text-dim,#8892a6);justify-content:center;}',
+    '.dan-legend i{display:inline-block;width:9px;height:9px;border-radius:50%;margin-right:-6px;}',
+    '.dan-fields{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:6px;}',
+    '.dan-fieldc{display:flex;flex-direction:column;align-items:center;padding:7px 6px;border-radius:12px;background:var(--lq-tile,rgba(255,255,255,.045));border:1px solid var(--lq-line,rgba(255,255,255,.08));}',
+    '.dan-fieldc span{font-size:10.5px;font-weight:800;letter-spacing:.05em;text-transform:uppercase;color:var(--text-dim,#8892a6);}',
+    '.dan-fieldc b{font-size:18px;font-weight:800;}',
+    '.dan-fieldc em{font-style:normal;font-size:11px;color:var(--text-dim,#8892a6);}',
+    '.dan-notes{margin:0;padding:0;list-style:none;display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:6px 14px;}',
+    '.dan-notes li{font-size:13px;line-height:1.45;padding:8px 10px;border-radius:12px;background:var(--lq-tile,rgba(255,255,255,.04));border:1px solid var(--lq-line,rgba(255,255,255,.07));}',
+    '.dan-notes li span{display:block;margin-top:2px;font-size:11px;color:var(--text-dim,#8892a6);}',
+    'html[data-theme="light"] .dan-f select,html[data-theme="light"] .dan-f-ovs input{background-color:#fff;border-color:rgba(15,23,42,.16);color:#0f172a;}',
+    'html[data-theme="light"] .dan-kpi,html[data-theme="light"] .dan-tile,html[data-theme="light"] .dan-fieldc,html[data-theme="light"] .dan-notes li,html[data-theme="light"] .dan-fam{background:rgba(255,255,255,.85);border-color:rgba(15,23,42,.1);}',
+    'html[data-theme="light"] .dan-f-sum b,html[data-theme="light"] .dan-fam b,html[data-theme="light"] .dan-heat tbody th{color:#0f172a;}',
+    'html[data-theme="light"] .dan-bar{background:rgba(15,23,42,.08);}',
+    'html[data-theme="light"] .dan-tbl{--dan-th:#f1f5f9;}',
+    'html[data-theme="light"] .dan-tbl td{border-bottom-color:rgba(15,23,42,.07);}',
+    'html[data-theme="light"] .dan-balls tr[data-ball]:hover td{background:rgba(15,23,42,.04);}',
+    'html[data-theme="light"] .dan-heat td{background:rgba(15,23,42,.04);}',
+    'html[data-theme="light"] .dan-heat td.dan-hc{background:rgba(234,88,12,var(--a));}',
+    'html[data-theme="light"] .dan-st-complete{color:#15803d;}html[data-theme="light"] .dan-st-partial{color:#c2410c;}',
+    '@media (max-width:1180px){.dan-dash-body{grid-template-columns:repeat(2,minmax(0,1fr));}.dan-kpis{grid-template-columns:repeat(3,minmax(0,1fr));}.dan-d-heat,.dan-d-notes{grid-column:1 / -1;}.dan-d-shots,.dan-d-who{grid-row:auto;}}',
+    '@media (max-width:720px){.pmap-sheet.dan-ws.dan-dash{height:94vh;}.dan-dash-body{grid-template-columns:1fr;}.dan-kpis{grid-template-columns:repeat(2,minmax(0,1fr));}.dan-notes{grid-template-columns:1fr;}'
+      + '.dan-fbar{flex-direction:column;align-items:stretch;gap:4px;padding-bottom:6px;}'
+      + '.dan-filters{flex-wrap:nowrap;overflow-x:auto;padding:0 2px 8px;scroll-snap-type:x proximity;-webkit-overflow-scrolling:touch;}'
+      + '.dan-f{flex:0 0 auto;scroll-snap-align:start;}.dan-f select{min-width:118px;max-width:170px;height:40px;font-size:14px;}.dan-f-ovs input{height:40px;width:58px;font-size:14px;}'
+      + '.dan-f-sum{margin-left:0;min-height:0;justify-content:space-between;}}',
     '@keyframes danSheet{from{transform:translateY(40px);opacity:.4;}to{transform:none;opacity:1;}}',
     'html[data-theme="light"] .dan-grab{background:rgba(15,23,42,.25);}',
     '@media (prefers-reduced-motion: reduce){.pmap-sheet.dan-ws,.dan-ground-svg .dan-trail.dan-anim,.dan-ground-svg .dan-ball.dan-anim,.dan-ground-svg .dan-ripple{animation:none !important;}.dan-ground-svg .dan-trail.dan-anim{stroke-dasharray:none;stroke-dashoffset:0;}.pmap-ui .dan-chip,.pmap-ui .dan-resp,.pmap-ui .dan-sidebtn,.dan-sec,.dan-ground-svg,.dan-ground-svg .dan-rg{transition:none !important;}}'
@@ -11735,6 +12227,7 @@
   api.createGround = createGround;
   api.createWorkspace = createWorkspace;
   api.createCard = createCard;
+  api.createDashboard = createDashboard;
   api.CSS = CSS;
   api.injectCss = injectCss;
   return api;
