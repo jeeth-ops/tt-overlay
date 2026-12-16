@@ -164,6 +164,24 @@ NODE_PATH=$(npm root -g) node test/cricket/graphics-upgrade-test.js  # 🛡 the 
 node test/cricket/match-report-test.js           # 📑 scorecard Excel + PDF report with wagon wheels, auto-download at match end: both panels
                                                   # (MR_LIBS=<dir with node_modules/exceljs + jspdf> also builds and checks the real files;
                                                   #  --sync re-inlines match-report.js into both panels)
+node test/cricket/pitch-map-test.js              # 🎯 Bowler Type & Pitch Map, the module: lines and lengths (pace / spin scales, left-handers),
+                                                  # profiles, the panels' inlined copies (--sync re-inlines pitch-map.js)
+node test/cricket/pitch-map-panel-test.js        # 🎯 the pitch map in both panels: the switch (independent of the wagon wheel), marks by
+                                                  # delivery id, profiles kept on the player
+node test/cricket/pitch-map-server-test.js       # 🎯 the REAL server keeps profiles on players and marks on balls (only what it cleans)
+node test/cricket/pitch-map-report-test.js       # 🎯📑 the report's pitch map pages (MR_LIBS=<dir> for the real PDF)
+node test/cricket/bowler-setup-test.js           # 🎯 a new bowler's first-time setup (arm, type, variations): asked once, never again when saved
+node test/cricket/delivery-analysis-test.js      # 🏏 Delivery Analysis, the module's inlined copies (--sync re-inlines delivery-analysis.js)
+node test/cricket/delivery-analysis-server-test.js # 🏏 the REAL server keeps each ball's analysis by its delivery id (corrections, recovery, public)
+node test/cricket/delivery-workspace-test.js     # 🏏 the Delivery Analysis Workspace, both panels: over / around, variations, pitch, the batter,
+                                                  # the shot and its ground, wides, left-handers, the wagon wheel's spot as one record, the
+                                                  # phone, skip / review, reload, the score untouched
+node test/cricket/delivery-dashboard-test.js     # 🏏 the analysis dashboard with its filters, both panels, every number worked out by hand
+node test/cricket/delivery-analysis-report-test.js # 🏏📑 the report's ball-by-ball analysis: bowler pages, the landscape appendix, the four
+                                                  # switches, never a direction from the runs (MR_LIBS=<dir> for the real PDF)
+node test/cricket/delivery-analysis-scenarios-test.js # 🏏 the brief's 30 scenarios in one match, both panels, each check labelled S01-S30: setup,
+                                                  # profiles across tournaments, variations, pitch, every answer, the four switches, extras,
+                                                  # run outs, corrections, reload, a phone screen, a cut line, the PDF; the score untouched
 node test/cricket/run-out-crossing-test.js       # 🏏 Run Out ends (Laws 18.8.2, 18.12.1): "had they crossed?" asked every time; last-ball crossed
                                                   # → the original striker faces the next over; not crossed, striker out, mid-over, a run then a
                                                   # run out, wide / no ball on the 6th ball, the incoming batter, reload + another device, both panels
