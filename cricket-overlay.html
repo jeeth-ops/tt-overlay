@@ -3640,7 +3640,7 @@ socket.on('liveCricketScore', (data) => {
   // applied the moment the bar is handed back — never rendered into a
   // hidden/animating bar, never lost.
   if(eventState !== 'idle' || overFlow.holdsBar() || fullBar.holds()){ pendingStateUpdate = data; }
-  else { renderState(data); }
+  else { pendingStateUpdate = null; renderState(data); }   // (a state parked earlier is older: it never comes back over this one)
 });
 socket.on('cricketEvent', (event) => playEvent(event));
 // Innings-complete graphic is TWO cards: the batting scorecard (15s hold),
@@ -5187,7 +5187,7 @@ const fullBar = (() => {
   function release(id){
     clearTimeout(failsafe.get(id)); failsafe.delete(id);
     if(!holders.delete(id) || holders.size) return;
-    if(overFlow.holdsBar() || eventState !== 'idle') return;   // they bring it back themselves
+    if(overFlow.holdsBar() || eventState !== 'idle') return;   // they bring it back themselves (see barBackIfFree)
     const s = pendingStateUpdate || lastState;
     pendingStateUpdate = null;
     if(s && s.visible !== false) renderState(s);
@@ -5207,6 +5207,22 @@ const fullBar = (() => {
     holds: () => holders.size > 0
   };
 })();
+/* 🏁 A BALL GRAPHIC THAT ENDS brings the bar back when nothing else holds it.
+   A graphic puts the newest score on the bar at one point on its way out
+   (see playEventTimeline): a full-size card that let go AFTER that point —
+   or a score that came in after it — was left to the graphic, which had
+   passed that point already, and the bar stayed off air (or on an old
+   score) until the panel's next state: between innings, minutes. So the
+   graphic's end does it too: a score still parked, or a bar a card took off
+   air, comes back now. A graphic that ends with nothing parked and the bar
+   on air changes nothing; an overlay the operator hid stays hidden. */
+function barBackIfFree(){
+  if(eventState !== 'idle' || overFlow.holdsBar() || fullBar.holds()) return;
+  if(!pendingStateUpdate && hasEntered) return;
+  const s = pendingStateUpdate || lastState;
+  pendingStateUpdate = null;
+  if(s && s.visible !== false) renderState(s);
+}
 let microTl = null;
 
 function normalizeEventKind(k){
@@ -5231,10 +5247,10 @@ function triggerEvent(kind, opts){
 let activeEventTl = null;
 function advanceEventQueue(){
   activeEventTl = null;
-  if(eventQueue.length === 0){ eventState = 'idle'; return; }
+  if(eventQueue.length === 0){ eventState = 'idle'; barBackIfFree(); return; }
   // The over-summary sequencer owns the bar until it has handed it back —
   // queued events simply wait (the sequencer calls this again when done).
-  if(overFlow.blocksEvents()){ eventState = 'idle'; return; }
+  if(overFlow.blocksEvents()){ eventState = 'idle'; barBackIfFree(); return; }
   eventState = 'running';
   const next = eventQueue.shift();
   activeEventTl = playEventTimeline(next.kind, next.opts, advanceEventQueue);
