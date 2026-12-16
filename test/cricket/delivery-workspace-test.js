@@ -3,7 +3,10 @@
 // phone page:
 //
 //  • switch off: no workspace after a ball, ever;
-//  • a dot ball: it opens by itself and names the ball;
+//  • after a ball only the quick pitch popup comes (after the wagon wheel when
+//    that opens), never the workspace, and no ball is put on a list to
+//    analyse: the workspace opens by hand — the card's Analyse;
+//  • it names the ball;
 //  • over / around the wicket: one tap saves it on that ball (ball log and
 //    server, by the delivery's id); the next ball starts on it (suggested,
 //    confirmed by a tap or Done) — never guessed from the bowling arm;
@@ -13,15 +16,18 @@
 //    tried, no direction; a stroke → its shot and the ground (its own map with
 //    the wagon wheel off); Other — not on the map, in the scorer's own words;
 //  • Done (Enter) closes it, the ball complete;
-//  • the wagon wheel on: the wheel first, then the workspace with the wheel's
-//    spot as the direction — one record: a tap on the ground moves the wheel's;
-//  • Esc skips (the ball waits for analysis); a scoring key closes it AND
-//    scores the next ball, whose own workspace opens; a newer ball or an undo
-//    closes it; a ball from the phone never opens it on the laptop, but waits;
+//  • the wagon wheel on: the wheel, then the quick pitch popup; the workspace
+//    opened on that ball shows the wheel's spot as the direction — one
+//    record: a tap on the ground moves the wheel's;
+//  • Esc closes it (the ball as it was left); a scoring key closes it AND
+//    scores the next ball (its quick pitch popup follows, not the workspace);
+//    a ball scored meanwhile leaves it on its own ball, an undo of that ball
+//    closes it; a ball from the phone never opens anything on the laptop;
 //  • a wide: complete with the side and a variation (no spot asked);
 //  • a left-hander: the Left-hand button mirrors the ground;
-//  • review: the card's Review opens the oldest ball waiting, Done the next;
-//  • over's end: wheel → workspace → the next bowler;
+//  • review: balls an earlier build asked about still wait on the card —
+//    its Review opens the oldest, Done the next;
+//  • over's end: wheel → quick pitch popup → the next bowler;
 //  • a reload keeps every answer, and the server has them;
 //  • switched off while open: it closes;
 //  • the score is exactly what was scored, no page errors.
@@ -57,6 +63,7 @@ function ok(name, cond, info){
     const ws = typeof danWsRef !== 'undefined' ? danWsRef : null;
     return {
       ws: !!(ws && ws.isOpen()), wsId: ws && ws.isOpen() ? ws.openId() : null,
+      quick: !!(typeof pmapUIRef !== 'undefined' && pmapUIRef && pmapUIRef.quickOpen && pmapUIRef.quickOpen()),
       wheel: document.getElementById('ww-overlay').classList.contains('show'),
       newover: !!document.querySelector('#newover-modal-overlay.show'),
       n: log.length, id: last.deliveryId || null, pitch: last.pitch || null, shot: last.shot || null,
@@ -71,6 +78,22 @@ function ok(name, cond, info){
   const serverBall = async (id) => mem.collection('balls').findOne({ ballUid: id });
   const wsOpen = () => until(async () => (await st()).ws, 3000, 30);
   const wsShut = () => until(async () => !(await st()).ws, 3000, 30);
+  const quickOpen = () => until(async () => (await st()).quick, 3000, 30);
+  const quickShut = () => until(async () => !(await st()).quick, 3000, 30);
+  // after a ball: the quick pitch popup (as it always was), never the workspace — Esc skips it
+  const afterBall = async () => {
+    const q = await quickOpen(), w = (await st()).ws;
+    await L.keyboard.press('Escape');
+    return !!(q && !w && await quickShut());
+  };
+  // the workspace by hand: the card's Analyse, on the last ball
+  const openFromCard = async () => {
+    const last = (await st()).id;
+    await until(() => L.evaluate((id) => { const b = document.querySelector('#card-analysis [data-dan-open]'); return !!b && b.getAttribute('data-dan-open') === id; }, last), 3000, 30);
+    await L.evaluate(() => document.getElementById('card-analysis').scrollIntoView({ block: 'center' }));
+    await L.click('#card-analysis [data-dan-open]');
+    return !!(await wsOpen()) && (await st()).wsId === last;
+  };
   const C = async (sel) => { await L.click('#dan-overlay ' + sel); await sleep(140); };
   const text = (sel) => L.evaluate((sel) => { const e = document.querySelector(sel); return e ? e.textContent.replace(/\s+/g, ' ').trim() : null; }, sel);
   const setWheel = (on) => L.evaluate((on) => {
@@ -115,10 +138,11 @@ function ok(name, cond, info){
   await sleep(500);
   await L.evaluate(() => { const ui = pmapUI(); if(ui && ui.setupOpen && ui.setupOpen()) ui.closeSetup(); });
   await L.evaluate(() => recordBall('0'));
-  ok('the workspace opens by itself after the ball', await wsOpen());
   s = await st();
   const dotId = s.id;
-  ok('…for that ball, by its id', s.wsId === dotId, s);
+  ok('after the ball: the quick pitch popup, never the workspace', await afterBall(), await st());
+  ok('…and the ball is not put on a list to analyse', !(await st()).due && !(await L.evaluate(() => danWsRef ? danWsRef.pending().length : 0)));
+  ok('the card\'s Analyse opens the workspace on that ball, by its id', await openFromCard(), await st());
   const kick = await text('#dan-kick');
   ok('it names the ball: innings, over, bowler and batter', /Innings 1/i.test(kick) && /Over 0\.2/i.test(kick) && /Lalit/.test(kick) && /Arav/.test(kick), kick);
   ok('…and what happened', /dot/i.test(await text('#dan-res')));
@@ -156,7 +180,8 @@ function ok(name, cond, info){
 
   console.log('\n— the next ball starts on the same side');
   await L.evaluate(() => recordBall('0'));
-  await wsOpen();
+  await afterBall();
+  await openFromCard();
   ok('suggested, not saved yet', /suggested/i.test(await text('#dan-bowl')) && !(await st()).an, await text('#dan-bowl'));
   await C('[data-resp="beaten"]');
   s = await st();
@@ -165,13 +190,14 @@ function ok(name, cond, info){
   ok('played and missed: the shot tried may be picked', await L.evaluate(() => !document.getElementById('dan-s-shot').classList.contains('dan-idle')));
   ok('…but no direction', await L.evaluate(() => document.getElementById('dan-s-dir').classList.contains('dan-idle')));
   await L.keyboard.press('Escape');
-  ok('Esc skips it', await wsShut());
+  ok('Esc closes it', await wsShut());
   const skipped = (await st()).id;
-  ok('…the ball waits for analysis', (await ball(skipped)).status.state !== 'complete' && await L.evaluate((id) => danWsRef.pending().some(e => e.deliveryId === id), skipped));
+  ok('…the ball as it was left: in part, on no list (nothing is asked)', (await ball(skipped)).status.state !== 'complete' && (await ball(skipped)).an.response === 'playmiss' && !(await L.evaluate((id) => danWsRef.pending().some(e => e.deliveryId === id), skipped)));
 
   console.log('\n— a shot with the wagon wheel off: the ground of its own');
   await L.evaluate(() => recordBall('2')); expRuns += 2;
-  await wsOpen();
+  await afterBall();
+  await openFromCard();
   const twoId = (await st()).id;
   await C('[data-resp="controlled"]');
   await L.fill('#dan-shotq', 'cover'); await sleep(150);
@@ -204,9 +230,10 @@ function ok(name, cond, info){
   ok('the wagon wheel comes first, the workspace waits', s.wheel && !s.ws, s);
   const fourId = s.id;
   await L.evaluate(() => { const svg = document.getElementById('ww-svg'); const r = svg.getBoundingClientRect(); svg.dispatchEvent(new MouseEvent('click', { bubbles: true, clientX: r.left + r.width * 0.25, clientY: r.top + r.height * 0.55 })); });
-  ok('the shot picked: the workspace after the wheel', await wsOpen());
+  ok('the shot picked: the quick pitch popup after the wheel, not the workspace', await afterBall(), await st());
+  ok('the workspace opened on the four', await openFromCard());
   s = await st();
-  ok('…on the four', s.wsId === fourId && !!s.shot, s);
+  ok('…which has the wheel\'s shot', s.wsId === fourId && !!s.shot, s);
   ok('…showing the wheel\'s spot', /wagon wheel/i.test(await text('#dan-dir-read')), await text('#dan-dir-read'));
   await C('[data-resp="aggressive"]');
   b = await ball(fourId);
@@ -221,26 +248,36 @@ function ok(name, cond, info){
 
   console.log('\n— keys: a scoring key closes it and scores');
   await L.evaluate(() => recordBall('0'));
-  await wsOpen();
+  await afterBall();
+  await openFromCard();
   const n0 = (await st()).n;
   await L.keyboard.press('1'); expRuns += 1;
   await sleep(350);
   s = await st();
-  ok('a "1" key: the workspace goes and the next ball is scored', s.n === n0 + 1 && s.runs === expRuns, { n0, s });
-  ok('…whose own workspace opens', await wsOpen() && (await st()).wsId === s.id);
+  ok('a "1" key: the workspace goes and the next ball is scored', !s.ws && s.n === n0 + 1 && s.runs === expRuns, { n0, s });
+  ok('…its quick pitch popup follows, not the workspace', await afterBall(), await st());
 
-  console.log('\n— a newer ball or an undo closes it');
-  const older = (await st()).wsId;
+  console.log('\n— a ball scored meanwhile; an undo of its ball');
   await L.evaluate(() => recordBall('0'));
-  await sleep(350);
+  await afterBall();
+  await openFromCard();
+  const mine = (await st()).wsId, nM = (await st()).n;
+  await tap('0');
+  await until(async () => (await st()).n === nM + 1, 6000, 50);
+  await sleep(400);
   s = await st();
-  ok('a newer ball: the workspace is for the new ball', s.ws && s.wsId !== older && s.wsId === s.id, s);
+  ok('a ball from the phone meanwhile: it stays on its own ball', s.ws && s.wsId === mine && s.id !== mine && !s.quick, s);
   await L.evaluate(() => document.getElementById('undo-btn').click());
-  ok('undo: it closes', await wsShut());
+  await until(async () => (await st()).n === nM, 4000, 50);
+  await sleep(300);
+  ok('…an undo of the newer ball: still open on its own', (await st()).ws && (await st()).wsId === mine, await st());
+  await L.evaluate(() => document.getElementById('undo-btn').click());
+  ok('an undo of its own ball: it closes', await wsShut());
 
   console.log('\n— a wide');
   await L.evaluate(() => recordBall('Wd')); expRuns += 1;
-  await wsOpen();
+  await afterBall();
+  await openFromCard();
   const wdId = (await st()).id;
   ok('the pitch is optional for a wide', /wide/i.test(await text('#dan-pitch-h')), await text('#dan-pitch-h'));
   await C('[data-side="around"]');
@@ -251,7 +288,8 @@ function ok(name, cond, info){
 
   console.log('\n— a left-hander');
   await L.evaluate(() => recordBall('3')); expRuns += 3;
-  await wsOpen();
+  await afterBall();
+  await openFromCard();
   const lhId = (await st()).id;
   await C('[data-h="L"]');
   ok('the Left-hand button: the batter is a left-hander', await L.evaluate(() => document.querySelector('#dan-overlay [data-h="L"]').classList.contains('on') || document.querySelector('#dan-overlay [data-h="L"]').getAttribute('aria-pressed') === 'true'));
@@ -269,10 +307,13 @@ function ok(name, cond, info){
   await until(async () => (await st()).n === nPh + 1, 6000, 50);
   await sleep(800);
   s = await st();
-  ok('scored from the phone: no workspace on the laptop', !s.ws, s);
-  ok('…but the ball waits for analysis', s.due && await L.evaluate((id) => danWsRef.pending().some(e => e.deliveryId === id), s.id), s);
+  ok('scored from the phone: nothing opens on the laptop', !s.ws && !s.quick, s);
+  ok('…and the ball is not put on a list', !s.due, s);
+  const phoneId = s.id;
 
-  console.log('\n— the card: review what is waiting');
+  console.log('\n— balls an earlier build asked about: they still wait on the card');
+  await L.evaluate((ids) => { ids.forEach(id => { const e = state.ballLog.find(b => b.deliveryId === id); if(e) e.analysisDue = 1; }); pmapRender(true); }, [skipped, phoneId]);
+  await sleep(300);
   const card = await text('#card-analysis');
   ok('the card under the pitch map says how many wait', /waiting for analysis/i.test(card) && /Review/.test(card), card);
   await L.evaluate(() => document.getElementById('card-analysis').scrollIntoView());
@@ -288,30 +329,28 @@ function ok(name, cond, info){
   ok('Done goes on to the next ball waiting', s.ws && s.wsId !== firstWait, s);
   await L.keyboard.press('Escape'); await wsShut();
 
-  console.log('\n— the over\'s end: wheel → workspace → next bowler');
+  console.log('\n— the over\'s end: wheel → quick pitch popup → next bowler');
   await setWheel(true); await sleep(150);
   for(let i = 0; i < 8 && (await L.evaluate(() => state.score.balls % 6)) !== 5; i++){
-    await L.evaluate(() => { danWsRef && danWsRef.close(); closeWagonWheel(); recordBall('0'); });
+    await L.evaluate(() => { pmapUIRef && pmapUIRef.closeQuick(); closeWagonWheel(); recordBall('0'); });
     await sleep(150);
   }
-  await L.evaluate(() => { danWsRef && danWsRef.close(); });
+  await L.evaluate(() => { pmapUIRef && pmapUIRef.closeQuick(); closeWagonWheel(); });
+  await sleep(150);
   await L.keyboard.press('4'); expRuns += 4;
   await until(async () => (await st()).wheel, 3000, 30);
   s = await st();
-  ok('the last ball: its wagon wheel, the workspace waits', s.wheel && !s.ws, s);
+  ok('the last ball: its wagon wheel first', s.wheel && !s.ws && !s.quick, s);
   await L.click('#ww-skip');
-  ok('then the workspace, over the next-bowler window', await wsOpen() && (await st()).newover);
-  await C('[data-side="over"]');
-  await L.keyboard.press('Enter'); await wsShut();
-  s = await st();
-  ok('saved, and the next bowler is still to be chosen', s.an && s.an.side === 'over' && s.newover, s);
+  ok('then the quick pitch popup over the next-bowler window, never the workspace', await quickOpen() && (await st()).newover && !(await st()).ws, await st());
+  await L.keyboard.press('Escape'); await quickShut();
+  ok('…the next bowler is still to be chosen', (await st()).newover);
   await L.evaluate(() => closeNewOverModal());
   await setWheel(false); await sleep(150);
 
   console.log('\n— a wicket');
   await L.evaluate(() => recordBall('W', { dismissalType: 'Bowled' })); expWkts += 1;
-  ok('a wicket ball: the workspace too', await wsOpen());
-  await L.keyboard.press('Escape'); await wsShut();
+  ok('a wicket ball: the quick pitch popup, not the workspace', await afterBall(), await st());
   await L.evaluate(() => { document.querySelectorAll('.wicket-modal-overlay.show').forEach(m => m.classList.remove('show')); });
 
   console.log('\n— a reload keeps every answer');
@@ -330,11 +369,12 @@ function ok(name, cond, info){
 
   console.log('\n— switched off while open');
   await L.evaluate(() => recordBall('0'));
-  await wsOpen();
+  await afterBall();
+  await openFromCard();
   await L.evaluate(() => pmapSetOn(false));
   ok('the switch off closes it', await wsShut());
   await L.evaluate(() => recordBall('0')); await sleep(500);
-  ok('…and nothing opens after the next ball', !(await st()).ws);
+  ok('…and nothing opens after the next ball', !(await st()).ws && !(await st()).quick);
   ok('…the answers already given are kept', (await ball(dotId)).an.side === 'over');
 
   s = await st();

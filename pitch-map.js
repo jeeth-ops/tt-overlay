@@ -189,29 +189,32 @@
      3. THE BOWLER'S PROFILE
      ================================================================ */
   var ARMS = [{ id: 'R', label: 'Right arm', short: 'RA' }, { id: 'L', label: 'Left arm', short: 'LA' }];
-  // The permanent bowling type (the delivery's own variation is tagged ball
-  // by ball — delivery-analysis.js). Off spin and leg spin are right-arm by
-  // name, left-arm orthodox and wrist spin left-arm: picking one sets the arm.
+  // The bowling type. Left-arm orthodox and wrist spin are left-arm by name:
+  // picking one sets the arm. A "kept" entry (kept: 1) is one a profile may
+  // already hold: it reads as it always did, but the setup offers it only to
+  // a bowler saved with it — the choice is the list it always was.
   var TYPES = [
     { id: 'fast', label: 'Fast', group: 'pace', short: 'Fast' },
     { id: 'fastmed', label: 'Fast medium', group: 'pace', short: 'Fast-med' },
     { id: 'medfast', label: 'Medium fast', group: 'pace', short: 'Med-fast' },
     { id: 'medium', label: 'Medium', group: 'pace', short: 'Medium' },
-    { id: 'medslow', label: 'Medium slow', group: 'pace', short: 'Med-slow' },
-    { id: 'offspin', label: 'Right-arm off spin', group: 'spin', short: 'Off spin', arm: 'R' },
-    { id: 'legspin', label: 'Right-arm leg spin', group: 'spin', short: 'Leg spin', arm: 'R' },
+    { id: 'medslow', label: 'Medium slow', group: 'pace', short: 'Med-slow', kept: 1 },
+    { id: 'offspin', label: 'Off spin', group: 'spin', short: 'Off spin' },
+    { id: 'legspin', label: 'Leg spin', group: 'spin', short: 'Leg spin' },
     { id: 'lao', label: 'Left-arm orthodox', group: 'spin', short: 'Orthodox', arm: 'L' },
     { id: 'lawrist', label: 'Left-arm wrist spin', group: 'spin', short: 'Wrist spin', arm: 'L', aka: 'Chinaman' },
-    { id: 'otherspin', label: 'Other spin', group: 'spin', short: 'Other spin' },
+    { id: 'otherspin', label: 'Other spin', group: 'spin', short: 'Other spin', kept: 1 },
     { id: 'other', label: 'Other', group: '', short: 'Other' }
   ];
   var VARIATIONS = [
-    { id: 'yorker', label: 'Yorker' }, { id: 'toecrusher', label: 'Toe crusher' }, { id: 'wideyorker', label: 'Wide yorker' }, { id: 'bouncer', label: 'Bouncer' },
+    { id: 'yorker', label: 'Yorker' }, { id: 'toecrusher', label: 'Toe crusher' }, { id: 'bouncer', label: 'Bouncer' },
     { id: 'slower', label: 'Slower ball' }, { id: 'cutter', label: 'Cutter' }, { id: 'offcutter', label: 'Off cutter' },
-    { id: 'legcutter', label: 'Leg cutter' }, { id: 'knuckle', label: 'Knuckle ball' }, { id: 'swing', label: 'Swing' }, { id: 'reverse', label: 'Reverse swing' },
-    { id: 'inswing', label: 'Inswing' }, { id: 'outswing', label: 'Outswing' }, { id: 'seam', label: 'Seam movement' }, { id: 'googly', label: 'Googly' },
+    { id: 'legcutter', label: 'Leg cutter' }, { id: 'swing', label: 'Swing' }, { id: 'reverse', label: 'Reverse swing' },
+    { id: 'inswing', label: 'Inswing' }, { id: 'outswing', label: 'Outswing' }, { id: 'googly', label: 'Googly' },
     { id: 'doosra', label: 'Doosra' }, { id: 'armball', label: 'Arm ball' }, { id: 'carrom', label: 'Carrom ball' },
-    { id: 'topspinner', label: 'Top spinner' }, { id: 'slider', label: 'Slider' }, { id: 'flipper', label: 'Flipper' }
+    { id: 'topspinner', label: 'Top spinner' },
+    { id: 'wideyorker', label: 'Wide yorker', kept: 1 }, { id: 'knuckle', label: 'Knuckle ball', kept: 1 }, { id: 'seam', label: 'Seam movement', kept: 1 },
+    { id: 'slider', label: 'Slider', kept: 1 }, { id: 'flipper', label: 'Flipper', kept: 1 }
   ];
   function typeOf(id) { for (var i = 0; i < TYPES.length; i++) if (TYPES[i].id === id) return TYPES[i]; return null; }
   function variationOf(id) { for (var i = 0; i < VARIATIONS.length; i++) if (VARIATIONS[i].id === id) return VARIATIONS[i]; return null; }
@@ -221,25 +224,21 @@
     if (!p || typeof p !== 'object') return null;
     var out = { arm: p.arm === 'L' ? 'L' : (p.arm === 'R' ? 'R' : ''), type: typeOf(p.type) ? p.type : '', typeOther: '', variations: [], extra: [] };
     if (out.type === 'other' || out.type === 'otherspin') out.typeOther = cleanText(p.typeOther, 40);
-    // finger spin and wrist spin from the left arm have their own names: a
-    // profile saved as left-arm off / leg spin reads as exactly that
-    if (out.arm === 'L' && out.type === 'offspin') out.type = 'lao';
-    if (out.arm === 'L' && out.type === 'legspin') out.type = 'lawrist';
-    // off spin and leg spin are right-arm by name, orthodox and wrist spin left-arm
+    // left-arm orthodox and left-arm wrist spin are left-arm by name
     if (out.type && typeOf(out.type).arm) out.arm = typeOf(out.type).arm;
     var seen = {};
     (Array.isArray(p.variations) ? p.variations : []).forEach(function (v) { if (variationOf(v) && !seen[v]) { seen[v] = 1; out.variations.push(v); } });
     var known = {};
-    VARIATIONS.forEach(function (v) { known[lower(v.label)] = v.id; });
+    VARIATIONS.forEach(function (v) { if (!v.kept) known[lower(v.label)] = v.id; });
     var seenX = {};
     (Array.isArray(p.extra) ? p.extra : []).forEach(function (s) {
       var t = cleanText(s, 30), k = lower(t);
       if (!t) return;
-      // the scorer's own words for a variation the list now has: that variation
+      // the scorer's own words for a variation on the list: that variation
       if (known[k]) { if (!seen[known[k]]) { seen[known[k]] = 1; out.variations.push(known[k]); } return; }
       if (!seenX[k] && out.extra.length < 8) { seenX[k] = 1; out.extra.push(t); }
     });
-    // the scorer's own description of the bowler (optional)
+    // a description a profile was saved with stays on it (the setup asks none)
     var desc = cleanText(p.desc, 60);
     if (desc) out.desc = desc;
     if (!out.arm && !out.type && !out.variations.length && !out.extra.length && !out.desc) return null;
@@ -1775,7 +1774,6 @@
         + '<input type="text" id="pmap-type-other" class="pmap-in" maxlength="40" placeholder="Describe the bowling type" hidden></div>'
         + '<div class="pmap-psec" id="pmap-psec-vars"><div class="pmap-psec-t">Variations <small id="pmap-vars-hint">pick any — change them any time</small></div><div class="pmap-vars" id="pmap-vars"></div>'
         + '<div class="pmap-add"><input type="text" id="pmap-var-new" class="pmap-in" maxlength="30" placeholder="Add your own variation"><button type="button" class="pmap-btn pmap-soft" data-var-add>Add</button></div></div>'
-        + '<div class="pmap-psec" id="pmap-psec-desc"><div class="pmap-psec-t">Description <small>optional — in your own words</small></div><input type="text" id="pmap-desc" class="pmap-in" maxlength="60" placeholder="e.g. Skiddy, hits the deck hard"></div>'
         + '<div class="pmap-note pmap-pnote" id="pmap-prof-note"></div>'
         + '<div class="pmap-pfoot"><button type="button" class="pmap-btn pmap-soft" data-pmap-close id="pmap-prof-skip">Not now</button><button type="button" class="pmap-btn" data-pmap-save>Save profile</button></div>'
         + '</div>';
@@ -1783,7 +1781,6 @@
       ui.prof = ov;
       ov.addEventListener('click', onProfClick);
       ov.querySelector('#pmap-type-other').addEventListener('input', function (e2) { if (pf.draft) { pf.draft.typeOther = e2.target.value; pf.touched = true; } });
-      ov.querySelector('#pmap-desc').addEventListener('input', function (e2) { if (pf.draft) { pf.draft.desc = e2.target.value; pf.touched = true; } });
       ov.querySelector('#pmap-var-new').addEventListener('keydown', function (e2) { if (e2.key === 'Enter') { e2.preventDefault(); addCustomVar(); } });
       doc.addEventListener('keydown', function (ev) {
         if (!ov.classList.contains('show')) return;
@@ -1873,7 +1870,6 @@
       ov.querySelector('#pmap-psec-arm').hidden = !askArm;
       ov.querySelector('#pmap-psec-type').hidden = !askType;
       ov.querySelector('#pmap-psec-vars').hidden = !askVars;
-      ov.querySelector('#pmap-psec-desc').hidden = !askVars;
       var kick = ov.querySelector('#pmap-prof-kick'), lead = ov.querySelector('#pmap-prof-lead'), have = ov.querySelector('#pmap-prof-have');
       if (pf.setup) {
         kick.textContent = st.state === 'partial' ? 'Bowler profile · finish setting up' : 'New bowler · set up once';
@@ -1898,26 +1894,22 @@
       ov.querySelector('#pmap-vars-hint').textContent = pf.setup ? 'optional — pick any, or none' : 'pick any — change them any time';
       Array.prototype.forEach.call(ov.querySelectorAll('#pmap-arm [data-arm]'), function (b) { b.classList.toggle('on', b.getAttribute('data-arm') === d.arm); });
       var groups = [['pace', 'Pace'], ['spin', 'Spin'], ['', 'Other']];
-      // a type named for one arm is offered only for that arm (a left-arm
-      // spinner sees orthodox and wrist spin, never "right-arm off spin")
       setHtml(ov.querySelector('#pmap-types'), groups.map(function (g) {
-        return '<div class="pmap-tg">' + g[1] + '</div>' + TYPES.filter(function (t) { return t.group === g[0] && !(d.arm && t.arm && t.arm !== d.arm); }).map(function (t) {
+        return '<div class="pmap-tg">' + g[1] + '</div>' + TYPES.filter(function (t) { return t.group === g[0] && (!t.kept || d.type === t.id); }).map(function (t) {
           return '<button type="button" data-type="' + t.id + '" class="pmap-type' + (d.type === t.id ? ' on' : '') + '"><b>' + esc(t.label) + '</b><span>' + esc(t.aka || (t.group || 'custom')) + '</span></button>';
         }).join('');
       }).join(''));
       var other = ov.querySelector('#pmap-type-other');
       other.hidden = d.type !== 'other' && d.type !== 'otherspin';
       other.placeholder = d.type === 'otherspin' ? 'Describe the spin (optional)' : 'Describe the bowling type';
-      var dsc = ov.querySelector('#pmap-desc');
-      if (dsc && dsc.value !== (d.desc || '') && doc.activeElement !== dsc) dsc.value = d.desc || '';
       if (other.value !== d.typeOther) other.value = d.typeOther;
-      setHtml(ov.querySelector('#pmap-vars'), VARIATIONS.map(function (v) { return '<button type="button" data-var="' + v.id + '" class="pmap-var' + (d.variations.indexOf(v.id) >= 0 ? ' on' : '') + '">' + esc(v.label) + '</button>'; }).join('')
+      setHtml(ov.querySelector('#pmap-vars'), VARIATIONS.filter(function (v) { return !v.kept || d.variations.indexOf(v.id) >= 0; }).map(function (v) { return '<button type="button" data-var="' + v.id + '" class="pmap-var' + (d.variations.indexOf(v.id) >= 0 ? ' on' : '') + '">' + esc(v.label) + '</button>'; }).join('')
         + d.extra.map(function (x, i) { return '<button type="button" data-xvar="' + i + '" class="pmap-var on pmap-xvar" title="Remove">' + esc(x) + ' ✕</button>'; }).join(''));
     }
     function addCustomVar() {
       var inp = ui.prof.querySelector('#pmap-var-new'), t = cleanText(inp.value, 30);
       if (!t) return;
-      var known = VARIATIONS.filter(function (v) { return lower(v.label) === lower(t); })[0];
+      var known = VARIATIONS.filter(function (v) { return !v.kept && lower(v.label) === lower(t); })[0];
       if (known) { if (pf.draft.variations.indexOf(known.id) < 0) pf.draft.variations.push(known.id); }
       else if (!pf.draft.extra.some(function (x) { return lower(x) === lower(t); }) && pf.draft.extra.length < 8) pf.draft.extra.push(t);
       inp.value = '';
@@ -1934,8 +1926,8 @@
       if (t.hasAttribute('data-prof-all')) { pf.showAll = true; renderProf(); return; }
       if (t.hasAttribute('data-arm')) {
         d.arm = d.arm === t.getAttribute('data-arm') ? '' : t.getAttribute('data-arm');
-        // a type named for one arm (off spin, orthodox…) does not stay on the other
-        if (d.arm && typeOf(d.type) && typeOf(d.type).arm && typeOf(d.type).arm !== d.arm) d.type = '';
+        // a left-arm-only type does not stay on a right-arm bowler
+        if (d.arm === 'R' && typeOf(d.type) && typeOf(d.type).arm === 'L') d.type = '';
         pf.touched = true; renderProf(); return;
       }
       if (t.hasAttribute('data-type')) {

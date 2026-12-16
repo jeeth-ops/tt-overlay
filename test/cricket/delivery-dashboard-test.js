@@ -114,6 +114,9 @@ const PLAN = [
   };
   const clear = async () => { if(await L.$('#dan-dash-sum [data-dash-clear]')){ await L.click('#dan-dash-sum [data-dash-clear]'); await sleep(120); } };
   const closeWs = async () => { await L.evaluate(() => { if(typeof danWsRef !== 'undefined' && danWsRef && danWsRef.isOpen()) danWsRef.close(); }); await sleep(60); };
+  // after a ball: the quick pitch popup (never the workspace)
+  const quickOpen = () => L.evaluate(() => !!(typeof pmapUIRef !== 'undefined' && pmapUIRef && pmapUIRef.quickOpen && pmapUIRef.quickOpen()));
+  const closeQuick = async () => { await L.evaluate(() => { if(typeof pmapUIRef !== 'undefined' && pmapUIRef && pmapUIRef.quickOpen && pmapUIRef.quickOpen()) pmapUIRef.closeQuick(); }); await sleep(60); };
   const openFromCard = async () => {
     await L.evaluate(() => { const b = document.querySelector('[data-dan-dash]'); if(b) b.scrollIntoView({ block: 'center' }); });
     await L.click('[data-dan-dash]');
@@ -143,7 +146,7 @@ const PLAN = [
     }, b.k);
     score(b.k);
     await sleep(160);
-    await closeWs();
+    await closeWs(); await closeQuick();
     await L.evaluate(() => { document.querySelectorAll('.wicket-modal-overlay.show').forEach(m => { if(m.id !== 'newover-modal-overlay') m.classList.remove('show'); }); });
     const id = await lastId();
     ids[i] = id;
@@ -190,7 +193,7 @@ const PLAN = [
   await L.keyboard.press('0');
   ok('…and now the same "0" scores the ball', await until(async () => (await nBalls()) === n + 1, 3000, 30));
   score('0');
-  ok('…its own workspace opens for it', await until(wsOpen, 3000, 30));
+  ok('…its quick pitch popup follows, not the workspace', await until(quickOpen, 3000, 30) && !(await wsOpen()));
   await L.keyboard.press('Escape'); await sleep(120);
   ids[3] = await lastId();
   ok('…Bhavin facing (the single changed ends)', await L.evaluate((id) => (state.ballLog.find(e => e.deliveryId === id) || {}).striker, ids[3]) === 'Bhavin');
@@ -213,7 +216,7 @@ const PLAN = [
   ok('…no "open on the laptop" refusal on the phone', !(await Ph.evaluate(() => /open on the laptop/i.test(document.body.innerText))));
   ok('…the analysis stays open, no workspace pops over it', await dashOpen() && !(await wsOpen()));
   ok('…and its numbers follow the ball', await until(async () => (await kpi('Balls') || [])[0] === '11', 3000, 50), await kpi('Balls'));
-  ok('…that ball waits for its analysis', await L.evaluate((id) => !!(state.ballLog.find(e => e.deliveryId === id) || {}).analysisDue, ids[10]));
+  ok('…and that ball is not put on a list to analyse', await L.evaluate((id) => !(state.ballLog.find(e => e.deliveryId === id) || {}).analysisDue, ids[10]));
   await L.keyboard.press('Escape'); await until(async () => !(await dashOpen()), 2000, 30);
   await play(11);
 

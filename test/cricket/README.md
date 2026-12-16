@@ -171,11 +171,13 @@ node test/cricket/pitch-map-panel-test.js        # 🎯 the pitch map in both pa
 node test/cricket/pitch-map-server-test.js       # 🎯 the REAL server keeps profiles on players and marks on balls (only what it cleans)
 node test/cricket/pitch-map-report-test.js       # 🎯📑 the report's pitch map pages (MR_LIBS=<dir> for the real PDF)
 node test/cricket/bowler-setup-test.js           # 🎯 a new bowler's first-time setup (arm, type, variations): asked once, never again when saved
+node test/cricket/pitch-quick-test.js            # 🎯 the quick pitch popup after each ball, both panels (after the wagon wheel when that opens):
+                                                  # a click or a length + a line, Full toss, Esc / keys / undo, the phone, over's end, wickets
 node test/cricket/delivery-analysis-test.js      # 🏏 Delivery Analysis, the module's inlined copies (--sync re-inlines delivery-analysis.js)
 node test/cricket/delivery-analysis-server-test.js # 🏏 the REAL server keeps each ball's analysis by its delivery id (corrections, recovery, public)
-node test/cricket/delivery-workspace-test.js     # 🏏 the Delivery Analysis Workspace, both panels: over / around, variations, pitch, the batter,
-                                                  # the shot and its ground, wides, left-handers, the wagon wheel's spot as one record, the
-                                                  # phone, skip / review, reload, the score untouched
+node test/cricket/delivery-workspace-test.js     # 🏏 the Delivery Analysis Workspace (opened by hand, never after a ball), both panels: over /
+                                                  # around, variations, pitch, the batter, the shot and its ground, wides, left-handers, the
+                                                  # wagon wheel's spot as one record, the phone, review, reload, the score untouched
 node test/cricket/delivery-dashboard-test.js     # 🏏 the analysis dashboard with its filters, both panels, every number worked out by hand
 node test/cricket/delivery-analysis-report-test.js # 🏏📑 the report's ball-by-ball analysis: bowler pages, the landscape appendix, the four
                                                   # switches, never a direction from the runs (MR_LIBS=<dir> for the real PDF)
