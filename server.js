@@ -1018,7 +1018,7 @@ function republishCricketRoom(room) {
 // Every file a page really loads (the panels, scorecards, overlays, their
 // .js/.css, images, launcher zips) is untouched.
 const SERVER_ONLY_FILES = new Set([
-    'server.js', 'tennis-server.js', 'volleyball-server.js',
+    'server.js', 'tennis-server.js', 'volleyball-server.js', 'football-graphics-server.js',
     'clip-media.js', 'cricket-remote.js', 'highlight-edit.js', 'highlight-wheel.js',
     'player-helper.js', 'player-identity.js', 'scorecard-extract.js', 'scorecard-import.js',
     'tennis-draw.js', 'tennis-report.js', 'tournament-merge.js',
@@ -1063,6 +1063,9 @@ app.use('/api/scorecard-import', express.json({ limit: '2mb' }));
 app.use('/api/volleyball', express.json({ limit: '2mb' }));
 // 🎾 Tennis: a player's portrait or a tournament logo (see tennis-server.js).
 app.use('/api/tennis', express.json({ limit: '2mb' }));
+// ⚽ Football graphics: a team logo, a player photo or a competition emblem
+// (see football-graphics-server.js; player videos stream in raw, not as JSON).
+app.use('/api/football', express.json({ limit: '3mb' }));
 app.use(express.json());
 
 // 👥 Player Helper — phone picks player names for the operator (see player-helper.js).
@@ -15531,6 +15534,33 @@ const tennis = require('./tennis-server')({
         ? { client: r2Client, bucket: R2_BUCKET_NAME, publicUrl: R2_PUBLIC_URL, PutObjectCommand, GetObjectCommand, DeleteObjectCommand }
         : null),
     drive: () => driveClient,
+    clipMedia,
+    ffmpegPath: ffmpegInstallerPath,
+    clipsDir: CLIPS_DIR,
+    rootDir: __dirname,
+    sendHtmlNoCache,
+});
+
+// ================================================================
+// ⚽ FOOTBALL BROADCAST GRAPHICS — scoreboard (large ⇄ corner), line-ups
+// with player videos, tactical formation and set-piece graphics. Its own
+// collections (fg*), Socket.IO namespace (/football-graphics), routes and
+// pages (see football-graphics-server.js). The classic football scoreboard
+// (football-panel.html / football-overlay.html) is not touched.
+// ================================================================
+const footballGraphics = require('./football-graphics-server')({
+    app, io,
+    getDb: () => mongoDb,
+    whenMongoReady: () => whenMongoReady(),
+    auth: {
+        extractIdToken,
+        verifyIdTokenFull,
+        ownerEmail: () => OWNER_EMAIL,
+        isCreatorEmail: (email) => isAuthorizedCreatorEmail(email),
+    },
+    r2: () => (r2Client && R2_BUCKET_NAME
+        ? { client: r2Client, bucket: R2_BUCKET_NAME, publicUrl: R2_PUBLIC_URL, PutObjectCommand, GetObjectCommand, DeleteObjectCommand }
+        : null),
     clipMedia,
     ffmpegPath: ffmpegInstallerPath,
     clipsDir: CLIPS_DIR,
