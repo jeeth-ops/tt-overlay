@@ -12,9 +12,10 @@
        its regions, for a right- or a left-hander
      • the numbers: a set of deliveries counted by approach, variation,
        length, line, response, shot and direction — only what was saved
-     • in a browser: the Delivery Analysis Workspace after each ball, the
-       analysis card, the pending list, the analysis dashboard and the
-       save queue (the socket, the same promise the pitch marks get)
+     • in a browser: the Delivery Analysis Workspace (opened by hand: after
+       a ball the panels ask only the quick pitch popup), the analysis
+       card, the pending list, the analysis dashboard and the save queue
+       (the socket, the same promise the pitch marks get)
 
    Used by:
      - cricket-panel.html  (inlined) — Clipper Helper panel
@@ -1528,7 +1529,7 @@
           + '<div class="dan-cg-s"><span class="dan-pill dan-pill-' + (s.state === 'complete' ? 'ok' : s.state === 'none' ? 'none' : 'part') + '">'
           + (s.state === 'complete' ? '✓ Analysis complete' : s.state === 'none' ? 'Not analysed' : 'Needs ' + s.missing.map(function (m) { return MISSING_LABEL[m]; }).join(' · ')) + '</span></div>'
           + '<button type="button" class="pmap-btn ' + (s.state === 'complete' ? 'pmap-soft' : 'pmap-cta') + ' pmap-btn-sm" data-dan-open="' + esc(str(last.deliveryId)) + '">' + (s.state === 'complete' ? 'Edit' : 'Analyse') + '</button></div>';
-      } else h += '<div class="dan-cg dan-cg-last"><div class="dan-cg-k">Last ball</div><div class="dan-cg-t pmap-dim">No ball yet — the analysis opens after each ball.</div></div>';
+      } else h += '<div class="dan-cg dan-cg-last"><div class="dan-cg-k">Last ball</div><div class="dan-cg-t pmap-dim">No ball yet — after a ball, Analyse adds its analysis (optional).</div></div>';
       if (nb) {
         var side = sd && sd.side;
         h += '<div class="dan-cg dan-cg-next"><div class="dan-cg-k">' + esc(nb.bowler) + '\'s next ball</div>'

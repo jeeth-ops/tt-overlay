@@ -18,6 +18,9 @@
 //   S13 a shot                            S29 a phone-sized screen
 //   S14 several shots                     S30 the line cut mid-over
 //   S15 where it went
+// After a ball only the quick pitch popup comes (after the wagon wheel when
+// that opens), as it always did: each analysis here is opened by hand — the
+// card's Analyse, or the ball itself.
 // The match: three overs, 30 runs, 2 wickets. At the end the score, each
 // bowler's figures and the server's balls (each exactly once) are checked:
 // the analysis never changes a score.
@@ -110,6 +113,26 @@ const FIREBASE_STUB = `window.firebase = { initializeApp: function(){ return {};
   // as the panel's own buttons score a ball: the ball, then (at an over's end) who bowls next
   const score = (k, meta) => L.evaluate(([k, meta]) => { recordBall(k, meta || undefined); maybePromptNewBowler(); }, [k, meta || null]);
   const done = async () => { await L.keyboard.press('Enter'); return wsShut(); };
+  const quickIsOpen = () => L.evaluate(() => !!(typeof pmapUIRef !== 'undefined' && pmapUIRef && pmapUIRef.quickOpen && pmapUIRef.quickOpen()));
+  // after a ball: the quick pitch popup (as it always was), never the workspace — Esc skips it
+  const afterBall = async () => {
+    const q = await until(quickIsOpen, 3000, 30), w = (await st()).ws;
+    await L.keyboard.press('Escape');
+    return !!(q && !w && await until(async () => !(await quickIsOpen()), 3000, 30));
+  };
+  // the last ball's workspace, by hand: the card's Analyse (the ball itself when a window covers the card)
+  const openLast = async () => {
+    const id = (await st()).id;
+    if(await L.evaluate(() => !!document.querySelector('#newover-modal-overlay.show, .wicket-modal-overlay.show'))){
+      await L.evaluate((id) => danWs().open(id, { mode: 'edit' }), id);
+    } else {
+      await until(() => L.evaluate((id) => { const b = document.querySelector('#card-analysis [data-dan-open]'); return !!b && b.getAttribute('data-dan-open') === id; }, id), 3000, 30);
+      await L.evaluate(() => document.getElementById('card-analysis').scrollIntoView({ block: 'center' }));
+      await L.click('#card-analysis [data-dan-open]');
+    }
+    return !!(await wsOpen()) && (await st()).wsId === id;
+  };
+  const analyseLast = async () => (await afterBall()) && (await openLast());
   const skip = async () => { await L.keyboard.press('Escape'); return wsShut(); };
   const setWheel = (on) => L.evaluate((on) => {
     const c = document.getElementById('ms-wagon');
@@ -221,7 +244,7 @@ const FIREBASE_STUB = `window.firebase = { initializeApp: function(){ return {};
   ok(1, '…as a new bowler, asked once', /New bowler/.test(await text('#pmap-prof-kick')) && /once/.test(await text('#pmap-prof-kick')), await text('#pmap-prof-kick'));
   await L.click('#pmap-prof [data-arm="R"]');
   const types = await L.evaluate(() => [...document.querySelectorAll('#pmap-prof [data-type]')].map(x => x.getAttribute('data-type')));
-  ok(1, 'the bowling types: Fast, Fast medium, Medium fast, Medium, Medium slow and the spin types', ['fast', 'fastmed', 'medfast', 'medium', 'medslow', 'offspin', 'legspin', 'otherspin'].every(t => types.includes(t)), types);
+  ok(1, 'the bowling types as they always were: Fast, Fast medium, Medium fast, Medium, Off spin, Leg spin, the left-arm spin types, Other', JSON.stringify(types) === JSON.stringify(['fast', 'fastmed', 'medfast', 'medium', 'offspin', 'legspin', 'lao', 'lawrist', 'other']), types);
   await L.click('#pmap-prof [data-type="fastmed"]');
   for(const v of ['inswing', 'outswing', 'slower']) await L.click(`#pmap-prof [data-var="${v}"]`);
   await L.click('#pmap-prof [data-pmap-save]');
@@ -233,7 +256,9 @@ const FIREBASE_STUB = `window.firebase = { initializeApp: function(){ return {};
 
   console.log('\n— 0.3: the profile, the side, the variations, the pitch, missed');
   await score('0'); bowled('Lalit', 0, true);
-  ok(2, 'a saved bowler: no setup, the ball\'s workspace', await wsOpen() && !(await st()).setup);
+  ok(2, 'a saved bowler: no setup; after the ball the quick pitch popup, never the workspace', await afterBall() && !(await st()).setup);
+  ok(2, '…and nothing put on a list to analyse', !(await st()).due && !(await pending()).length, await pending());
+  ok(2, 'the card\'s Analyse: the ball\'s workspace', await openLast());
   const id03 = (await st()).id;
   const bowlTxt = await text('#dan-bowl');
   ok(2, '…it shows the saved type and variations', /Fast medium/i.test(bowlTxt) && /Inswing/.test(bowlTxt) && /Outswing/.test(bowlTxt), bowlTxt);
@@ -286,7 +311,7 @@ const FIREBASE_STUB = `window.firebase = { initializeApp: function(){ return {};
 
   console.log('\n— 0.4: the side suggested, changed for one ball; left alone');
   await score('0'); bowled('Lalit', 0, true);
-  await wsOpen();
+  await analyseLast();
   const id04 = (await st()).id;
   ok(4, 'the next ball starts on the bowler\'s side — suggested, not saved until confirmed', /suggested/i.test(await text('#dan-bowl')) && await has('[data-side="over"].on') && !(await ball(id04)).an, await text('#dan-bowl'));
   await C('[data-side="around"]');
@@ -299,7 +324,7 @@ const FIREBASE_STUB = `window.firebase = { initializeApp: function(){ return {};
 
   console.log('\n— 0.5: defended');
   await score('1'); expRuns += 1; bowled('Lalit', 1, true);
-  await wsOpen();
+  await analyseLast();
   const id05 = (await st()).id;
   ok(4, 'the next ball starts on the latest side: around', await has('[data-side="around"].on'));
   await answer({ side: 'over', tags: ['seamin'], len: 'full', line: 'middle', resp: 'defended' });
@@ -315,7 +340,7 @@ const FIREBASE_STUB = `window.firebase = { initializeApp: function(){ return {};
 
   console.log('\n— 0.6: edged; the over ends');
   await score('0'); bowled('Lalit', 0, true);
-  await wsOpen();
+  await analyseLast();
   const id06 = (await st()).id;
   ok(4, 'the other batter on strike: still the bowler\'s latest side, suggested', (await ball(id06)).striker === 'Arav' && await has('[data-side="over"].on'), (await ball(id06)).striker);
   await answer({ side: 'over', tags: ['outswing'], len: 'good', line: 'off', resp: 'edged' });
@@ -346,7 +371,7 @@ const FIREBASE_STUB = `window.firebase = { initializeApp: function(){ return {};
 
   console.log('\n— 1.1: spin variations; a shot needs its direction');
   await score('0'); bowled('Nikhil', 0, true);
-  await wsOpen();
+  await analyseLast();
   const id11 = (await st()).id;
   ok(6, 'a spinner: the spin variations first, the pace groups out of the way', /spin first/.test(await text('#dan-var-h')) && await firstGroup() === 'spin' && !(await has('[data-g="swing"]')), await text('#dan-var-h'));
   ok(6, '…his own marked: doosra and arm ball', await profMarked(['doosra', 'armball']));
@@ -365,7 +390,7 @@ const FIREBASE_STUB = `window.firebase = { initializeApp: function(){ return {};
 
   console.log('\n— 1.2: a right-hander\'s pull for four');
   await score('4'); expRuns += 4; bowled('Nikhil', 4, true);
-  await wsOpen();
+  await analyseLast();
   const id12 = (await st()).id;
   ok(15, 'a four: no direction until one is marked (never worked out from the runs)', !(await ball(id12)).dir);
   ok(19, 'wagon wheel off: no wheel, the workspace\'s own ground', !(await st()).wheel && await has('#dan-ground svg'));
@@ -378,7 +403,7 @@ const FIREBASE_STUB = `window.firebase = { initializeApp: function(){ return {};
 
   console.log('\n— 1.3: where it went — marked, own words, corrected');
   await score('2'); expRuns += 2; bowled('Nikhil', 2, true);
-  await wsOpen();
+  await analyseLast();
   const id13 = (await st()).id;
   await answer({ side: 'around', tags: ['offbreak'], len: 'full', line: 'off', resp: 'controlled', shot: 'coverdrive', q: 'cover' });
   const pitchBefore = JSON.stringify((await ball(id13)).pitch);
@@ -397,7 +422,7 @@ const FIREBASE_STUB = `window.firebase = { initializeApp: function(){ return {};
 
   console.log('\n— a no-ball, then a wide');
   await score('Nb', { runsOffBat: 1 }); expRuns += 2; bowled('Nikhil', 2, false);
-  await wsOpen();
+  await analyseLast();
   const idNb = (await st()).id;
   ok(22, 'a no-ball: the spot is optional', /no-ball/i.test(await text('#dan-pitch-h')), await text('#dan-pitch-h'));
   await answer({ side: 'around', tags: ['offbreak'], resp: 'defended', shot: 'backdef', q: 'back foot' });
@@ -406,7 +431,7 @@ const FIREBASE_STUB = `window.firebase = { initializeApp: function(){ return {};
   ok(15, '…its run off the bat gives it no direction', !b.dir, b.dir);
   await done();
   await score('Wd'); expRuns += 1; bowled('Nikhil', 1, false);
-  await wsOpen();
+  await analyseLast();
   const idWd = (await st()).id;
   ok(22, 'a wide: the spot is optional', /wide/i.test(await text('#dan-pitch-h')), await text('#dan-pitch-h'));
   await answer({ side: 'around', tags: ['armball'] });
@@ -418,7 +443,7 @@ const FIREBASE_STUB = `window.firebase = { initializeApp: function(){ return {};
   s = await st();
   ok(16, 'the batters crossed on the no-ball: Arav on strike', s.striker === 'Arav', s.striker);
   await score('4'); expRuns += 4; bowled('Nikhil', 4, true);
-  await wsOpen();
+  await analyseLast();
   const id14 = (await st()).id;
   await C('[data-h="L"]');
   ok(16, 'the Left-hand button: a left-hander', await L.evaluate(() => batHandOf({ id: 'a1', name: 'Arav' }) === 'L'));
@@ -430,7 +455,7 @@ const FIREBASE_STUB = `window.firebase = { initializeApp: function(){ return {};
 
   console.log('\n— 1.5: played and missed');
   await score('0'); bowled('Nikhil', 0, true);
-  await wsOpen();
+  await analyseLast();
   const id15 = (await st()).id;
   ok(16, 'the next ball: still a left-hander', await L.evaluate(() => document.querySelector('#dan-overlay [data-h="L"]').classList.contains('on')));
   await answer({ side: 'around', tags: ['offbreak'], len: 'good', line: 'off', resp: 'playmiss' });
@@ -441,7 +466,7 @@ const FIREBASE_STUB = `window.firebase = { initializeApp: function(){ return {};
 
   console.log('\n— 1.6: six; several shots in the over');
   await score('6'); expRuns += 6; bowled('Nikhil', 6, true);
-  await wsOpen();
+  await analyseLast();
   const id16 = (await st()).id;
   await answer({ side: 'around', tags: ['topspinner'], len: 'full', line: 'middle', resp: 'aggressive', shot: 'lofted', q: 'lofted' });
   await tapGround(150, 0.98, 'L');
@@ -499,10 +524,13 @@ const FIREBASE_STUB = `window.firebase = { initializeApp: function(){ return {};
     const asked = await (async () => { const end = Date.now() + 2000; while(Date.now() < end){ if(await P.evaluate(() => { const o = document.getElementById('pmap-prof'); return !!(o && o.classList.contains('show')); })) return true; await sleep(100); } return false; })();
     ok(3, '…never asked again', !asked);
     await P.evaluate(() => recordBall('0'));
+    ok(3, '…his first ball there: the quick pitch popup', !!(await until(() => P.evaluate(() => !!(typeof pmapUIRef !== 'undefined' && pmapUIRef && pmapUIRef.quickOpen())), 4000, 40)));
+    await P.keyboard.press('Escape');
+    await P.evaluate(() => { const log = state.ballLog || []; danWs().open(log[log.length - 1].deliveryId, { mode: 'edit' }); });
     const ws2 = await until(() => P.evaluate(() => typeof danWsRef !== 'undefined' && danWsRef && danWsRef.isOpen()), 4000, 40);
     const marked = ws2 && await P.evaluate(() => /spin first/.test(document.getElementById('dan-var-h').textContent)
       && ['doosra', 'armball'].every(t => { const c = document.querySelector(`#dan-overlay [data-tag="${t}"]`); return c && c.classList.contains('dan-prof'); }));
-    ok(3, '…his first ball there: the spin variations first, his own marked', !!marked);
+    ok(3, '…its workspace: the spin variations first, his own marked', !!marked);
     await ctx.close();
   }
 
@@ -515,9 +543,10 @@ const FIREBASE_STUB = `window.firebase = { initializeApp: function(){ return {};
   await until(async () => (await st()).wheel, 3000, 30);
   s = await st();
   const id21 = s.id;
-  ok(20, 'the wagon wheel first, the workspace waits', s.wheel && !s.ws, s);
+  ok(20, 'the wagon wheel first', s.wheel && !s.ws, s);
   await L.evaluate(() => { const svg = document.getElementById('ww-svg'); const r = svg.getBoundingClientRect(); svg.dispatchEvent(new MouseEvent('click', { bubbles: true, clientX: r.left + r.width * 0.25, clientY: r.top + r.height * 0.55 })); });
-  ok(20, '…the shot placed: then the workspace, for the same ball', await wsOpen() && (await st()).wsId === id21);
+  ok(20, '…the shot placed: then the quick pitch popup, never the workspace', await afterBall());
+  ok(20, 'the workspace opened by hand on the same ball', await openLast() && (await st()).wsId === id21);
   ok(20, '…showing the wheel\'s spot', /wagon wheel/i.test(await text('#dan-dir-read')), await text('#dan-dir-read'));
   await answer({ side: 'over', tags: ['outswing'], len: 'full', line: 'off', resp: 'controlled', shot: 'ondrive', q: 'on drive' });
   b = await ball(id21);
@@ -532,19 +561,19 @@ const FIREBASE_STUB = `window.firebase = { initializeApp: function(){ return {};
 
   console.log('\n— 2.2: bowled; 2.3: a run out');
   await score('W', { dismissalType: 'Bowled' }); expWkts += 1; bowled('Lalit', 0, true, true);
-  ok(23, 'a wicket: its workspace too', await wsOpen());
+  ok(23, 'a wicket: its quick pitch popup too, never the workspace', await afterBall());
   const id22 = (await st()).id;
   await newBatter('Chirag', 'a3');
-  if(!(await st()).ws) await L.evaluate((id) => danWs().open(id, { mode: 'edit' }), id22);
+  ok(23, '…its workspace by hand', await openLast() && (await st()).wsId === id22);
   await answer({ side: 'over', tags: ['inswing'], len: 'full', line: 'middle', resp: 'beaten' });
   ok(23, '…answered like any ball: complete', (await ball(id22)).status.state === 'complete', (await ball(id22)).status);
   await done();
   await score('W', { dismissalType: 'Run Out', runsCompleted: 0, runOutWho: 'nonStriker', dismissedPlayerId: 'a1', dismissedPlayerName: 'Arav' });
   expWkts += 1; bowled('Lalit', 0, true, false);
-  ok(23, 'a run out: its workspace too', await wsOpen());
+  ok(23, 'a run out: its quick pitch popup too, never the workspace', await afterBall());
   const id23 = (await st()).id;
   await newBatter('Dev', 'a4');
-  if(!(await st()).ws) await L.evaluate((id) => danWs().open(id, { mode: 'edit' }), id23);
+  ok(23, '…its workspace by hand', await openLast() && (await st()).wsId === id23);
   await answer({ side: 'over', tags: ['outswing'], len: 'good', line: 'off', resp: 'defended', shot: 'fwddef', q: 'forward' });
   ok(23, '…answered: complete', (await ball(id23)).status.state === 'complete', (await ball(id23)).status);
   await done();
@@ -564,7 +593,7 @@ const FIREBASE_STUB = `window.firebase = { initializeApp: function(){ return {};
   ok(24, '…on the same ball: one record on the server, not two', await serverCopies(id03) === 1, await serverCopies(id03));
   await skip();
   await score('0');
-  await wsOpen();
+  await analyseLast();
   const undone = (await st()).id;
   await C('[data-side="around"]');
   ok(24, 'a ball answered, then undone', !!(await ball(undone)).an);
@@ -573,16 +602,16 @@ const FIREBASE_STUB = `window.firebase = { initializeApp: function(){ return {};
   ok(24, '…the ball is gone, and not waiting', !(await ball(undone)) && !(await pending()).includes(undone));
   ok(24, '…the server lets it go too', await until(async () => !(await serverBall(undone)), 6000, 100));
   await score('1'); expRuns += 1; bowled('Lalit', 1, true);
-  await wsOpen();
+  await analyseLast();
   const id24 = (await st()).id;
   ok(24, 'the ball scored again: a new delivery id, nothing of the old answer on it', id24 !== undone && !(await ball(id24)).an, { id24, undone, an: (await ball(id24)).an });
   await skip();
-  ok(24, 'skipped: it waits for analysis, marked incomplete', (await pending()).includes(id24) && (await ball(id24)).status.state === 'none');
+  ok(24, 'Esc: the ball as it was, no answer, on no list (nothing is asked)', !(await pending()).includes(id24) && (await ball(id24)).status.state === 'none');
 
   console.log('\n— 2.5: a phone-sized screen');
   await L.setViewportSize({ width: 390, height: 844 }); await sleep(300);
   await score('0'); bowled('Lalit', 0, true);
-  await wsOpen(); await settled(); await sleep(200);
+  await analyseLast(); await settled(); await sleep(200);
   const id25 = (await st()).id;
   const sheet = await L.evaluate(() => {
     const sh = document.querySelector('#dan-overlay .dan-ws'), r = sh.getBoundingClientRect();
@@ -619,7 +648,8 @@ const FIREBASE_STUB = `window.firebase = { initializeApp: function(){ return {};
   R.lpx.drop(14000); R.lpx.kill();
   ok(30, 'the laptop is offline', await until(async () => !(await st()).online, 6000, 50));
   await score('2'); expRuns += 2; bowled('Lalit', 2, true);
-  ok(30, 'scoring never waits: the ball is scored offline, its workspace opens', await wsOpen() && (await st()).runs === expRuns);
+  ok(30, 'scoring never waits: the ball is scored offline, its quick pitch popup follows', await afterBall() && (await st()).runs === expRuns);
+  ok(30, '…its workspace opens by hand, offline too', await openLast());
   const id26 = (await st()).id;
   await answer({ side: 'over', tags: ['slower'], len: 'short', line: 'leg', resp: 'controlled', shot: 'pull' });
   await tapGround(80, 0.7, 'R');
@@ -677,20 +707,19 @@ const FIREBASE_STUB = `window.firebase = { initializeApp: function(){ return {};
   ok(27, '…the ball answered in part (2.5): only what was given', halfRow.state === 'partial' && halfRow.side === 'over' && halfRow.respShort === 'Left' && !halfRow.varShort, halfRow);
 
   console.log('\n— every ball analysed');
-  // the balls waiting, from the card's Review: the oldest first, Done goes on to the next
-  await L.evaluate(() => document.getElementById('card-analysis').scrollIntoView());
-  await L.click('#card-analysis [data-dan-review]');
-  ok(26, 'Review opens the oldest ball waiting: the one skipped', await wsOpen() && (await st()).wsId === id24);
+  // the ball left without an answer (2.4) and the one answered in part (2.5): later, from the ball itself
+  await L.evaluate((id) => danWs().open(id, { mode: 'edit' }), id24);
+  ok(26, 'a ball left without an answer opens later, from the ball itself', await wsOpen() && (await st()).wsId === id24);
   await answer({ side: 'over', tags: ['outswing'], len: 'good', line: 'off', resp: 'controlled', shot: 'flick', q: 'flick' });
   await tapGround(60, 0.45, 'R');
   ok(26, '…answered: complete', (await ball(id24)).status.state === 'complete', (await ball(id24)).status);
-  await L.keyboard.press('Enter'); await sleep(300);
-  s = await st();
-  ok(26, 'Done goes on to the next waiting: the phone-screen ball', s.ws && s.wsId === id25, s);
+  await done();
+  await L.evaluate((id) => danWs().open(id, { mode: 'edit' }), id25);
+  ok(26, 'the ball answered in part: its answers kept', await wsOpen() && (await st()).wsId === id25 && (await an(id25)).response === 'left');
   await answer({ tags: ['noswing'], len: 'good', line: 'outoff' });
   ok(26, '…answered: complete', (await ball(id25)).status.state === 'complete', (await ball(id25)).status);
   await done();
-  ok(26, 'nothing waits now', (await pending()).length === 0, await pending());
+  ok(26, 'nothing waits', (await pending()).length === 0, await pending());
   // the two balls scored before the switch: analysed later, from the ball itself
   for(const [id, o] of [[id01, { side: 'over', tags: ['outswing'], len: 'good', line: 'off', resp: 'controlled', shot: 'squarecut', q: 'square', dir: [280, 0.6] }],
                         [id02, { side: 'over', tags: ['inswing'], len: 'full', line: 'middle', resp: 'controlled', shot: 'ondrive', q: 'on drive' }]]){

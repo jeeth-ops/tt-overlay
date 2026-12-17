@@ -67,8 +67,7 @@ function ok(name, cond, info){
       skip: open ? text('pmap-prof-skip') : null,
       skipped: Object.keys(state.pitchSetupSkipped || {}),
       kept: state.pitchProfiles || {},
-      // the ball's own window after it: the Delivery Analysis Workspace (the quick pitch popup without it)
-      quick: !!(typeof danWsRef !== 'undefined' && danWsRef && danWsRef.isOpen()) || !!(typeof pmapUIRef !== 'undefined' && pmapUIRef && pmapUIRef.quickOpen && pmapUIRef.quickOpen()),
+      quick: !!(typeof pmapUIRef !== 'undefined' && pmapUIRef && pmapUIRef.quickOpen && pmapUIRef.quickOpen()),
       card: card ? card.textContent.replace(/\s+/g, ' ') : '',
       n: (state.ballLog || []).length, runs: state.score.runs, balls: state.score.balls,
       bowler: state.bowler && state.bowler.name
@@ -124,7 +123,7 @@ function ok(name, cond, info){
   s = await until(async () => { const v = await st(); return v.n === n0 + 1 ? v : null; }, 3000, 40) || await st();
   ok('…and that ball is scored', s.n === n0 + 1 && s.runs === expRuns, { n0, s: { n: s.n, runs: s.runs } });
   ok('…kept as skipped', s.skipped.includes('id:b2'), s.skipped);
-  ok('the ball\'s own analysis workspace follows', await until(async () => (await st()).quick, 3000, 40));
+  ok('the ball\'s own pitch popup follows', await until(async () => (await st()).quick, 3000, 40));
   await L.keyboard.press('Escape');
   await until(async () => !(await st()).quick, 3000, 40);
 
@@ -135,6 +134,13 @@ function ok(name, cond, info){
   await L.click('#pmap-prof [data-type="offspin"]');
   await L.click('#pmap-prof [data-var="doosra"]');
   await L.click('#pmap-prof [data-var="armball"]');
+  const offered = await L.evaluate(() => ({
+    types: Array.from(document.querySelectorAll('#pmap-prof [data-type]')).map(b => b.querySelector('b').textContent),
+    vars: document.querySelectorAll('#pmap-prof [data-var]').length,
+    desc: !!document.querySelector('#pmap-prof #pmap-desc')
+  }));
+  ok('…the bowling types it always offered, whatever the arm', offered.types.join('|') === 'Fast|Fast medium|Medium fast|Medium|Off spin|Leg spin|Left-arm orthodox|Left-arm wrist spin|Other', offered.types);
+  ok('…its 16 variations, and no description to fill in', offered.vars === 16 && !offered.desc, offered);
   await shot('2-picked');
   await L.click('#pmap-prof [data-pmap-save]');
   ok('Save closes it', await shut());
@@ -160,14 +166,24 @@ function ok(name, cond, info){
   ok('…the arm is not asked again, the type is', s.secs && !s.secs.arm && s.secs.type, s.secs);
   ok('…and says what is missing and what is saved', /type/i.test(s.lead || '') && /Left arm/i.test(s.have || ''), { lead: s.lead, have: s.have });
   await shot('3-partial');
-  ok('…a left-arm bowler is offered the left-arm spin types, never the right-arm ones', await L.evaluate(() => {
-    const ids = Array.from(document.querySelectorAll('#pmap-prof [data-type]')).map(b => b.getAttribute('data-type'));
-    return ids.includes('lao') && ids.includes('lawrist') && !ids.includes('offspin') && !ids.includes('legspin') && ids.includes('fast');
-  }));
-  await L.click('#pmap-prof [data-type="lawrist"]');
+  await L.click('#pmap-prof [data-type="legspin"]');
   await L.click('#pmap-prof [data-pmap-save]');
   await shut();
-  ok('saved: arm kept, type added', await until(async () => { const b = await serverBowling('b4'); return b && b.arm === 'L' && b.type === 'lawrist'; }, 6000, 100), await serverBowling('b4'));
+  ok('saved: arm kept, type added', await until(async () => { const b = await serverBowling('b4'); return b && b.arm === 'L' && b.type === 'legspin'; }, 6000, 100), await serverBowling('b4'));
+
+  console.log('\n— a profile saved with a type the setup no longer offers');
+  await L.evaluate(() => pmapProfiles().set({ id: 'b7', name: 'Ravi' }, { arm: 'R', type: 'medslow', variations: ['knuckle', 'yorker'] }));
+  await until(async () => { const b = await serverBowling('b7'); return b && b.type === 'medslow'; }, 6000, 100);
+  await L.evaluate(() => pmapUIRef.openProfile({ id: 'b7', name: 'Ravi' }));
+  ok('its editor opens', await opened());
+  const keptView = await L.evaluate(() => ({
+    on: Array.from(document.querySelectorAll('#pmap-prof [data-type].on')).map(b => b.getAttribute('data-type')),
+    types: document.querySelectorAll('#pmap-prof [data-type]').length,
+    vars: Array.from(document.querySelectorAll('#pmap-prof [data-var].on')).map(b => b.getAttribute('data-var'))
+  }));
+  ok('…shows it as saved (Medium slow, Knuckle ball), beside the usual list', keptView.on.join() === 'medslow' && keptView.types === 10 && keptView.vars.join() === 'yorker,knuckle', keptView);
+  await L.keyboard.press('Escape');
+  ok('…and closes, the profile unchanged', await shut() && await until(async () => { const b = await serverBowling('b7'); return b && b.type === 'medslow' && (b.variations || []).join() === 'knuckle,yorker'; }, 3000, 100));
 
   console.log('\n— who\'s bowling next: the chosen bowler\'s profile');
   const nextInfo = (id) => L.evaluate((id) => {
@@ -184,12 +200,11 @@ function ok(name, cond, info){
   await L.evaluate(() => closeNewOverModal());
 
   console.log('\n— a bowler chosen on the phone');
-  // the last laptop ball's workspace is left open on purpose: it never holds up a ball from the phone
   for(let i = 0; i < 12 && (await L.evaluate(() => state.score.balls % 6)) !== 5; i++){
-    await L.evaluate(() => { recordBall('0'); });
+    await L.evaluate(() => { pmapUIRef && pmapUIRef.closeQuick(); recordBall('0'); });
     await sleep(120);
   }
-  ok('the laptop\'s workspace is open for its last ball', await until(async () => (await st()).quick, 3000, 40));
+  await L.evaluate(() => { pmapUIRef && pmapUIRef.closeQuick(); });
   await sleep(300);
   await Ph.tap('#pad [data-ball="0"]');
   const sheet = await until(() => Ph.evaluate(() => { const sh = document.getElementById('sheet'); const h = document.querySelector('#sheet-body h3'); return sh.classList.contains('show') && h && /over complete|bowler/i.test(h.textContent) ? h.textContent : null; }), 8000, 100);

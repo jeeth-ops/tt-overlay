@@ -13,6 +13,11 @@ node test/cricket/server-test.js  # the server's derivation, and panel <-> serve
 node test/cricket/regress.js      # downstream builders, persistence, backward compatibility
 node test/cricket/recovery-test.js # the match-data safety net + the Recovery Centre's converters
 node test/cricket/outbox-test.js  # the ball outbox: no delivery is lost when the line drops
+node test/cricket/own-echo-test.js # 🔁 both panels, real server + overlay: the server's echo of the panel's own earlier push is not an
+                                   # outage (no "Back online" toast, nothing taken back before the first ball); the server left on
+                                   # an older state of the panel's gets the newest again, silently; no "Back online" after a plain
+                                   # reload or a drop with nothing missed; another device's older state and a real dead line still
+                                   # say "Back online — N balls scored offline" and send them up
 node test/cricket/clip-attribution-panel-test.js # both panels: every clip names the players of ITS delivery
 node test/cricket/clip-linkage-server-test.js    # the website links a clip to the same delivery and dismissed batter
 node test/clip-attribution.test.js               # the shared ownership rule + clip organiser folders/names
@@ -93,6 +98,10 @@ NODE_PATH=$(npm root -g) node test/cricket/shot-persistence-test.js  # 🎯 ever
 node test/cricket/test-match-innings-test.js     # 🏏 a Test on the website scorecard: every innings its own tab (3rd/4th too), its own batters,
                                                   # bowlers, extras and partnerships; "154/10 & 133/7 d" header; the unarchived chase innings;
                                                   # older untagged records keep their two tabs; the live view drops "· Live" once decided
+node test/cricket/bar-return-test.js             # 🏁 the overlay's score bar comes back when the last thing holding it lets go: a full-size
+                                                  # card letting go as a FOUR / WICKET graphic leaves, a score arriving in a graphic's last
+                                                  # moments, a between-overs card + a full-size card + a graphic; an older parked score never
+                                                  # comes back over a newer one; the operator's hide holds (stand-in socket, no server)
 NODE_PATH=$(npm root -g) node test/cricket/overlay-layout-test.js  # 🎯 the overlay's score bar in Chromium at 1920x1080 / 1920x1280 / 1536x864 /
                                                   # 1366x768 / 1280x720 / 854x480: nothing off screen, cut or overlapping in any state (measured from the
                                                   # rendered page), frame by frame through updates, events and innings changes; the chase panel in
@@ -171,11 +180,13 @@ node test/cricket/pitch-map-panel-test.js        # 🎯 the pitch map in both pa
 node test/cricket/pitch-map-server-test.js       # 🎯 the REAL server keeps profiles on players and marks on balls (only what it cleans)
 node test/cricket/pitch-map-report-test.js       # 🎯📑 the report's pitch map pages (MR_LIBS=<dir> for the real PDF)
 node test/cricket/bowler-setup-test.js           # 🎯 a new bowler's first-time setup (arm, type, variations): asked once, never again when saved
+node test/cricket/pitch-quick-test.js            # 🎯 the quick pitch popup after each ball, both panels (after the wagon wheel when that opens):
+                                                  # a click or a length + a line, Full toss, Esc / keys / undo, the phone, over's end, wickets
 node test/cricket/delivery-analysis-test.js      # 🏏 Delivery Analysis, the module's inlined copies (--sync re-inlines delivery-analysis.js)
 node test/cricket/delivery-analysis-server-test.js # 🏏 the REAL server keeps each ball's analysis by its delivery id (corrections, recovery, public)
-node test/cricket/delivery-workspace-test.js     # 🏏 the Delivery Analysis Workspace, both panels: over / around, variations, pitch, the batter,
-                                                  # the shot and its ground, wides, left-handers, the wagon wheel's spot as one record, the
-                                                  # phone, skip / review, reload, the score untouched
+node test/cricket/delivery-workspace-test.js     # 🏏 the Delivery Analysis Workspace (opened by hand, never after a ball), both panels: over /
+                                                  # around, variations, pitch, the batter, the shot and its ground, wides, left-handers, the
+                                                  # wagon wheel's spot as one record, the phone, review, reload, the score untouched
 node test/cricket/delivery-dashboard-test.js     # 🏏 the analysis dashboard with its filters, both panels, every number worked out by hand
 node test/cricket/delivery-analysis-report-test.js # 🏏📑 the report's ball-by-ball analysis: bowler pages, the landscape appendix, the four
                                                   # switches, never a direction from the runs (MR_LIBS=<dir> for the real PDF)
