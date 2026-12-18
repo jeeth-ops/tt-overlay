@@ -24,9 +24,21 @@ rakhein.
      safed) jagah apne aap hat jaati hai, aur har logo apne box me ek jaisa
      bada dikhta hai — na khinchta hai, na katta hai. Flag ka colour kinare tak
      ho to wo flag ka hissa hai, wo nahi katta.
-   - **Logo background**: White (default), Colour (apna rang) ya None (board
-     dikhta hai — see-through PNG ke liye). JPEG ka apna safed background None
-     me bhi dikhega; uske pixels kabhi badle nahi jaate.
+   - **Logo background**: White (default), Colour (apna rang), **Outline**
+     (koi box nahi — logo apne shape me, chaaron taraf ek patli white line,
+     sticker jaisa) ya None (koi box nahi, logo seedha board par).
+   - See-through PNG upload karte hi look apne aap chun liya jaata hai:
+     **Outline** — lekin jis logo ka kinara zyada safed ho (jaise white
+     lettering) use **None**, kyunki white line usme mil jaati. Baad me kabhi
+     bhi badal sakte ho.
+   - **Remove background**: logo agar apne hi plain ya shaded background par
+     hai (screenshot, poster se kata logo — background kinaron tak), to upload
+     par panel poochta hai *Remove the logo's background?* — **Remove
+     background** dabao to sirf logo bachta hai (see-through PNG). Pehle se
+     saved logo ke liye bhi logo ke paas **Remove background** button hai.
+     Background sirf kinaron se andar ki taraf hat'ta hai, isliye logo ke
+     andar ka wahi rang bacha rehta hai. Flag ya tile (jiska design hi kinaron
+     tak hai) ko nahi chhuta. Original chahiye to file dobara upload karo.
    - **Team colour**: *Automatic* = logo se nikla rang (transparent, safed aur
      grey hisse chhod ke). Palette ke kisi rang par click karo ya colour well se
      chuno = *Manual*, jo tab tak rehta hai jab tak **Reset to automatic** na
@@ -38,8 +50,12 @@ rakhein.
 3. **New match**: home aur away team, competition ka naam, halves (45 / 40 / 35 …).
 4. **Setup** tab: competition emblem upload karo (scoreboard ke beech me aur
    match introduction me dono crests ke beech centre line par aata hai; na ho
-   to AllSportsLive ka ball mark). Chauda emblem ko chauda box milta hai, kabhi katta nahi. **Emblem
-   background**: White / Colour / None.
+   to AllSportsLive ka ball mark). Chauda emblem ko chauda box milta hai, kabhi
+   katta nahi. **Emblem background**: White / Colour / Outline / None, aur
+   **Remove background** — team logo jaisa hi. Bina box wala (None / Outline)
+   emblem scoreboard par board ke rang ki plate par accent ring ke andar
+   baithta hai, aur box ke kinaron se thoda andar rehta hai (score boxes ko
+   nahi chhuta).
 5. **Team line-up** tab: formation chuno (4-3-3, 4-4-2, 4-2-3-1, 3-5-2, 3-4-3 …
    kul 14), starting XI, substitutes aur captain.
 6. vMix: *Add Input → Web Browser*, 1920 × 1080, Setup wala link.

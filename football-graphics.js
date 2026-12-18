@@ -425,8 +425,9 @@
     return { primary: mode === 'auto' && auto ? auto : manual, manual: manual, auto: auto, mode: mode, palette: palette,
       secondary: hex(c.secondary, '#ffffff'), text: hex(c.text, '#ffffff') };
   }
-  // a logo's box: a colour ('#rrggbb', white by default) or 'none' (see-through)
-  function logoBg(v) { return v === 'none' ? 'none' : hex(v, '#ffffff'); }
+  // a logo's box: a colour ('#rrggbb', white by default), 'none' (see-through)
+  // or 'outline' (no box: the logo in its own shape with a thin white line round it)
+  function logoBg(v) { return v === 'none' || v === 'outline' ? v : hex(v, '#ffffff'); }
 
   /* ---------------------------------------------------------- a logo's own pixels
      analyseLogo(px, w, h): the logo drawn small (RGBA bytes, row by row) →
@@ -476,7 +477,23 @@
       var wt = a / 255;
       bk.r += r * wt; bk.g += g * wt; bk.b += b * wt; bk.w += wt;
     }
-    if (x1 < 0) return { trim: [0, 0, 1, 1], bg: bg ? toHex(bg.slice(0, 3)) : null, alpha: alpha, palette: [], auto: null };
+    if (x1 < 0) return { trim: [0, 0, 1, 1], bg: bg ? toHex(bg.slice(0, 3)) : null, alpha: alpha, palette: [], auto: null, rimLight: 0 };
+    // how much of the logo's own edge (where it meets see-through) is white or near it:
+    // a white line drawn round such a logo would merge with it (white lettering)
+    var rim = 0, rimL = 0;
+    if (alpha) {
+      for (var ry = 0; ry < h; ry++) {
+        for (var rx = 0; rx < w; rx++) {
+          var ro = (ry * w + rx) * 4;
+          if (px[ro + 3] <= 128) continue;
+          var open = (rx > 0 && px[ro - 1] <= 128) || (rx < w - 1 && px[ro + 7] <= 128) || (ry > 0 && px[ro - w * 4 + 3] <= 128) || (ry < h - 1 && px[ro + w * 4 + 3] <= 128);
+          if (!open) continue;
+          rim++;
+          if (Math.min(px[ro], px[ro + 1], px[ro + 2]) >= 196) rimL++;
+        }
+      }
+    }
+    var rimLight = rim ? Math.round(rimL / rim * 1000) / 1000 : 0;
     var pad = 1;
     x0 = Math.max(0, x0 - pad); y0 = Math.max(0, y0 - pad); x1 = Math.min(w - 1, x1 + pad); y1 = Math.min(h - 1, y1 + pad);
     var cand = Object.keys(buckets).map(function (key) {
@@ -496,7 +513,95 @@
     // brand colours first (the strongest), the plain ones after them
     pal.sort(function (p, q) { return (p.plain - q.plain) || (q.score - p.score); });
     var palette = pal.map(function (p) { return toHex(p.c); });
-    return { trim: [x0 / w, y0 / h, (x1 - x0 + 1) / w, (y1 - y0 + 1) / h], bg: bg ? toHex(bg.slice(0, 3)) : null, alpha: alpha, palette: palette, auto: palette[0] || null };
+    return { trim: [x0 / w, y0 / h, (x1 - x0 + 1) / w, (y1 - y0 + 1) / h], bg: bg ? toHex(bg.slice(0, 3)) : null, alpha: alpha, palette: palette, auto: palette[0] || null, rimLight: rimLight };
+  }
+
+  /* A logo saved on its own ground — a plain colour or a soft shade that
+     frames it all round (a screenshot, a logo cut from a poster) — can have
+     that ground taken out, when the operator asks for it:
+       removeGround(px, w, h) → { px: new RGBA bytes, removed: share } | null
+     null when there is nothing to take out: the picture is already
+     see-through at its edges, or its frame is not one smooth ground (a
+     flag's stripes, a crest that runs off the edge — that is the design).
+     The ground is followed in from the edges only, a small step at a time
+     and never outside the colours the frame has, so a colour inside the
+     logo that matches it stays. The logo's own edge is then un-blended from
+     the ground beside it: no dark or light fringe is left. */
+  var GROUND = { jump: 60, step: 26, slack: 36, min: 0.04, max: 0.96 };
+  function removeGround(px, w, h) {
+    var n = w * h, x, y, c, i, j;
+    if (!px || !w || !h || px.length < n * 4 || w < 8 || h < 8) return null;
+    var d = function (a, b) { a *= 4; b *= 4; return Math.abs(px[a] - px[b]) + Math.abs(px[a + 1] - px[b + 1]) + Math.abs(px[a + 2] - px[b + 2]); };
+    // the frame, in order round the picture: one smooth ground has no jump anywhere along it
+    var ring = [];
+    for (x = 0; x < w; x++) ring.push(x);
+    for (y = 1; y < h; y++) ring.push(y * w + w - 1);
+    for (x = w - 2; x >= 0; x--) ring.push((h - 1) * w + x);
+    for (y = h - 2; y >= 1; y--) ring.push(y * w);
+    var lo = [255, 255, 255], hi = [0, 0, 0];
+    for (i = 0; i < ring.length; i++) {
+      var p = ring[i] * 4;
+      if (px[p + 3] < 250) return null;
+      for (c = 0; c < 3; c++) { if (px[p + c] < lo[c]) lo[c] = px[p + c]; if (px[p + c] > hi[c]) hi[c] = px[p + c]; }
+      if (d(ring[i], ring[(i + 1) % ring.length]) > GROUND.jump) return null;
+    }
+    var m = GROUND.slack;
+    var inGround = function (k) { k *= 4; for (var cc = 0; cc < 3; cc++) { if (px[k + cc] < lo[cc] - m || px[k + cc] > hi[cc] + m) return false; } return px[k + 3] >= 250; };
+    // in from the edges, a small step at a time
+    var mark = new Uint8Array(n), q = new Int32Array(n), qh = 0, qt = 0;
+    for (i = 0; i < ring.length; i++) { if (!mark[ring[i]]) { mark[ring[i]] = 1; q[qt++] = ring[i]; } }
+    while (qh < qt) {
+      i = q[qh++]; x = i % w; y = (i - x) / w;
+      var nb = [x > 0 ? i - 1 : -1, x < w - 1 ? i + 1 : -1, y > 0 ? i - w : -1, y < h - 1 ? i + w : -1];
+      for (var t = 0; t < 4; t++) {
+        j = nb[t];
+        if (j < 0 || mark[j] || d(i, j) > GROUND.step || !inGround(j)) continue;
+        mark[j] = 1; q[qt++] = j;
+      }
+    }
+    var removed = qt / n;
+    if (removed < GROUND.min || removed > GROUND.max) return null;
+    // a speck left alone in the ground (a stray pixel of the old picture) goes with it
+    var speck = Math.max(4, Math.round(n * 0.00006)), seen = new Uint8Array(n), comp = [];
+    for (i = 0; i < n; i++) {
+      if (mark[i] || seen[i]) continue;
+      comp.length = 0; seen[i] = 1; comp.push(i);
+      for (var ci = 0; ci < comp.length; ci++) {   // the whole piece, however big, before its size is judged
+        var e = comp[ci], ex = e % w, ey = (e - ex) / w;
+        var en = [ex > 0 ? e - 1 : -1, ex < w - 1 ? e + 1 : -1, ey > 0 ? e - w : -1, ey < h - 1 ? e + w : -1];
+        for (var et = 0; et < 4; et++) { j = en[et]; if (j >= 0 && !mark[j] && !seen[j]) { seen[j] = 1; comp.push(j); } }
+      }
+      if (comp.length <= speck) comp.forEach(function (sp) { mark[sp] = 1; });
+    }
+    var out = new Uint8ClampedArray(px.length);
+    for (i = 0; i < px.length; i++) out[i] = px[i];
+    for (i = 0; i < n; i++) if (mark[i]) out[i * 4 + 3] = 0;
+    // the logo's edge: each pixel beside the ground is part logo, part ground — keep the logo part
+    for (i = 0; i < n; i++) {
+      if (mark[i]) continue;
+      x = i % w; y = (i - x) / w;
+      var g = [0, 0, 0], k = 0;
+      for (var dy = -1; dy <= 1; dy++) {
+        for (var dx = -1; dx <= 1; dx++) {
+          if ((!dx && !dy) || x + dx < 0 || x + dx >= w || y + dy < 0 || y + dy >= h) continue;
+          j = i + dy * w + dx;
+          if (!mark[j]) continue;
+          g[0] += px[j * 4]; g[1] += px[j * 4 + 1]; g[2] += px[j * 4 + 2]; k++;
+        }
+      }
+      if (!k) continue;
+      var o = i * 4, al = 0;
+      for (c = 0; c < 3; c++) {
+        var gc = g[c] / k, v = px[o + c];
+        al = Math.max(al, v > gc ? (v - gc) / Math.max(1, 255 - gc) : (gc - v) / Math.max(1, gc));
+      }
+      al = clamp(al, 0, 1);
+      if (al >= 0.98) continue;
+      if (al < 0.04) { out[o + 3] = 0; continue; }
+      for (c = 0; c < 3; c++) { var gc2 = g[c] / k; out[o + c] = clamp(Math.round(gc2 + (px[o + c] - gc2) / al), 0, 255); }
+      out[o + 3] = Math.round(al * px[o + 3]);
+    }
+    return { px: out, removed: Math.round(removed * 1000) / 1000 };
   }
   function cleanLogoMeta(m) {
     if (!m || typeof m !== 'object') return null;
@@ -517,6 +622,52 @@
     if (w > boxW) { w = boxW; h = w / ar; }
     if (h > boxH) { h = boxH; w = h * ar; }
     return { w: Math.round(w * 10) / 10, h: Math.round(h * 10) / 10 };
+  }
+
+  /* The Outline look (logo background 'outline'): the logo cut out in its own
+     shape with a thin white line all round it, like a die-cut sticker, and a
+     soft shadow under it — drawn ONCE into a new picture, never with a CSS
+     filter (vMix's browser would redraw a filter on every frame).
+       outlineLogo(img, trim, canvasOf) → { canvas, pad: [x, y] } | null
+     img: the loaded logo; trim: where the logo really is in it (fractions);
+     canvasOf(w, h): a new canvas. pad: how far the drawing reaches past the
+     logo on each side, as a share of the logo's own width and height — the
+     logo itself keeps exactly the size and place it has without the line.
+     The panel and the graphics both draw it with this, so the preview is
+     what goes on air. A see-through PNG gets the line along its own edge; a
+     picture with no see-through parts (a flag) gets it round its rectangle. */
+  var OUTLINE = { line: 0.026, blur: 0.03, drop: 0.014, pad: 0.1, work: [256, 512] };
+  // a logo with no box round it (None, Outline) is fitted inside this share of its box's width and height
+  var LOGO_ROOM = 0.86;
+  function outlineLogo(img, trim, canvasOf) {
+    var nw = img && (img.naturalWidth || img.width), nh = img && (img.naturalHeight || img.height);
+    if (!nw || !nh) return null;
+    var t = Array.isArray(trim) && trim.length === 4 ? trim : [0, 0, 1, 1];
+    var sx = t[0] * nw, sy = t[1] * nh, sw = Math.max(1, t[2] * nw), sh = Math.max(1, t[3] * nh);
+    var big = Math.max(sw, sh), k = Math.min(OUTLINE.work[1] / big, Math.max(1, OUTLINE.work[0] / big));
+    var cw = Math.max(1, Math.round(sw * k)), ch = Math.max(1, Math.round(sh * k)), M = Math.max(cw, ch);
+    var P = Math.ceil(M * OUTLINE.pad), r = M * OUTLINE.line;
+    var art = canvasOf(cw, ch), ag = art.getContext('2d');
+    ag.imageSmoothingQuality = 'high';
+    ag.drawImage(img, sx, sy, sw, sh, 0, 0, cw, ch);
+    // the logo's silhouette in white, laid all round it at the line's width: the die-cut edge
+    var sil = canvasOf(cw, ch), sg = sil.getContext('2d');
+    sg.drawImage(art, 0, 0);
+    sg.globalCompositeOperation = 'source-in';
+    sg.fillStyle = '#ffffff';
+    sg.fillRect(0, 0, cw, ch);
+    var lay = canvasOf(cw + 2 * P, ch + 2 * P), g = lay.getContext('2d');
+    for (var i = 0; i < 36; i++) {
+      var a = i / 36 * Math.PI * 2;
+      for (var j = 1; j <= 3; j++) g.drawImage(sil, P + Math.cos(a) * r * j / 3, P + Math.sin(a) * r * j / 3);
+    }
+    g.drawImage(art, P, P);
+    var out = canvasOf(lay.width, lay.height), o = out.getContext('2d');
+    o.shadowColor = 'rgba(0,0,0,0.45)';
+    o.shadowBlur = M * OUTLINE.blur;
+    o.shadowOffsetY = M * OUTLINE.drop;
+    o.drawImage(lay, 0, 0);
+    return { canvas: out, pad: [P / cw, P / ch] };
   }
 
   /* ---------------------------------------------------------- what each graphic may show */
@@ -846,7 +997,7 @@
     PERIOD_LABELS: PERIOD_LABELS, BREAK_CODES: BREAK_CODES, clockNextChange: clockNextChange, ServerTime: ServerTime, monoNow: monoNow,
     cleanScore: cleanScore, applyScore: applyScore,
     INTRO_THEN: INTRO_THEN, INTRO_PACE: INTRO_PACE, enterMsOf: enterMsOf, teamColors: teamColors, inkFor: inkFor, contrast: contrast, mix: mix, logoBg: logoBg,
-    analyseLogo: analyseLogo, cleanLogoMeta: cleanLogoMeta, logoFit: logoFit,
+    analyseLogo: analyseLogo, removeGround: removeGround, cleanLogoMeta: cleanLogoMeta, logoFit: logoFit, outlineLogo: outlineLogo, OUTLINE: OUTLINE, LOGO_ROOM: LOGO_ROOM,
     cleanData: cleanData, zoneSpot: zoneSpot, distanceToGoal: distanceToGoal,
     idle: idle, cleanAir: cleanAir, sbShown: sbShown, covers: covers, applyCommand: applyCommand, settle: settle, nextDueAt: nextDueAt, autoDueAt: autoDueAt,
     publicAir: publicAir, sceneCard: sceneCard, sbCard: sbCard, OUTPUT_FRESH_MS: OUTPUT_FRESH_MS

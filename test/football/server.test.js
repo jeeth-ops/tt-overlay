@@ -323,6 +323,10 @@ const U = { op1: { uid: 'u-fg-op1', email: 'op1@example.test', email_verified: t
     ok('…every overlay of a match with the team is told (new colour, no-box logo)', !!vB && vB.view.teams.B.logoBg === 'none' && vB.view.teams.B.logoMeta.w === 512);
     r = await call('t1', 'PUT', `/api/football/teams/${TB}`, { colors: { primary: '#0b6e4f', secondary: '#ffd100', mode: 'manual', auto: '#6a1b9a', palette: ['#6a1b9a', '#f4c20d'] } });
     ok('Manual: the operator’s colour wins; the logo’s is remembered for Reset to automatic', r.status === 200 && r.json.team.colors.primary === '#0b6e4f' && r.json.team.colors.auto === '#6a1b9a' && r.json.team.colors.mode === 'manual', r.json && r.json.team && r.json.team.colors);
+    r = await call('t1', 'PUT', `/api/football/teams/${TB}`, { logoBg: 'outline' });
+    const vOl = await until(() => views2.find((x) => x.view.teams.B.logoBg === 'outline'));
+    ok('a team’s logo can have the Outline look (stored, and every overlay of its match is told)', r.status === 200 && r.json.team.logoBg === 'outline' && !!vOl, r.json && r.json.team && r.json.team.logoBg);
+    r = await call('t1', 'PUT', `/api/football/teams/${TB}`, { logoBg: 'none' });
     r = await call('t1', 'PUT', `/api/football/teams/${TB}`, { name: 'Northbridge United' });
     ok('a save that does not touch the colours leaves them as they are', r.status === 200 && r.json.team.colors.primary === '#0b6e4f' && r.json.team.logoBg === 'none', r.json && r.json.team && r.json.team.colors);
     r = await call('t1', 'PUT', `/api/football/teams/${TB}`, { logo: null, colors: { primary: '#0b6e4f', secondary: '#ffd100', mode: 'manual', auto: null, palette: [] } });
@@ -333,6 +337,9 @@ const U = { op1: { uid: 'u-fg-op1', email: 'op1@example.test', email_verified: t
     head('MATCH DETAILS AND THE COMPETITION EMBLEM');
     r = await call('t1', 'PUT', `/api/football/matches/${S.matchId}`, { kickoffDate: '2026-12-20', kickoffTime: '19:30', note: '  Matchday 17  ', emblemBg: 'none' });
     ok('kick-off date and time, a description, the emblem’s box: stored', r.status === 200 && r.json.match.kickoff.date === '2026-12-20' && r.json.match.kickoff.time === '19:30' && r.json.match.note === 'Matchday 17' && r.json.match.competition.logoBg === 'none', r.json && r.json.match && { k: r.json.match.kickoff, n: r.json.match.note, c: r.json.match.competition });
+    r = await call('t1', 'PUT', `/api/football/matches/${S.matchId}`, { emblemBg: 'outline' });
+    ok('…the emblem can have the Outline look', r.status === 200 && r.json.match.competition.logoBg === 'outline', r.json && r.json.match && r.json.match.competition);
+    r = await call('t1', 'PUT', `/api/football/matches/${S.matchId}`, { emblemBg: 'none' });
     r = await call('t1', 'PUT', `/api/football/matches/${S.matchId}`, { kickoffDate: '20/12/2026', kickoffTime: '25:00' });
     ok('a date or time not written as one is not kept', r.status === 200 && r.json.match.kickoff.date === '' && r.json.match.kickoff.time === '', r.json && r.json.match && r.json.match.kickoff);
     r = await call('t1', 'PUT', `/api/football/matches/${S.matchId}/competition-logo`, { logo: 'data:image/png;base64,' + fs.readFileSync(media.flagA).toString('base64'), meta: { w: 300, h: 200, trim: [0, 0, 1, 1], alpha: false } });
