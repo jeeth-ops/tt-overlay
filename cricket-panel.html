@@ -723,7 +723,7 @@
   .squad-import-btn{ flex:none; }
 
   /* the rows: # · XI · name · bats · (impact) · Player ID · remove */
-  .squad-list-headrow, .squad-player-row{ display:grid; grid-template-columns:22px 26px minmax(0,1fr) 46px auto 118px 30px; gap:10px; align-items:center; }
+  .squad-list-headrow, .squad-player-row{ display:grid; grid-template-columns:22px 26px 30px minmax(0,1fr) 46px auto 118px 30px; gap:10px; align-items:center; }
   .squad-list-headrow{ padding:0 10px 8px; font-size:10px; text-transform:uppercase; letter-spacing:.7px; color:var(--text-dim); font-weight:800; }
   .squad-list-headrow::before{ content:'#'; text-align:center; }
   .squad-list-headrow span:first-child, .squad-list-headrow span:last-child{ text-align:center; }
@@ -780,10 +780,30 @@
   }
 
   /* (fixed columns, so a hidden impact chip never shifts the ID and ✕ along) */
-  .squad-player-row > .squad-hand{ grid-column:4; }
-  .squad-player-row > .squad-ip{ grid-column:5; }
-  .squad-player-row > .player-id-badge{ grid-column:6; }
-  .squad-player-row > .remove-player-btn{ grid-column:7; }
+  .squad-player-row > .squad-hand{ grid-column:5; }
+  .squad-player-row > .squad-ip{ grid-column:6; }
+  .squad-player-row > .player-id-badge{ grid-column:7; }
+  .squad-player-row > .remove-player-btn{ grid-column:8; }
+  /* 📸 a player's photo (Playing XI · PHOTOS): a round thumb, + when there is none */
+  .squad-player-row > .squad-photo{
+    grid-column:3; justify-self:center; position:relative; width:28px; height:28px; padding:0; cursor:pointer; border-radius:50%;
+    border:1px dashed color-mix(in srgb, var(--text-dim) 55%, transparent); background:transparent center 18% / cover no-repeat; color:var(--text-dim);
+    transition:border-color .15s, box-shadow .15s, transform .1s;
+  }
+  .squad-player-row > .squad-photo:not(.has)::after{ content:'+'; position:absolute; inset:0; display:grid; place-items:center; font-size:15px; font-weight:800; line-height:1; }
+  .squad-player-row > .squad-photo.has{ border:2px solid var(--team-hi); background-color:var(--team-c); }
+  .squad-player-row > .squad-photo:hover{ border-color:var(--team-hi); box-shadow:0 0 0 3px color-mix(in srgb, var(--team-c) 26%, transparent); }
+  .squad-player-row > .squad-photo:active{ transform:scale(.92); }
+  .squad-player-row > input[type="text"]{ grid-column:4; }
+  .squad-photo-menu{
+    position:absolute; z-index:30; left:56px; top:calc(100% - 2px); display:flex; gap:10px; align-items:center; padding:10px; border-radius:12px;
+    background:var(--panel); border:1px solid var(--border); box-shadow:0 18px 40px -12px rgba(0,0,0,.55);
+  }
+  .squad-photo-menu img{ width:64px; height:78px; object-fit:cover; object-position:50% 15%; border-radius:8px; background:var(--panel-2); }
+  .squad-photo-menu > div{ display:flex; flex-direction:column; gap:6px; min-width:140px; }
+  .squad-photo-menu b{ font-size:12px; font-weight:800; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; max-width:180px; }
+  .squad-photo-menu button{ padding:6px 10px; font-size:12px; font-weight:700; border-radius:8px; text-align:left; }
+  .squad-photo-menu button.danger{ color:#f87171; }
   .squad-list-headrow > span:nth-child(3){ text-align:center; }
   /* RHB / LHB — the player's own batting hand (saved on their profile) */
   .squad-player-row .squad-hand{
@@ -839,7 +859,7 @@
   .squad-roles-row .pro-dd-trigger:hover{ border-color:var(--team-hi); }
   .squad-roles-row .pro-dd-trigger:focus-visible{ outline:none; border-color:var(--team-hi); box-shadow:0 0 0 3px color-mix(in srgb, var(--team-c) 26%, transparent); }
   @media (max-width: 560px){
-    .squad-list-headrow, .squad-player-row{ grid-template-columns:18px 24px minmax(0,1fr) 42px auto 84px 28px; gap:6px; }
+    .squad-list-headrow, .squad-player-row{ grid-template-columns:18px 24px 28px minmax(0,1fr) 42px auto 84px 28px; gap:6px; }
     .squad-player-row .squad-hand{ width:42px; }
     .squad-roles-row{ grid-template-columns:1fr; }
   }
@@ -3080,6 +3100,10 @@
           <button type="button" role="radio" aria-checked="true" data-v="auto" title="Team 1 for 10 s, then team 2 for 10 s, then off air">AUTO 10s</button>
           <button type="button" role="radio" aria-checked="false" data-v="hold" title="Each team stays on air — team 2 on Next team, off air when you tap the tile again">HOLD</button>
         </div>
+        <div class="bcg-seg" id="bcg-xi-look" role="radiogroup" aria-label="Playing XI look">
+          <button type="button" role="radio" aria-checked="true" data-v="names" title="The classic Playing XI: a numbered bar per player">NAMES</button>
+          <button type="button" role="radio" aria-checked="false" data-v="photos" title="A tile per player with their photo — add the photos in Team Squads (📷 on each player)">📸 PHOTOS</button>
+        </div>
         <button type="button" class="bcg-next" id="bcg-xi-skip" hidden title="Bring the second team's XI on now">Next team ⏭</button>
       </div>
     </div>
@@ -3161,7 +3185,7 @@
           <button class="small ghost squad-import-btn" id="squadA-import-btn" type="button" title="Import players from a photo/PDF of a printed or handwritten team list">📋 Import from List</button>
         </div>
       </div>
-      <div class="squad-list-headrow"><span>XI</span><span>Player name</span><span>Bats</span><span></span><span>Player ID</span><span></span></div>
+      <div class="squad-list-headrow"><span>XI</span><span title="Player photo">📷</span><span>Player name</span><span>Bats</span><span></span><span>Player ID</span><span></span></div>
       <div id="squadA-list" class="squad-list"></div>
       <div class="squad-tally" aria-hidden="true"><span class="t-xi"></span><span class="t-bench"></span><span class="t-all"></span></div>
       <div class="squad-roles-row">
@@ -3193,7 +3217,7 @@
           <button class="small ghost squad-import-btn" id="squadB-import-btn" type="button" title="Import players from a photo/PDF of a printed or handwritten team list">📋 Import from List</button>
         </div>
       </div>
-      <div class="squad-list-headrow"><span>XI</span><span>Player name</span><span>Bats</span><span></span><span>Player ID</span><span></span></div>
+      <div class="squad-list-headrow"><span>XI</span><span title="Player photo">📷</span><span>Player name</span><span>Bats</span><span></span><span>Player ID</span><span></span></div>
       <div id="squadB-list" class="squad-list"></div>
       <div class="squad-tally" aria-hidden="true"><span class="t-xi"></span><span class="t-bench"></span><span class="t-all"></span></div>
       <div class="squad-roles-row">
@@ -16141,7 +16165,7 @@ document.getElementById('show-toss-btn').title = 'Full-screen toss, for the time
    ============================================================ */
 // (all var: renderPanel may draw the card before this block has run)
 var bcgCtl = null;
-var BCG_PREF_DEFAULTS = { innings: null, xiMode: 'auto', tossDur: 10, introDur: null, cardDur: null, rotateDur: 13 };
+var BCG_PREF_DEFAULTS = { innings: null, xiMode: 'auto', xiLook: null, tossDur: 10, introDur: null, cardDur: null, rotateDur: 13 };
 function bcgInit(){
   if(!bcgCtl) bcgCtl = { g: null, seq: -Infinity, prefs: { ...BCG_PREF_DEFAULTS }, pseq: -Infinity, offset: 0, pending: null, tick: null, msg: '', msgBad: false, drop: '' };
   return bcgCtl;
@@ -16179,8 +16203,16 @@ function bcgLineup(key){
     id: p.id || null, name: String(p.name).trim(),
     captain: !!(p.id && t.captainId && t.captainId === p.id),
     keeper: !!(p.id && t.wkId && t.wkId === p.id),
-    impact: !!p.impactIn
+    impact: !!p.impactIn,
+    photoUrl: squadPhotoOf(p.id)       // 📸 their photo (Team Squads), '' for none
   }));
+}
+// The Playing XI's look: NAMES (the numbered bars) or PHOTOS (a tile per
+// player) as picked — else PHOTOS as soon as a player of either XI has one.
+function bcgXiLook(){
+  const p = bcgInit().prefs.xiLook;
+  if(p === 'photos' || p === 'names') return p;
+  return ['A', 'B'].some(k => bcgLineup(k).some(x => x.photoUrl)) ? 'photos' : 'names';
 }
 function bcgInfo(){
   const tour = currentMatchTournament();
@@ -16309,7 +16341,7 @@ function bcgPrepare(mode, kind){
     const xa = bcgLineup('A'), xb = bcgLineup('B');
     const missing = [[A, xa], [B, xb]].filter(([, x]) => !x.length).map(([t]) => t.name);
     if(missing.length) return { error: `${missing.join(' and ')} ${missing.length > 1 ? 'have' : 'has'} no Playing XI yet — add the players and tick "XI" in Team Squads below.` };
-    return { data: { teams: [{ ...A, players: xa }, { ...B, players: xb }], info } };
+    return { data: { teams: [{ ...A, players: xa }, { ...B, players: xb }], info, look: bcgXiLook() } };
   }
   if(mode === 'toss'){
     if(state.toss.winner !== 'A' && state.toss.winner !== 'B') return { error: 'No toss result recorded yet — pick who won in the 🪙 Toss card.' };
@@ -16514,6 +16546,13 @@ function bcgRender(){
   }
   button('bcg-xi-btn', xiOn, xiSub);
   bcgSeg('bcg-xi-mode', xiHold ? null : 'auto', busy);
+  // NAMES / PHOTOS: the look on air, else the one it will go on with
+  const xiLook = xiOn && g.data && g.data.look ? g.data.look : bcgXiLook();
+  bcgSeg('bcg-xi-look', xiLook, busy);
+  if(!xiOn && xa && xb && xiLook === 'photos'){
+    const have = ['A', 'B'].reduce((n, k) => n + bcgLineup(k).filter(x => x.photoUrl).length, 0);
+    bcgEl('bcg-xi-btn').querySelector('small').textContent = `${xiSub} · photos ${have}/${xa + xb}`;
+  }
   bcgEl('bcg-xi-skip').hidden = !(xiOn && xiFirst);
   bcgEl('bcg-xi-skip').disabled = busy;
   // TOSS
@@ -16621,7 +16660,7 @@ bcgEl('bcg-rot-btn').addEventListener('click', () => {
   else bcgStartRotation();
 });
 // the radio rows: each one is a shared choice
-const BCG_SEG_PREF = { 'bcg-xi-mode': 'xiMode', 'bcg-intro-dur': 'introDur', 'bcg-card-dur': 'cardDur', 'bcg-inn': 'innings', 'bcg-rot-dur': 'rotateDur' };
+const BCG_SEG_PREF = { 'bcg-xi-mode': 'xiMode', 'bcg-xi-look': 'xiLook', 'bcg-intro-dur': 'introDur', 'bcg-card-dur': 'cardDur', 'bcg-inn': 'innings', 'bcg-rot-dur': 'rotateDur' };
 Object.keys(BCG_SEG_PREF).forEach(id => {
   const row = bcgEl(id);
   row.addEventListener('click', (e) => {
@@ -16629,7 +16668,7 @@ Object.keys(BCG_SEG_PREF).forEach(id => {
     if(!b || b.getAttribute('aria-disabled') === 'true') return;
     const key = BCG_SEG_PREF[id], raw = b.dataset.v;
     // AUTO / HOLD as they are; a time or an innings as a number; Hold (no time) and LIVE as null
-    const v = key === 'xiMode' ? raw : raw === 'hold' || raw === 'live' ? null : +raw;
+    const v = key === 'xiMode' || key === 'xiLook' ? raw : raw === 'hold' || raw === 'live' ? null : +raw;
     // a different innings while a scorecard is up: the same card follows it
     const g = bcgInit().g, kind = key === 'innings' && g && g.mode === 'scorecard' && !g.rotate && g.data ? g.data.kind : '';
     bcgSetPref({ [key]: v }, kind ? () => bcgStart('scorecard', false, kind) : null);
@@ -16781,6 +16820,7 @@ function renderSquadList(key){
       pushState(true);
     });
     row.appendChild(xiCb);
+    row.appendChild(squadPhotoButton(key, p));   // 📸 the player's photo (Playing XI · PHOTOS)
     row.appendChild(nameInput);
     row.appendChild(handBtn);
     row.appendChild(ipBtn);
@@ -16903,6 +16943,7 @@ function renderSquadUI(){
   paintSquadHeads();
   renderSquadList('A'); renderSquadList('B');
   renderSquadSelects('A'); renderSquadSelects('B');
+  loadSquadPhotos();   // 📸 any player's photo not looked up yet
   renderSquadSaveStatus('A'); renderSquadSaveStatus('B');
   refreshRosterHands();
 }
@@ -17043,6 +17084,147 @@ async function saveSquadAsTeam(key, retry){
 }
 document.getElementById('squadA-save-btn').addEventListener('click', () => saveSquadAsTeam('A'));
 document.getElementById('squadB-save-btn').addEventListener('click', () => saveSquadAsTeam('B'));
+/* ============================================================
+   📸 PLAYER PHOTOS — a photo on each squad player, kept on the server by
+   their Player ID (POST /api/players/photos, PUT /api/players/photo): never
+   in the match state, and back by itself in every later match the player
+   plays. The Playing XI graphic shows them in its PHOTOS look. The picture
+   is made smaller here first (a cut-out PNG keeps its see-through
+   background; a photo goes as JPEG). (The same block is in
+   cricket-panel.html and cricket-panel3.html.)
+   ============================================================ */
+var squadPhotos = {};          // Player ID → its photo's URL ('' = none)
+var squadPhotoAsked = {};      // Player IDs already looked up
+var squadPhotoTimer = null;
+var SQUAD_PHOTO_MAX_BYTES = 400 * 1024;
+function squadPhotoOf(id){ return (id && squadPhotos && squadPhotos[id]) || ''; }
+// the photos of every squad player not looked up yet (one call, a moment after the squads change)
+function loadSquadPhotos(){
+  clearTimeout(squadPhotoTimer);
+  squadPhotoTimer = setTimeout(async () => {
+    if(!currentOwnerUid()) return;
+    const ids = ['A', 'B'].flatMap(k => rosterPlayers(k).map(p => p && p.id)).filter(id => id && !squadPhotoAsked[id]);
+    if(!ids.length) return;
+    ids.forEach(id => { squadPhotoAsked[id] = true; });
+    try {
+      const r = await fetch(withUid('/api/players/photos'), { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ ids }) }).then(x => x.json());
+      if(!r || !r.success) throw new Error(r && r.error);
+      Object.keys(r.photos || {}).forEach(id => { squadPhotos[id] = r.photos[id]; });
+      paintSquadPhotos();
+      try { bcgRender(); } catch(e){}
+    } catch(e){ ids.forEach(id => { delete squadPhotoAsked[id]; }); }
+  }, 250);
+}
+function squadPhotoButton(key, p){
+  const b = document.createElement('button');
+  b.type = 'button';
+  b.className = 'squad-photo';
+  b.dataset.id = p.id;
+  b.addEventListener('click', (e) => {
+    e.stopPropagation();
+    if(squadPhotoOf(p.id)) openSquadPhotoMenu(b, p); else pickSquadPhoto(p);
+  });
+  paintSquadPhoto(b, p);
+  return b;
+}
+function paintSquadPhoto(b, p){
+  const url = squadPhotoOf(p.id);
+  b.classList.toggle('has', !!url);
+  b.style.backgroundImage = url ? `url("${String(url).replace(/"/g, '%22')}")` : '';
+  b.title = url ? `${p.name || 'Player'} — photo on the Playing XI (PHOTOS). Click to change or remove it.` : `Add ${p.name || 'this player'}'s photo (for the Playing XI · PHOTOS)`;
+  b.setAttribute('aria-label', b.title);
+}
+function paintSquadPhotos(){
+  ['A', 'B'].forEach(key => document.querySelectorAll(`#squad${key}-list .squad-photo`).forEach(b => {
+    const p = rosterPlayers(key).find(x => x && x.id === b.dataset.id);
+    if(p) paintSquadPhoto(b, p);
+  }));
+}
+function closeSquadPhotoMenu(){ document.querySelectorAll('.squad-photo-menu').forEach(m => m.remove()); }
+document.addEventListener('click', (e) => { if(!e.target.closest('.squad-photo-menu')) closeSquadPhotoMenu(); });
+document.addEventListener('keydown', (e) => { if(e.key === 'Escape') closeSquadPhotoMenu(); });
+function openSquadPhotoMenu(b, p){
+  closeSquadPhotoMenu();
+  const m = document.createElement('div');
+  m.className = 'squad-photo-menu';
+  m.innerHTML = `<img alt=""><div><b></b><button type="button" data-a="change">Change photo</button><button type="button" data-a="remove" class="danger">Remove photo</button></div>`;
+  m.querySelector('img').src = squadPhotoOf(p.id);
+  m.querySelector('b').textContent = p.name || 'Player';
+  m.addEventListener('click', (e) => {
+    const a = e.target.closest('button[data-a]');
+    if(!a) return;
+    closeSquadPhotoMenu();
+    if(a.dataset.a === 'change') pickSquadPhoto(p); else saveSquadPhoto(p, null);
+  });
+  b.closest('.squad-player-row').appendChild(m);
+}
+function pickSquadPhoto(p){
+  const input = document.createElement('input');
+  input.type = 'file';
+  input.accept = 'image/png,image/jpeg,image/webp';
+  input.addEventListener('change', async () => {
+    const f = input.files && input.files[0];
+    if(!f) return;
+    try { saveSquadPhoto(p, await squadPhotoData(f)); }
+    catch(e){ toast(`⚠️ ${e.message || 'That file is not a picture'}`, 4000); }
+  });
+  input.click();
+}
+// the picture made smaller (at most 480 × 600): PNG when it has a see-through
+// background (a cut-out player), else JPEG — under 400 KB either way
+function squadPhotoData(file){
+  return new Promise((resolve, reject) => {
+    if(!/^image\//.test(file.type || '')) return reject(new Error('Pick a PNG, JPEG or WebP picture'));
+    const src = URL.createObjectURL(file), img = new Image();
+    img.onerror = () => { URL.revokeObjectURL(src); reject(new Error('That file is not a picture')); };
+    img.onload = () => {
+      URL.revokeObjectURL(src);
+      const k0 = Math.min(1, 480 / img.naturalWidth, 600 / img.naturalHeight);
+      const draw = (k) => {
+        const c = document.createElement('canvas');
+        c.width = Math.max(1, Math.round(img.naturalWidth * k)); c.height = Math.max(1, Math.round(img.naturalHeight * k));
+        const x = c.getContext('2d');
+        x.drawImage(img, 0, 0, c.width, c.height);
+        return { c, x };
+      };
+      const bytes = (u) => Math.ceil((u.length - u.indexOf(',') - 1) * 3 / 4);
+      let { c, x } = draw(k0);
+      let see = false;
+      if(/png|webp/.test(file.type)){
+        const d = x.getImageData(0, 0, c.width, c.height).data;
+        for(let i = 3; i < d.length; i += 16) if(d[i] < 250){ see = true; break; }
+      }
+      let out = '';
+      if(see){
+        for(const k of [1, 0.8, 0.64, 0.5, 0.4]){
+          out = (k === 1 ? c : draw(k0 * k).c).toDataURL('image/png');
+          if(bytes(out) <= SQUAD_PHOTO_MAX_BYTES) break;
+        }
+      } else {
+        for(const q of [0.88, 0.8, 0.7, 0.6, 0.5]){
+          out = c.toDataURL('image/jpeg', q);
+          if(bytes(out) <= SQUAD_PHOTO_MAX_BYTES) break;
+        }
+      }
+      if(!out || bytes(out) > SQUAD_PHOTO_MAX_BYTES) return reject(new Error('That picture is too big — try a smaller one'));
+      resolve(out);
+    };
+    img.src = src;
+  });
+}
+async function saveSquadPhoto(p, data){
+  if(!currentOwnerUid()){ toast('⚠️ Sign in first — a photo is saved to your account', 4000); return; }
+  if(!p || !p.id){ toast('⚠️ This player has no Player ID yet', 4000); return; }
+  try {
+    const r = await fetch(withUid('/api/players/photo'), { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ id: p.id, photo: data }) }).then(x => x.json());
+    if(!r || !r.success) throw new Error((r && r.error) || 'Could not save the photo');
+    squadPhotos[p.id] = r.url || '';
+    squadPhotoAsked[p.id] = true;
+    paintSquadPhotos();
+    try { bcgRender(); } catch(e){}
+    toast(data ? `📸 Photo saved — ${p.name || 'player'}` : `Photo removed — ${p.name || 'player'}`);
+  } catch(e){ toast(`⚠️ ${e.message || 'Could not save the photo'}`, 4000); }
+}
 // 🌟 DUPLICATE PLAYER PROTECTION — before this, every squad "+ Add" just
 // minted a brand-new local id (genPlayerId()), even if this exact person
 // already exists in the tournament/account's player database from an
