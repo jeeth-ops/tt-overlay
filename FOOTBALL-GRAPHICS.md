@@ -37,8 +37,8 @@ rakhein.
    Ek number team me ek hi player ka ho sakta hai.
 3. **New match**: home aur away team, competition ka naam, halves (45 / 40 / 35 …).
 4. **Setup** tab: competition emblem upload karo (scoreboard ke beech me aur
-   match introduction me VS ke upar aata hai; na ho to AllSportsLive ka ball
-   mark). Chauda emblem ko chauda box milta hai, kabhi katta nahi. **Emblem
+   match introduction me dono crests ke beech centre line par aata hai; na ho
+   to AllSportsLive ka ball mark). Chauda emblem ko chauda box milta hai, kabhi katta nahi. **Emblem
    background**: White / Colour / None.
 5. **Team line-up** tab: formation chuno (4-3-3, 4-4-2, 4-2-3-1, 3-5-2, 3-4-3 …
    kul 14), starting XI, substitutes aur captain.
@@ -80,8 +80,16 @@ link kabhi count nahi hota. Upar **Clear all graphics** sab kuch hata deta hai.
 - Dono teams ke logo, naam aur colour team se aate hain (**Edit** se badlo).
 - Details: competition, venue, date, kick-off time, description (jaise
   `Matchday 17`). **Save details** — on air ho to bhi turant graphic me.
-- **Entrance**: Quick / Standard / Slow (background → competition → home team →
-  away team → VS → date/time → venue, ek ke baad ek).
+- Layout: upar dono teams ki colour plates (naam) jo beech me **VS** par
+  milti hain; neeche `LIVE FROM <venue>` aur description; left home crest,
+  right away crest, dono ke peeche unka bada faded logo; beech me competition
+  emblem aur naam; sabse neeche date · KICK-OFF time ki patti. Date/time na ho
+  to us patti me competition ka naam aata hai. Lamba naam pehle do line me
+  jaata hai, phir chhota hota hai — kabhi kata nahi.
+- **Entrance**: Quick / Standard / Slow (emblem → panel centre se khulta hai →
+  naam ki plates → VS → naam → crests → venue → neeche ki patti → ek halki
+  chamak, ek ke baad ek). **Exit** ulta: patti, crests, naam, VS, plates, panel
+  beech me band, aakhir me emblem.
 - **When it ends**: Nothing / Large scoreboard / Corner scorebug — intro jaate
   hi wo scoreboard aa jaata hai.
 - **On screen**: kitni der rahe, ya Hold. Preview / Take live / Hide / Replay.
