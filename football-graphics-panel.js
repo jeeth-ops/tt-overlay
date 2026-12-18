@@ -799,7 +799,7 @@
       ${row('', '<button class="btn primary sm" type="button" data-act="details-save">Save details</button>', 'Saved details reach the graphic at once, even while it is on air')}
     </div>
     <div class="group"><div class="gh"><h3>Animation</h3></div>
-      ${row('Entrance', seg('pace', [['quick', 'Quick'], ['standard', 'Standard'], ['slow', 'Slow']], F.pace || 'standard'), 'Background, competition, the teams one by one, VS, date and venue — in about ' + (G.enterMsOf('intro', { pace: F.pace }) / 1000).toFixed(1) + ' s')}
+      ${row('Entrance', seg('pace', [['quick', 'Quick'], ['standard', 'Standard'], ['slow', 'Slow']], F.pace || 'standard'), 'Emblem, the panel opening from the centre, the team names, VS, the crests, venue and kick-off — in about ' + (G.enterMsOf('intro', { pace: F.pace }) / 1000).toFixed(1) + ' s')}
       ${row('When it ends', seg('then', [['none', 'Nothing'], ['large', 'Large scoreboard'], ['compact', 'Corner scorebug']], F.then || 'none'), 'The scoreboard you choose comes in as the introduction leaves. Used when you take it live.')}
       ${row('', '<span class="hint">On screen (below) is how long it stays before it leaves by itself — Hold keeps it up until you press Hide.</span>')}
     </div>
