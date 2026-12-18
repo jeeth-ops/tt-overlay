@@ -18,7 +18,12 @@ node test/football/graphics.test.js   # the rules (pure): 14 formations, line-up
                                       # 12 players placed), one scoreboard in two sizes (Shrink = the same board), one
                                       # graphic at a time with exit-then-entrance timing, retries done once, the server's
                                       # timers and line-up auto-advance (stops on the last player), ON AIR read from
-                                      # programme outputs only (monitors and stale reports not counted)
+                                      # programme outputs only (monitors and stale reports not counted); the server's
+                                      # time from round trips on the monotonic clock (a stepped wall clock moves nothing,
+                                      # late wake-ups never drift); team colours (from the logo or the operator's own,
+                                      # readable digits on any colour); a logo's own pixels (margin trimmed, a flag kept
+                                      # whole, its colours); logo fit; the match introduction (pace, what follows it,
+                                      # never the score or the clock)
 node test/football/server.test.js     # the real server: sign-in; teams, players and matches are their owner's alone;
                                       # shirt numbers once per team; a rename or a new number keeps the player id and
                                       # so the video; videos stored as files (no Base64 in the database), HEVC / wrong
@@ -31,6 +36,10 @@ node test/football/server.test.js     # the real server: sign-in; teams, players
                                       # line-up on air follows an edited line-up; outputs (joined overlays only,
                                       # monitors marked, dropped on close); reconnect; two matches never mix; deleting
                                       # a match tells its overlays; pages served, server code not
+                                      # Also: team colours and logo boxes (an old team keeps its colour), kick-off date /
+                                      # time / description, the competition emblem's shape, the match introduction
+                                      # needs both teams, the time for round trips (limited), the vMix check (only the
+                                      # operator asks; each output's numbers come back cleaned)
 node test/football/storage.test.js    # player videos with Cloudflare R2 set up (a stand-in bucket): uploaded under the
                                       # player id + version with a poster, the server copy removed, the database holds
                                       # only the key and link, the video link redirects to R2; a replacement or a
@@ -48,6 +57,19 @@ NODE_PATH=$(npm root -g) node test/football/ui.test.js
                                       # play / remove a video, add a player, Clear all, reload and network blip.
                                       # Mobile 390×844 (light): no sideways scrolling in any section. Signed out: a
                                       # sign-in is asked for and no data is shown. No uncaught page error.
+                                      # Also: a goal rolls up and a correction down, the two numbers never overlap and
+                                      # the box keeps its size (9 → 10); quick goals never pile up; no roll after a
+                                      # reload; the corner scorebug shows the period under its clock; one logo drawing
+                                      # (whole, in its own shape) on the board, the set pieces and the line-up; the
+                                      # match introduction with both teams, date, kick-off and venue, then the board
+                                      # it hands over to — the score and the clock untouched.
+NODE_PATH=$(npm root -g) node test/football/clock.test.js
+                                      # the match clock against the server's true clock, each displayed second timed:
+                                      # normal running through Shrink and back, a 2.5 s network stall, the PC's wall
+                                      # clock stepped +5 s, a slow first time sync, the PC's clock 3.7 s off, slow
+                                      # rendering (CPU 6× + 350 ms tasks), an offline blip, a reload, pause / resume /
+                                      # adjust; the panel, its preview and the overlay turning together.
+                                      # FG_CLOCK_MIN=15 adds a 15-minute run on the three screens, checked for drift.
 ```
 
 The browser suite writes its screenshots to `test/out/football/` (git-ignored).

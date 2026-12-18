@@ -20,7 +20,7 @@
     get(k, d) { try { const v = localStorage.getItem(k); return v == null ? d : JSON.parse(v); } catch (e) { return d; } },
     set(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); } catch (e) { /* private mode */ } }
   };
-  const PANES = ['scoreboard', 'lineup', 'videos', 'formation', 'corner', 'freekick', 'handball', 'penalty', 'setup'];
+  const PANES = ['scoreboard', 'intro', 'lineup', 'videos', 'formation', 'corner', 'freekick', 'handball', 'penalty', 'setup'];
   const DURS = [null, 5, 8, 10, 12, 15, 20, 30, 45, 60, 90, 120];
   const VIDEO_MAX = 250 * 1024 * 1024;
   const SP = {
@@ -34,7 +34,7 @@
   const S = {
     matchId: null, view: null, key: null, mine: null,
     score: G.cleanScore({}), clock: G.cleanClock({}), air: G.publicAir(G.idle(0), 0), outputs: [],
-    socket: null, joined: false, everJoined: false, offset: 0, synced: false,
+    socket: null, joined: false, everJoined: false,
     pane: store.get('fg_pane', 'scoreboard'), forms: null,
     draft: { A: null, B: null },
     side: { videos: 'A', formation: 'A' },
@@ -190,17 +190,34 @@
   }
   // a photo or a logo is made small enough on this device before it goes up
   const bytesOf = (d) => Math.floor((d.length - d.indexOf(',') - 1) * 3 / 4);
+  // an SVG's own shape (width / height), from its size or its viewBox — 1 when it has neither
+  async function svgShape(file) {
+    try {
+      const tag = (/<svg\b[^>]*>/i.exec(await file.text()) || [''])[0];
+      const vb = /viewBox\s*=\s*["']\s*[-\d.e]+[\s,]+[-\d.e]+[\s,]+([\d.e]+)[\s,]+([\d.e]+)/i.exec(tag);
+      const size = (k) => { const m = new RegExp('\\s' + k + '\\s*=\\s*["\']\\s*([\\d.]+)(px)?\\s*["\']', 'i').exec(tag); return m ? +m[1] : 0; };
+      const w = size('width') || (vb ? +vb[1] : 0), h = size('height') || (vb ? +vb[2] : 0);
+      return w > 0 && h > 0 ? w / h : 1;
+    } catch (e) { return 1; }
+  }
+  // an SVG is drawn into a PNG here, at the size the graphics need: what is stored is always a picture
   function readImage(file, maxSide, maxBytes, keepAlpha) {
-    return new Promise((resolve, reject) => {
-      if (!/^image\/(png|jpe?g|webp)$/i.test(file.type || '')) { reject(new Error('Choose a PNG, JPEG or WebP image')); return; }
+    const svg = /^image\/svg\+xml$/i.test(file.type || '') || /\.svg$/i.test(file.name || '');
+    if (!svg && !/^image\/(png|jpe?g|webp)$/i.test(file.type || '')) return Promise.reject(new Error('Choose a PNG, JPEG, WebP or SVG image'));
+    return (svg ? svgShape(file) : Promise.resolve(0)).then((svgAr) => new Promise((resolve, reject) => {
       const url = URL.createObjectURL(file);
       const img = new Image();
       img.onload = () => {
         URL.revokeObjectURL(url);
-        const k = Math.min(1, maxSide / Math.max(img.naturalWidth || 1, img.naturalHeight || 1));
+        let w = img.naturalWidth || 1, h = img.naturalHeight || 1;
+        if (svg) {   // a vector has no pixels of its own: drawn at the size wanted, in its own shape
+          const ar = svgAr || (img.naturalWidth && img.naturalHeight ? img.naturalWidth / img.naturalHeight : 1);
+          w = ar >= 1 ? maxSide : maxSide * ar; h = ar >= 1 ? maxSide / ar : maxSide;
+        }
+        const k = Math.min(1, maxSide / Math.max(w, h));
         const c = document.createElement('canvas');
-        c.width = Math.max(1, Math.round(img.naturalWidth * k));
-        c.height = Math.max(1, Math.round(img.naturalHeight * k));
+        c.width = Math.max(1, Math.round(w * k));
+        c.height = Math.max(1, Math.round(h * k));
         const g = c.getContext('2d');
         if (!keepAlpha) { g.fillStyle = '#ffffff'; g.fillRect(0, 0, c.width, c.height); }
         g.drawImage(img, 0, 0, c.width, c.height);
@@ -211,8 +228,32 @@
         }
         reject(new Error('That image is too large — try a smaller one'));
       };
-      img.onerror = () => { URL.revokeObjectURL(url); reject(new Error('That image could not be read')); };
+      img.onerror = () => { URL.revokeObjectURL(url); reject(new Error(svg ? 'That SVG could not be drawn — save it as a PNG and try again' : 'That image could not be read')); };
       img.src = url;
+    }));
+  }
+  const LOGO_TYPES = 'image/png,image/jpeg,image/webp,image/svg+xml,.svg';
+  // a logo read on this device by the shared rules (the overlays read it the same way):
+  // { meta: its size, where it really is, its own plain background; palette; auto colour } or null
+  function analyseImage(src) {
+    return new Promise((resolve) => {
+      const img = new Image();
+      img.onload = () => {
+        try {
+          const w0 = img.naturalWidth || 0, h0 = img.naturalHeight || 0;
+          if (!w0 || !h0) { resolve(null); return; }
+          const k = Math.min(1, 96 / Math.max(w0, h0));
+          const c = document.createElement('canvas');
+          c.width = Math.max(1, Math.round(w0 * k));
+          c.height = Math.max(1, Math.round(h0 * k));
+          const g = c.getContext('2d');
+          g.drawImage(img, 0, 0, c.width, c.height);
+          const a = G.analyseLogo(g.getImageData(0, 0, c.width, c.height).data, c.width, c.height);
+          resolve(a ? { meta: G.cleanLogoMeta({ w: w0, h: h0, trim: a.trim, bg: a.bg, alpha: a.alpha }), palette: a.palette, auto: a.auto } : null);
+        } catch (e) { resolve(null); }   // a picture this page may not read
+      };
+      img.onerror = () => resolve(null);
+      img.src = src;
     });
   }
   function pickFile(accept, cb) {
@@ -306,6 +347,32 @@
     return t.logo ? `<span class="crest ${cls || ''}"><img src="${esc(t.logo)}" alt=""></span>`
       : `<span class="crest ${cls || ''}" style="background:${esc(c)};color:${inkOf(c)}">${esc(t.shortName || initials(t.name))}</span>`;
   }
+  // a logo as the graphics draw it: its empty margin left out, its own shape, the same visual weight
+  // in its box (boxAr wide), on the box's background — white, a colour, or none (the board shows through)
+  function logoPreview(url, meta, bg, fb, px, boxAr, k) {
+    px = px || 64; boxAr = boxAr || 1; k = k || 0.66;
+    const bw = Math.round(px * boxAr), none = bg === 'none';
+    const style = `width:${bw}px;height:${px}px;border-radius:${Math.round(px * 0.22)}px;` + (none ? '' : `background:${esc(G.logoBg(bg))};`);
+    if (!url) {
+      const c = (fb && fb.color) || '#3a3f4b';
+      return `<span class="lgp mono" style="${style}background:${esc(c)};color:${G.inkFor(c)};font-size:${Math.round(px * 0.3)}px">${esc((fb && fb.text) || '')}</span>`;
+    }
+    let inner;
+    if (meta && meta.w && meta.h) {
+      const t = meta.trim || [0, 0, 1, 1], ar = (meta.w * t[2]) / (meta.h * t[3]);
+      const f = G.logoFit(bw, px, ar, k), W = f.w / t[2], H = f.h / t[3];
+      inner = `<span class="lfit" style="left:${((bw - f.w) / 2).toFixed(1)}px;top:${((px - f.h) / 2).toFixed(1)}px;width:${f.w}px;height:${f.h}px">` +
+        `<img src="${esc(url)}" alt="" style="width:${W.toFixed(1)}px;height:${H.toFixed(1)}px;left:${(-t[0] * W).toFixed(1)}px;top:${(-t[1] * H).toFixed(1)}px"></span>`;
+    } else {   // not read yet: kept whole in a square of the same weight
+      const f = G.logoFit(bw, px, 1, k);
+      inner = `<img class="ctn" src="${esc(url)}" alt="" style="width:${f.w}px;height:${f.h}px">`;
+    }
+    return `<span class="lgp${none ? ' see' : ''}" style="${style}">${inner}</span>`;
+  }
+  // the emblem's box on the board: wider for a wide mark, as the overlay draws it
+  const embAr = (meta) => { const t = meta && meta.trim ? meta.trim : [0, 0, 1, 1]; const ar = meta && meta.w && meta.h ? (meta.w * t[2]) / (meta.h * t[3]) : 1; return Math.max(1, Math.min(1.75, ar * 0.85)); };
+  // a background choice → the stored value (white, a colour, none)
+  const bgKind = (v) => (v === 'none' ? 'none' : String(v || '#ffffff').toLowerCase() === '#ffffff' ? 'white' : 'colour');
   function face(p, color) {
     const c = color || '#3a3f4b';
     return `<div class="face" style="background:${esc(c)};color:${inkOf(c)}">${p.photo ? `<img src="${esc(p.photo)}" alt="" loading="lazy">` : esc(p.number || initials(p.name))}</div>`;
@@ -331,7 +398,10 @@
     const ms = (+m[1] * 60 + sec) * 1000;
     return ms <= 200 * 60000 ? ms : null;
   }
-  const serverNow = () => Date.now() + S.offset;
+  // the server's time: round trips timed on this device's steady clock — never its wall clock, which
+  // can be set or jump — and the tightest one wins (the overlays do the same, so both read alike)
+  const ST = new G.ServerTime();
+  const serverNow = () => { const t = ST.now(); return isNaN(t) ? Date.now() : t; };
   const minuteNow = () => G.clockView(S.clock, serverNow()).minute;
   const teamOf = (side) => (S.view && S.view.teams && S.view.teams[side]) || { name: side === 'A' ? 'Home' : 'Away', colors: { primary: '#3a3f4b' } };
   const teamColor = (side) => (teamOf(side).colors || {}).primary || '#3a3f4b';
@@ -348,6 +418,7 @@
   /* ---------------------------------------------------------- the operator's forms (kept per match on this device) */
   function defaults() {
     return {
+      intro: { then: 'none', pace: 'standard', dur: G.SCENES.intro.def },
       lineup: { team: 'A', list: 'xi', view: 'intro', playerId: null, auto: { on: false, every: 8 }, video: { sound: false, loop: true }, dur: null },
       corner: { team: 'A', takerId: null, side: 'L', target: null, targetId: null, trajectory: false, markers: [], time: '', media: 'auto', dur: G.SCENES.corner.def },
       freekick: { team: 'A', takerId: null, kind: 'direct', zone: 'C', dist: 22, showDist: false, ball: null, wall: 0, target: null, targetId: null, trajectory: false, markers: [], time: '', media: 'auto', dur: G.SCENES.freekick.def },
@@ -368,6 +439,10 @@
   // a scene's data from its form, as the server and the overlay take it (null: not ready)
   function sceneData(scene, extra) {
     const F = Object.assign({}, S.forms[scene], extra || {});
+    if (scene === 'intro') {
+      if (!teamOf('A').teamId || !teamOf('B').teamId) { toast('Choose both teams under Setup first', 'err'); return null; }
+      return G.cleanData('intro', { then: F.then, pace: F.pace });
+    }
     const t = teamOf(F.team);
     if (!t.teamId) { toast(`Choose the ${F.team === 'A' ? 'home' : 'away'} team under Setup first`, 'err'); return null; }
     if (scene === 'lineup') {
@@ -519,7 +594,7 @@
     renderAll();
   }
   function setScore(s) { S.score = G.cleanScore(s); paintScore(); }
-  function setClock(c) { S.clock = G.cleanClock(c); paintClockUi(); paintClockCfg(); }
+  function setClock(c) { S.clock = G.cleanClock(c); clockTick(); paintClockCfg(); }
   function resetDrafts() {
     ['A', 'B'].forEach((s) => {
       if (S.draft[s] && S.draft[s].dirty) return;
@@ -569,7 +644,7 @@
     </div>`;
   }
   const RENDER = {
-    scoreboard: paneScoreboard, lineup: paneLineup, videos: paneVideos, formation: paneFormation,
+    scoreboard: paneScoreboard, intro: paneIntro, lineup: paneLineup, videos: paneVideos, formation: paneFormation,
     corner: () => paneSetPiece('corner'), freekick: () => paneSetPiece('freekick'), handball: () => paneSetPiece('handball'), penalty: () => paneSetPiece('penalty'),
     setup: paneSetup
   };
@@ -591,7 +666,7 @@
     paintLive();
   }
   const renderLineupPanes = () => { safeRender('lineup'); safeRender('formation'); };
-  function paintLive() { paintStatus(); paintActions(); paintScore(); paintClockUi(); paintClockCfg(); paintPreviewLabel(); }
+  function paintLive() { paintStatus(); paintActions(); paintScore(); clockTick(); paintClockCfg(); paintPreviewLabel(); }
   function renderCrumb() {
     const c = $('#crumb');
     if (!c) return;
@@ -676,6 +751,17 @@
     }
     $$('[data-minute]').forEach((e) => { if (e.textContent !== cv.minute) e.textContent = cv.minute; });
   }
+  // the clock is drawn when what it shows changes — at each whole second of match time, timed on
+  // the server's clock — never by counting timer callbacks (a late or skipped one cannot make it drift)
+  let clockTimer = 0;
+  function clockTick() {
+    clearTimeout(clockTimer);
+    clockTimer = 0;
+    if (!S.matchId || !S.view) return;
+    paintClockUi();
+    const next = G.clockNextChange(S.clock, serverNow());
+    if (next != null) clockTimer = setTimeout(clockTick, next + 2);
+  }
   function paintClockCfg() {
     const a = $('#addedV');
     if (a) a.textContent = '+' + S.clock.added;
@@ -686,6 +772,38 @@
     const sp = $('[data-act="clock-split"]');
     if (sp) sp.checked = S.clock.split !== false;
     $$('[data-act="period"]').forEach((b) => b.classList.toggle('on', b.getAttribute('data-v') === S.clock.period));
+  }
+
+  /* ---------------------------------------------------------- Match introduction */
+  function paneIntro() {
+    const v = S.view, T = v.teams, F = S.forms.intro, ko = v.kickoff || {}, comp = v.competition || {};
+    const team = (s) => {
+      const t = T[s], c = (t.colors || {});
+      return `<div class="ixt">${logoPreview(t.logo, t.logoMeta, t.logoBg, { color: c.primary, text: t.shortName }, 56)}
+        <div class="ixn"><b>${esc(t.name)}</b><span class="tiny">${s === 'A' ? 'Home' : 'Away'} · <i class="sw" style="background:${esc(c.primary || '#3a3f4b')}"></i>${t.teamId ? (c.mode === 'auto' && c.auto ? 'colour from the logo' : 'colour set by hand') : 'no team chosen'}</span></div>
+        ${t.teamId ? `<button class="btn sm" type="button" data-act="team-edit" data-v="${s}">Edit</button>` : ''}</div>`;
+    };
+    return `
+    <div class="pane-h"><h2>Match introduction</h2><span class="status" data-status="intro">Off air</span>
+      <div class="sub">Both teams, the competition, the venue and the kick-off on one full-screen board before the match. It never changes the score or the clock.</div></div>
+    <div class="group"><div class="gh"><h3>Teams</h3></div>
+      <div class="row"><div class="ixteams">${team('A')}<span class="ixvs">VS</span>${team('B')}</div></div>
+      <div class="row"><div class="ctl"><span class="hint">Names, logos and colours come from each team — Edit changes them everywhere. The teams themselves are chosen under Setup.</span></div></div>
+    </div>
+    <div class="group"><div class="gh"><h3>Details</h3></div>
+      ${row('Competition', `<input type="text" data-s="competition" value="${esc(comp.name || '')}" maxlength="60" placeholder="Optional">`, comp.logo ? 'Its emblem (Setup) sits above the VS' : 'Upload its emblem under Setup')}
+      ${row('Venue', `<input type="text" data-s="venue" value="${esc(v.venue)}" maxlength="80" placeholder="Optional">`)}
+      ${row('Date', `<input type="date" data-s="kickoffDate" value="${esc(ko.date || '')}" style="width:auto">`)}
+      ${row('Kick-off', `<input type="time" data-s="kickoffTime" value="${esc(ko.time || '')}" style="width:auto">`, 'Local time, as written — shown as it is')}
+      ${row('Description', `<input type="text" data-s="note" value="${esc(v.note || '')}" maxlength="60" placeholder="e.g. Matchday 17 · Semi-final">`, 'Optional — on the bottom bar, after the venue')}
+      ${row('', '<button class="btn primary sm" type="button" data-act="details-save">Save details</button>', 'Saved details reach the graphic at once, even while it is on air')}
+    </div>
+    <div class="group"><div class="gh"><h3>Animation</h3></div>
+      ${row('Entrance', seg('pace', [['quick', 'Quick'], ['standard', 'Standard'], ['slow', 'Slow']], F.pace || 'standard'), 'Background, competition, the teams one by one, VS, date and venue — in about ' + (G.enterMsOf('intro', { pace: F.pace }) / 1000).toFixed(1) + ' s')}
+      ${row('When it ends', seg('then', [['none', 'Nothing'], ['large', 'Large scoreboard'], ['compact', 'Corner scorebug']], F.then || 'none'), 'The scoreboard you choose comes in as the introduction leaves. Used when you take it live.')}
+      ${row('', '<span class="hint">On screen (below) is how long it stays before it leaves by itself — Hold keeps it up until you press Hide.</span>')}
+    </div>
+    ${actionBar('intro')}`;
   }
 
   /* ---------------------------------------------------------- Team line-up (player introduction) */
@@ -1126,9 +1244,17 @@
       ${row('Competition', `<input type="text" data-s="competition" value="${esc(comp.name || '')}" maxlength="60" placeholder="Optional">`)}
       ${row('Venue', `<input type="text" data-s="venue" value="${esc(v.venue)}" maxlength="80" placeholder="Optional">`)}
       ${row('', '<button class="btn primary sm" type="button" data-act="match-save">Save details</button>')}
-      ${row('Competition emblem', (comp.logo ? `<span class="crest big"><img src="${esc(comp.logo)}" alt=""></span>` : '<span class="crest big">—</span>') +
+      ${row('Competition emblem', (comp.logo ? `<span class="lgstage">${logoPreview(comp.logo, comp.logoMeta, comp.logoBg, null, 52, embAr(comp.logoMeta), 0.62)}</span>` : '<span class="crest big">—</span>') +
         `<button class="btn sm" type="button" data-act="emblem-up">${comp.logo ? 'Change' : 'Upload'}</button>${comp.logo ? '<button class="btn sm" type="button" data-act="emblem-del">Remove</button>' : ''}`,
-        'In the middle of the scoreboard. Without one, the AllSportsLive ball mark is used.')}
+        'In the middle of the scoreboard and above the VS of the match introduction. A wide one gets a wider box — never cropped. Without one, the AllSportsLive mark is used.')}
+      ${comp.logo ? row('Emblem background', seg(null, [['white', 'White'], ['colour', 'Colour'], ['none', 'None']], bgKind(comp.logoBg), '', 'emblem-bg') +
+        (bgKind(comp.logoBg) === 'colour' ? `<input type="color" data-act="emblem-bgc" value="${esc(comp.logoBg)}" aria-label="Emblem background colour">` : ''),
+        comp.logoMeta && comp.logoMeta.bg && bgKind(comp.logoBg) === 'none' ? 'This picture has its own plain background, which still shows with None — its pixels are never changed. A PNG with a see-through background avoids it.' : 'The box the emblem sits in. None lets the board show through a see-through PNG.') : ''}
+    </div>
+    <div class="group"><div class="gh"><h3>vMix check</h3></div>
+      ${row('Measure', '<button class="btn sm tint" type="button" data-act="diag-run" data-v="15">Measure for 15 s</button><button class="btn sm" type="button" data-act="diag-run" data-v="60">60 s</button>',
+        'Each programme output measures how smoothly it really draws — inside vMix’s own browser, on that computer — and reports it here. Nothing on air changes. Measure while a graphic animates, too.')}
+      <div class="row stack"><div class="diag" id="diagOut"></div></div>
     </div>
     <div class="group"><div class="gh"><h3>Teams</h3></div>
       ${row('Home team', teamSel('A') + (T.A.teamId ? '<button class="btn sm" type="button" data-act="team-edit" data-v="A">Edit</button>' : ''))}
@@ -1160,6 +1286,7 @@
         el.title = c && c.why ? c.why : '';
       });
     });
+    paintDiag();
     const sb = G.sbCard(S.air, S.outputs, now);
     $$('[data-status="sb"]').forEach((el) => {
       el.className = 'status ' + sb.k + (sb.warn ? ' warn' : '');
@@ -1195,6 +1322,51 @@
       if (want && !dot) b.insertAdjacentHTML('beforeend', '<span class="dot" aria-label="on air"></span>');
       if (!want && dot) dot.remove();
     });
+  }
+  /* ---------------------------------------------------------- the vMix check (what each output measured itself) */
+  async function runDiag(sec) {
+    const r = await emit('fg:diag', { matchId: S.matchId, sec });
+    if (!r.ok) { toast(r.error || 'Not done — try again', 'err'); return; }
+    if (!S.outputs.some((o) => !o.monitor)) toast('No programme output is connected — add the overlay link to vMix first', 'err');
+    else toast('Measuring for ' + r.sec + ' s — keep the vMix input running');
+  }
+  // what the numbers mean, in words — only what was measured
+  function diagVerdict(d) {
+    const tips = [];
+    let k = 'ok';
+    const fps = d.fps || 0, hz = d.hz || 0, low = d.fpsMin || 0;
+    if (d.hidden) { tips.push('The page was hidden while it measured (vMix may pause an input that is not in use) — measure again with the input in Preview or on air.'); k = 'warn'; }
+    if (hz && hz < 45) tips.push(`vMix draws this page ${Math.round(hz)} times a second — its Master Frame Rate. Motion cannot be smoother than that: for 50/60 fps graphics set vMix → Settings → Display → Master Frame Rate to 50p or 59.94p (and keep the outputs on the same rate).`);
+    if (hz && fps < hz * 0.9) { tips.push(`It reached ${fps.toFixed(1)} of ${Math.round(hz)} frames a second — this computer could not keep up. Close other Web Browser inputs (each is a whole browser on the CPU), keep the monitor link out of vMix, and look at the CPU in vMix’s status bar.`); k = 'bad'; }
+    else if (hz && low < hz * 0.8) { tips.push(`Its slowest second had ${Math.round(low)} frames — a short stall, most likely other work on this computer at that moment. Measure again during the match.`); if (k === 'ok') k = 'warn'; }
+    if (d.software) tips.push('Drawn by the CPU, without the graphics card (vMix’s browser does this on many systems). The graphics only move and fade layers, which stays smooth this way — the limit is the CPU shared with the other inputs.');
+    if (d.longTasks > 0) tips.push(`${d.longTasks} long task${d.longTasks > 1 ? 's' : ''} (${Math.round(d.longTaskMs)} ms) in the page while it measured.`);
+    if (d.clock && d.clock.errMs != null && d.clock.errMs > 250) { tips.push(`Its link to the server is slow (±${Math.round(d.clock.errMs)} ms): the clock is still exact to that much — check the network of the vMix computer.`); if (k === 'ok') k = 'warn'; }
+    if (d.errors && d.errors.length) { tips.push('Errors in the page: ' + d.errors.join(' · ')); k = 'bad'; }
+    const head = k === 'ok' ? 'Smooth' : k === 'warn' ? 'Check this' : 'Not smooth';
+    return { k, head, tips };
+  }
+  let diagKey = '';
+  function paintDiag() {
+    const host = $('#diagOut');
+    if (!host) return;
+    const outs = S.outputs.filter((o) => !o.monitor);
+    const key = JSON.stringify(outs.map((o) => [o.outputId, o.w, o.h, o.diag]));
+    if (key === diagKey && host.childElementCount) return;
+    diagKey = key;
+    if (!outs.length) { host.innerHTML = '<div class="dg"><span class="tiny">No programme output connected — add the overlay link to vMix (Web Browser input, 1920 × 1080).</span></div>'; return; }
+    host.innerHTML = outs.map((o, i) => {
+      const d = o.diag, name = 'Output ' + (i + 1) + (o.w ? ' · ' + o.w + ' × ' + o.h : '');
+      if (!d) return `<div class="dg"><b>${esc(name)}</b><span class="tiny">Not measured yet</span></div>`;
+      if (d.state === 'measuring') return `<div class="dg"><b>${esc(name)}</b><span class="tiny">Measuring for ${d.sec || 15} s…</span></div>`;
+      const v = diagVerdict(d), n = (x, u) => (x == null ? '–' : Math.round(x * 10) / 10 + (u || ''));
+      return `<div class="dg ${v.k}"><div class="dgh"><b>${esc(name)}</b><span class="pill ${v.k === 'ok' ? 'ok' : v.k === 'warn' ? 'warn' : 'bad'}">${v.head}</span></div>
+        <div class="dgn"><span class="num big">${d.fps != null ? d.fps.toFixed(1) : '–'}</span><span>frames a second</span><span class="tiny">slowest second ${n(d.fpsMin)} · vMix draws ${d.hz ? Math.round(d.hz) : '–'} a second · ${n(d.sec, ' s')} measured</span></div>
+        <div class="tiny">Frame time: typical ${n(d.p50, ' ms')} · 95% within ${n(d.p95, ' ms')} · 99% within ${n(d.p99, ' ms')} · longest ${n(d.maxMs, ' ms')} · ${n(d.janks)} late frames</div>
+        <div class="tiny">Browser: Chrome ${esc(d.chrome || '?')} · ${d.software === true ? 'CPU drawing (no graphics card)' : d.software === false ? 'graphics card' : 'drawing unknown'}${d.gpu ? ' — ' + esc(d.gpu) : ''}${d.memMb ? ' · page memory ' + Math.round(d.memMb) + ' MB' : ''}${d.cores ? ' · ' + d.cores + ' cores' : ''}</div>
+        <div class="tiny">Clock: server time known to ±${n(d.clock && d.clock.errMs, ' ms')} · each second appears ${n(d.clock && d.clock.lateP95, ' ms')} after it starts (95%)</div>
+        ${v.tips.length ? '<ul class="tips">' + v.tips.map((t) => '<li>' + esc(t) + '</li>').join('') + '</ul>' : ''}</div>`;
+    }).join('');
   }
   function paintActions() {
     $$('.actions[data-scene]').forEach((bar) => {
@@ -1404,22 +1576,30 @@
     toast(sideName(side) + ' line-up saved', 'ok');
   }
   // Setup
+  // the details typed in this pane (Setup and the match introduction each have their own)
   async function saveMatchDetails(el) {
-    const val = (k) => { const i = $('[data-s="' + k + '"]'); return i ? i.value.trim() : ''; };
-    const r = await busy(el, () => api('PUT', '/api/football/matches/' + mid(), { title: val('title'), competition: val('competition'), venue: val('venue') }));
+    const pane = el.closest('.pane') || document, body = {};
+    $$('[data-s]', pane).forEach((i) => { body[i.getAttribute('data-s')] = i.value.trim(); });
+    const r = await busy(el, () => api('PUT', '/api/football/matches/' + mid(), body));
     if (!r.ok) { toast(errOf(r), 'err'); return; }
     setView(r.json.match);
     toast('Match details saved', 'ok');
   }
   function emblemUp() {
-    pickFile('image/png,image/jpeg,image/webp', async (f) => {
+    pickFile(LOGO_TYPES, async (f) => {
       let d;
       try { d = await readImage(f, 512, 580 * 1024, true); } catch (e) { toast(e.message, 'err'); return; }
-      const r = await api('PUT', '/api/football/matches/' + mid() + '/competition-logo', { logo: d });
+      const a = await analyseImage(d);
+      const r = await api('PUT', '/api/football/matches/' + mid() + '/competition-logo', { logo: d, meta: a ? a.meta : null });
       if (!r.ok) { toast(errOf(r), 'err'); return; }
       setView(r.json.match);
       toast('Competition emblem saved', 'ok');
     });
+  }
+  async function emblemBg(v) {
+    const r = await api('PUT', '/api/football/matches/' + mid(), { emblemBg: v });
+    if (!r.ok) { toast(errOf(r), 'err'); return; }
+    setView(r.json.match);
   }
   async function emblemDel(el) {
     const r = await busy(el, () => api('PUT', '/api/football/matches/' + mid() + '/competition-logo', { logo: null }));
@@ -1532,7 +1712,13 @@
         return squadAction(a, el, matchSquad());
       /* setup */
       case 'copy': return copyText(v);
-      case 'match-save': return saveMatchDetails(el);
+      case 'match-save': case 'details-save': return saveMatchDetails(el);
+      case 'emblem-bg': {
+        const cur = (S.view.competition || {}).logoBg || '#ffffff';
+        return emblemBg(v === 'white' ? '#ffffff' : v === 'none' ? 'none' : bgKind(cur) === 'colour' ? cur : '#0b1017');
+      }
+      case 'emblem-bgc': return emblemBg(el.value);
+      case 'diag-run': return busy(el, () => runDiag(+v || 15));
       case 'emblem-up': return emblemUp();
       case 'emblem-del': return emblemDel(el);
       case 'team-pick': return pickTeam(v, el);
@@ -1578,10 +1764,15 @@
       team = r.json.team;
       players = r.json.players || [];
     }
-    const form = team
-      ? { name: team.name, shortName: team.shortName, coach: team.coach, primary: team.colors.primary, secondary: team.colors.secondary, text: team.colors.text, formation: team.formation }
-      : { name: '', shortName: '', coach: '', primary: '#1d4ed8', secondary: '#ffffff', text: '#ffffff', formation: '4-3-3' };
-    const s = sheet(team ? team.name : 'New team', '<div data-ts-fields></div><div data-ts-squad></div>', { wide: true, onClose: () => { S.editing = null; if (onDone) onDone(); } });
+    // colours: primary is the operator's own (manual) colour; auto the one read from the logo; mode says which is used
+    const fromTeam = (t) => ({ primary: t.colors.manual || t.colors.primary, secondary: t.colors.secondary, text: t.colors.text,
+      mode: t.colors.mode === 'auto' ? 'auto' : 'manual', auto: t.colors.auto || null, palette: (t.colors.palette || []).slice(), logoBg: t.logoBg || '#ffffff' });
+    const form = Object.assign(team
+      ? { name: team.name, shortName: team.shortName, coach: team.coach, formation: team.formation }
+      : { name: '', shortName: '', coach: '', formation: '4-3-3' },
+    team ? fromTeam(team) : { primary: '#1d4ed8', secondary: '#ffffff', text: '#ffffff', mode: 'auto', auto: null, palette: [], logoBg: '#ffffff' });
+    let meta;   // undefined = as saved; else what this device read from the logo (sent with Save)
+    const s = sheet(team ? team.name : 'New team', '<div data-ts-fields></div><div data-ts-look></div><div data-ts-save></div><div data-ts-squad></div>', { wide: true, onClose: () => { S.editing = null; if (onDone) onDone(); } });
     const body = s.el.querySelector('.sheet-b');
     const ctx = {
       player: (pid) => players.filter((p) => p.playerId === pid)[0],
@@ -1598,16 +1789,44 @@
       }
     };
     function paintFields() {
-      const lg = logo === undefined ? (team && team.logo) : logo;
-      const preview = { name: form.name || '?', shortName: form.shortName, logo: lg, colors: { primary: form.primary } };
       body.querySelector('[data-ts-fields]').innerHTML = `<div class="group">
         ${row('Name', `<input type="text" data-t="name" value="${esc(form.name)}" maxlength="48" placeholder="Team name" autofocus>`)}
         ${row('Short name', `<input type="text" data-t="shortName" value="${esc(form.shortName)}" maxlength="4" placeholder="e.g. RIV" style="width:100px;text-transform:uppercase">`, '3–4 letters, on the corner scorebug')}
         ${row('Head coach', `<input type="text" data-t="coach" value="${esc(form.coach)}" maxlength="60" placeholder="Optional">`)}
-        ${row('Colours', `<input type="color" data-t="primary" value="${esc(form.primary)}" aria-label="Main colour"><input type="color" data-t="secondary" value="${esc(form.secondary)}" aria-label="Second colour"><input type="color" data-t="text" value="${esc(form.text)}" aria-label="Text colour">`, 'Main · second · text on the main colour')}
         ${row('Usual formation', `<select data-t="formation" style="width:auto">${G.FORMATION_ORDER.map((f) => `<option${f === form.formation ? ' selected' : ''}>${f}</option>`).join('')}</select>`)}
-        ${row('Logo or flag', crest(preview, 'big') + `<button class="btn sm" type="button" data-ts="logo-up">${lg ? 'Change' : 'Upload'}</button>${lg ? '<button class="btn sm" type="button" data-ts="logo-del">Remove</button>' : ''}`, 'A PNG with a transparent background looks best.')}
-        <div class="row"><div class="ctl">${team ? '<button class="btn danger" type="button" data-ts="del">Delete team</button>' : ''}<span class="spacer" style="flex:1"></span><button class="btn primary" type="button" data-ts="save">${team ? 'Save team' : 'Create team'}</button></div></div>
+      </div>`;
+      body.querySelector('[data-ts-save]').innerHTML = `<div class="group"><div class="row"><div class="ctl">${team ? '<button class="btn danger" type="button" data-ts="del">Delete team</button>' : ''}<span class="spacer" style="flex:1"></span><button class="btn primary" type="button" data-ts="save">${team ? 'Save team' : 'Create team'}</button></div></div></div>`;
+      paintLook();
+    }
+    const tsSeg = (what, opts, cur, off) => '<div class="seg" role="group">' + opts.map((o) =>
+      `<button type="button" data-ts="${what}" data-v="${o[0]}" class="${o[0] === cur ? 'on' : ''}" aria-pressed="${o[0] === cur}"${off && off(o[0]) ? ' disabled' : ''}>${esc(o[1])}</button>`).join('') + '</div>';
+    // the logo, its box and the team's colours — drawn as the graphics will draw them
+    function paintLook() {
+      const lg = logo === undefined ? (team && team.logo) : logo;
+      const lm = meta !== undefined ? meta : (logo === undefined && team ? team.logoMeta : null);
+      const autoOk = !!(lg && form.auto);
+      const mode = form.mode === 'auto' && autoOk ? 'auto' : 'manual';
+      const eff = mode === 'auto' ? form.auto : form.primary;
+      const bk = bgKind(form.logoBg), tag = String(form.shortName || initials(form.name) || '?').toUpperCase();
+      const chips = (form.palette || []).map((c) => `<button type="button" class="chipc${c === eff ? ' on' : ''}" data-ts="pal" data-v="${esc(c)}" style="background:${esc(c)}" title="Use ${esc(c)}" aria-label="Use ${esc(c)}"></button>`).join('');
+      const ownBg = lg && bk === 'none' && lm && lm.bg;
+      body.querySelector('[data-ts-look]').innerHTML = `<div class="group"><div class="gh"><h3>Logo and colours</h3></div>
+        ${row('Logo or flag', `<span class="lgstage">${logoPreview(lg, lm, form.logoBg, { color: eff, text: tag }, 64)}</span>` +
+          `<button class="btn sm" type="button" data-ts="logo-up">${lg ? 'Change' : 'Upload'}</button>${lg ? '<button class="btn sm" type="button" data-ts="logo-del">Remove</button>' : ''}`,
+          'PNG, JPEG, WebP or SVG. Its empty margin is left out and every logo gets the same visual size in its box — never stretched, never cropped. The same on the scoreboard, the set pieces and the match introduction.')}
+        ${row('Logo background', tsSeg('bg', [['white', 'White'], ['colour', 'Colour'], ['none', 'None']], bk) +
+          (bk === 'colour' ? `<input type="color" data-t="logoBg" value="${esc(form.logoBg)}" aria-label="Logo background colour">` : ''),
+          ownBg ? 'This picture has its own plain background, which still shows with None — its pixels are never changed. A PNG with a see-through background avoids it.'
+            : 'The box the logo sits in. None lets the board show through a see-through PNG.')}
+        ${row('Team colour', tsSeg('cmode', [['auto', 'Automatic'], ['manual', 'Manual']], mode, (v) => v === 'auto' && !autoOk) +
+          `<input type="color" data-t="primary" value="${esc(eff)}" aria-label="Team colour"${mode === 'auto' ? ' disabled' : ''}>` +
+          (chips ? `<span class="chips">${chips}</span>` : '') +
+          (mode === 'manual' && autoOk ? '<button class="btn sm plain" type="button" data-ts="cauto">Reset to automatic</button>' : ''),
+          mode === 'auto' ? 'Read from the logo: its strongest brand colour — see-through, white and grey parts are left out. Tap a colour above to choose your own.'
+            : autoOk ? 'Your own choice — it stays until you press Reset to automatic.' : lg ? 'Your own choice.' : 'Upload a logo and the colour is read from it — or choose it here.')}
+        ${row('Second colour', `<input type="color" data-t="secondary" value="${esc(form.secondary)}" aria-label="Second colour">`, 'The accent line under the team’s name')}
+        ${row('On air', `<span class="sbchip"><i style="background:${esc(eff)};color:${G.inkFor(eff)}">2</i><b>${esc(tag)}</b><em style="background:linear-gradient(90deg,${esc(eff)},${esc(form.secondary)})"></em></span>`,
+          'The score box in the team colour — its digits turn white or black by themselves, whichever reads better')}
       </div>`;
     }
     function paintSquad() {
@@ -1617,7 +1836,24 @@
     }
     paintFields();
     paintSquad();
-    const keep = (e) => { const k = e.target.getAttribute && e.target.getAttribute('data-t'); if (k) form[k] = e.target.value; };
+    // a team saved before logos were read: read its logo now (saved with the team when it is next saved)
+    if (team && team.logo && (!team.logoMeta || !form.palette.length)) {
+      analyseImage(team.logo).then((a) => {
+        if (!a || logo !== undefined) return;   // a new logo was chosen meanwhile
+        if (!team.logoMeta) meta = a.meta;
+        if (!form.palette.length) { form.palette = a.palette; form.auto = a.auto; }
+        paintLook();
+      });
+    }
+    const LOOK = { primary: 1, secondary: 1, logoBg: 1 };
+    const keep = (e) => {
+      const k = e.target.getAttribute && e.target.getAttribute('data-t');
+      if (!k) return;
+      form[k] = e.target.value;
+      if (k === 'primary') form.mode = 'manual';
+      if (e.type === 'change' && LOOK[k]) paintLook();   // a colour well is redrawn once it closes
+      if (k === 'shortName' && e.type === 'change') paintLook();
+    };
     body.addEventListener('input', keep);
     body.addEventListener('change', keep);
     body.addEventListener('click', async (e) => {
@@ -1625,21 +1861,43 @@
       if (t) {
         const what = t.getAttribute('data-ts');
         if (what === 'logo-up') {
-          pickFile('image/png,image/jpeg,image/webp', async (f) => {
-            try { logo = await readImage(f, 512, 580 * 1024, true); } catch (err) { toast(err.message, 'err'); return; }
-            paintFields();
+          pickFile(LOGO_TYPES, async (f) => {
+            let d;
+            try { d = await readImage(f, 512, 580 * 1024, true); } catch (err) { toast(err.message, 'err'); return; }
+            const a = await analyseImage(d);
+            logo = d;
+            meta = a ? a.meta : null;
+            form.palette = a ? a.palette : [];
+            form.auto = a ? a.auto : null;
+            paintLook();
             toast('Logo ready — press ' + (team ? 'Save team' : 'Create team'));
           });
-        } else if (what === 'logo-del') { logo = null; paintFields(); }
+        } else if (what === 'logo-del') {
+          // the team keeps the colour it shows now, as its own
+          if (form.mode === 'auto' && form.auto) form.primary = form.auto;
+          logo = null; meta = null; form.auto = null; form.palette = []; form.mode = 'manual';
+          paintLook();
+        } else if (what === 'bg') {
+          const v = t.getAttribute('data-v');
+          const eff = form.mode === 'auto' && form.auto ? form.auto : form.primary;
+          form.logoBg = v === 'white' ? '#ffffff' : v === 'none' ? 'none' : bgKind(form.logoBg) === 'colour' ? form.logoBg : (bgKind(eff) === 'colour' ? eff : '#0b1017');
+          paintLook();
+        } else if (what === 'cmode') { form.mode = t.getAttribute('data-v') === 'auto' ? 'auto' : 'manual'; paintLook(); }
+        else if (what === 'pal') { form.primary = t.getAttribute('data-v'); form.mode = 'manual'; paintLook(); }
+        else if (what === 'cauto') { form.mode = 'auto'; paintLook(); }
         else if (what === 'save') {
           if (!form.name.trim()) { toast('The team needs a name', 'err'); return; }
-          const b = { name: form.name.trim(), shortName: String(form.shortName || '').trim(), coach: String(form.coach || '').trim(), formation: form.formation, colors: { primary: form.primary, secondary: form.secondary, text: form.text } };
+          const b = { name: form.name.trim(), shortName: String(form.shortName || '').trim(), coach: String(form.coach || '').trim(), formation: form.formation,
+            colors: { primary: form.primary, secondary: form.secondary, text: form.text, mode: form.mode, auto: form.auto, palette: form.palette }, logoBg: form.logoBg };
           if (logo !== undefined) b.logo = logo;
+          if (meta !== undefined) b.logoMeta = meta;
           const r = await busy(t, () => (team ? api('PUT', '/api/football/teams/' + encodeURIComponent(team.teamId), b) : api('POST', '/api/football/teams', b)));
           if (!r.ok) { toast(errOf(r), 'err'); return; }
           const created = !team;
           team = r.json.team;
           logo = undefined;
+          meta = undefined;
+          Object.assign(form, fromTeam(team));
           form.shortName = team.shortName;
           s.el.querySelector('.sheet-h h3').textContent = team.name;
           paintFields();
@@ -1713,6 +1971,7 @@
   function leaveMatch() {
     if (S.socket) { try { S.socket.disconnect(); } catch (e) { /* gone */ } }
     S.socket = null; S.joined = false; S.everJoined = false; S.matchId = null; S.view = null; S.pvwReady = false; S.luSig = ''; S.editing = null;
+    clearTimeout(clockTimer); clockTimer = 0;
     S.air = G.publicAir(G.idle(0), 0); S.outputs = [];
     ['#pvw', '#pgm'].forEach((k) => { const f = $(k); if (f && f.getAttribute('src')) f.setAttribute('src', 'about:blank'); });
     $$('#panes .pane').forEach((p) => { p.innerHTML = ''; });
@@ -1769,7 +2028,6 @@
     S.clock = G.cleanClock(m.clock);
     S.air = m.air || S.air;
     S.outputs = r.json.outputs || [];
-    if (r.json.now && !S.synced) S.offset = r.json.now - Date.now();
     S.forms = loadForms(id);
     S.draft = { A: null, B: null };
     S.preview = { scene: null, data: null, sb: null, id: 0, rev: 0, sbReplay: 0 };
@@ -1783,17 +2041,32 @@
     syncTime();
     if (!S.mine) refreshMine().then(() => { if (S.matchId === id) safeRender('setup'); });
   }
-  async function syncTime() {
-    let best = null;
-    for (let i = 0; i < 4; i++) {
-      const t0 = Date.now();
-      try {
-        const j = await (await fetch('/api/football/time', { cache: 'no-store' })).json();
-        const rtt = Date.now() - t0;
-        if (!best || rtt < best.rtt) best = { rtt, off: j.now - (t0 + rtt / 2) };
-      } catch (e) { /* the next sample */ }
-    }
-    if (best) { S.offset = best.off; S.synced = true; }
+  // one round trip → a sample; the clock is redrawn only if the estimate moved
+  function took(t0, server) { if (ST.add(t0, G.monoNow(), server)) clockTick(); }
+  async function pingHttp() {
+    const t0 = G.monoNow();
+    try { const j = await (await fetch('/api/football/time', { cache: 'no-store' })).json(); took(t0, j && j.now); } catch (e) { /* the next one */ }
+  }
+  function pingSocket() {
+    const s = S.socket;
+    if (!s || !s.connected) return Promise.resolve();
+    return new Promise((resolve) => {
+      const t0 = G.monoNow();
+      let over = false;
+      const to = setTimeout(() => { over = true; resolve(); }, 5000);
+      s.emit('fg:time', {}, (r) => { if (over) return; over = true; clearTimeout(to); took(t0, r && r.now); resolve(); });
+    });
+  }
+  let syncing = false;
+  async function syncTime(n) {
+    if (syncing) return;
+    syncing = true;
+    try {
+      for (let i = 0; i < (n || 4); i++) {
+        if (i) await new Promise((r) => setTimeout(r, 120));
+        await pingHttp();
+      }
+    } finally { syncing = false; }
   }
   async function connect() {
     const id = S.matchId;
@@ -1804,6 +2077,7 @@
     S.socket = s;
     let tries = 0;
     const join = () => {
+      const t0 = G.monoNow();
       s.emit('fg:join', { matchId: id }, (r) => {
         if (S.socket !== s) return;
         if (!r || !r.ok) {
@@ -1822,7 +2096,7 @@
         S.joined = true;
         S.everJoined = true;
         if (r.key) S.key = r.key;
-        if (r.now && !S.synced) S.offset = r.now - Date.now();
+        if (r.now) took(t0, r.now);
         S.score = G.cleanScore(r.score);
         S.clock = G.cleanClock(r.clock);
         S.outputs = r.outputs || [];
@@ -1889,7 +2163,16 @@
       e.preventDefault();
       go(a.getAttribute('href') || '/football-graphics');
     });
-    setInterval(() => { if (S.matchId && S.view) paintClockUi(); }, 250);
+    // the server time is checked again every 30 s, at once when this tab comes back to the front, and
+    // from scratch when this computer's own clock jumps (it slept, or its time was set)
+    setInterval(() => { if (S.matchId) pingSocket(); }, 30000);
+    let wallGap = Date.now() - G.monoNow();
+    setInterval(() => {
+      const gap = Date.now() - G.monoNow();
+      if (Math.abs(gap - wallGap) > 1000 && S.matchId) { ST.forget(); syncTime(4); }
+      wallGap = gap;
+    }, 5000);
+    document.addEventListener('visibilitychange', () => { if (!document.hidden && S.matchId) { pingSocket(); clockTick(); } });
     setInterval(() => { if (S.matchId && S.view) paintStatus(); }, 1000);
     renderAcct();
     route();

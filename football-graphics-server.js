@@ -152,8 +152,10 @@ module.exports = function setupFootballGraphics(deps) {
     if (!t) return null;
     return {
       teamId: t.teamId, name: t.name, shortName: t.shortName || abbr(t.name), coach: t.coach || '',
-      colors: { primary: color(t.colors && t.colors.primary, '#1d4ed8'), secondary: color(t.colors && t.colors.secondary, '#ffffff'), text: color(t.colors && t.colors.text, '#ffffff') },
-      logo: logoUrl(t), formation: G.FORMATIONS[t.formation] ? t.formation : '4-3-3', updatedAt: t.updatedAt || 0
+      // colors.primary is the colour in use (read from the logo, or the operator's — theirs wins)
+      colors: G.teamColors(t.colors),
+      logo: logoUrl(t), logoBg: G.logoBg(t.logoBg), logoMeta: t.logo ? G.cleanLogoMeta(t.logoMeta) : null,
+      formation: G.FORMATIONS[t.formation] ? t.formation : '4-3-3', updatedAt: t.updatedAt || 0
     };
   }
   function publicPlayer(p) {
@@ -222,11 +224,13 @@ module.exports = function setupFootballGraphics(deps) {
     if (!lineups.B.coach) lineups.B.coach = teamB.coach || '';
     return {
       matchId: m.matchId, title: m.title || '', venue: m.venue || '',
-      competition: { name: (m.competition && m.competition.name) || '', logo: m.competition && m.competition.logo ? `/api/football/matches/${m.matchId}/competition-logo?v=${m.competition.logoV || 1}` : null },
+      competition: { name: (m.competition && m.competition.name) || '', logo: m.competition && m.competition.logo ? `/api/football/matches/${m.matchId}/competition-logo?v=${m.competition.logoV || 1}` : null,
+        logoBg: G.logoBg(m.competition && m.competition.logoBg), logoMeta: m.competition && m.competition.logo ? G.cleanLogoMeta(m.competition.logoMeta) : null },
+      kickoff: { date: m.kickoffDate || '', time: m.kickoffTime || '' }, note: m.matchNote || '',
       style: cleanStyle(m.style), teams: { A: teamA, B: teamB }, players, lineups, updatedAt: m.updatedAt || 0
     };
   }
-  function placeholderTeam(name, primary) { return { teamId: null, name, shortName: abbr(name), coach: '', colors: { primary, secondary: '#ffffff', text: '#ffffff' }, logo: null, formation: '4-3-3' }; }
+  function placeholderTeam(name, primary) { return { teamId: null, name, shortName: abbr(name), coach: '', colors: G.teamColors({ primary }), logo: null, logoBg: '#ffffff', logoMeta: null, formation: '4-3-3' }; }
   function cleanStyle(s) {
     s = s && typeof s === 'object' ? s : {};
     return {
@@ -264,8 +268,18 @@ module.exports = function setupFootballGraphics(deps) {
     if (b.formation !== undefined) out.formation = G.FORMATIONS[b.formation] ? b.formation : '4-3-3';
     if (b.colors && typeof b.colors === 'object') {
       const pc = (prev && prev.colors) || {};
-      out.colors = { primary: color(b.colors.primary, pc.primary || '#1d4ed8'), secondary: color(b.colors.secondary, pc.secondary || '#ffffff'), text: color(b.colors.text, pc.text || '#ffffff') };
+      const bc = b.colors;
+      out.colors = { primary: color(bc.primary, pc.primary || '#1d4ed8'), secondary: color(bc.secondary, pc.secondary || '#ffffff'), text: color(bc.text, pc.text || '#ffffff') };
+      // auto: the colour the panel read from the logo; manual: the operator's (primary)
+      const mode = bc.mode !== undefined ? bc.mode : pc.mode;
+      if (mode === 'auto' || mode === 'manual') out.colors.mode = mode;
+      const auto = bc.auto !== undefined ? bc.auto : pc.auto;
+      if (G.hex(auto, null)) out.colors.auto = G.hex(auto, null);
+      const pal = Array.isArray(bc.palette) ? bc.palette : pc.palette;
+      if (Array.isArray(pal)) out.colors.palette = pal.map((x) => G.hex(x, null)).filter(Boolean).slice(0, 6);
     }
+    if (b.logoBg !== undefined) out.logoBg = G.logoBg(b.logoBg);
+    if (b.logoMeta !== undefined) out.logoMeta = G.cleanLogoMeta(b.logoMeta);
     return out;
   }
   app.get('/api/football/mine', route(async (req, res, user, c) => {
@@ -310,6 +324,7 @@ module.exports = function setupFootballGraphics(deps) {
       const logo = cleanImage(b.logo, MAX_LOGO_BYTES);
       if (logo === undefined) return res.status(400).json({ success: false, error: 'The logo must be a PNG, JPEG or WebP under 600 KB' });
       f.logo = logo; f.logoV = (r.t.logoV || 0) + 1;
+      if (!logo) f.logoMeta = null;
     }
     if (f.shortName === '') f.shortName = abbr(f.name || r.t.name);
     f.updatedAt = Date.now();
@@ -625,7 +640,10 @@ module.exports = function setupFootballGraphics(deps) {
       title: str(b.title, 80), venue: str(b.venue, 80), competition: { name: str(b.competition, 60), logo: null, logoV: 0 },
       teamA, teamB, score: G.cleanScore({}), clock: G.cleanClock({ half: b.half }), air: G.idle(0),
       lineups: { A: G.cleanLineup({ formation: ta && ta.formation }), B: G.cleanLineup({ formation: tb && tb.formation }) },
-      style: cleanStyle(b.style), createdAt: Date.now(), updatedAt: Date.now()
+      style: cleanStyle(b.style), createdAt: Date.now(), updatedAt: Date.now(),
+      kickoffDate: /^\d{4}-\d{2}-\d{2}$/.test(String(b.kickoffDate || '')) ? String(b.kickoffDate) : '',
+      kickoffTime: /^([01]\d|2[0-3]):[0-5]\d$/.test(String(b.kickoffTime || '')) ? String(b.kickoffTime) : '',
+      matchNote: str(b.note, 60)
     };
     await c.matches.insertOne(m);
     cache.set(m.matchId, m);
@@ -645,7 +663,11 @@ module.exports = function setupFootballGraphics(deps) {
       const set = {};
       if (b.title !== undefined) set.title = str(b.title, 80);
       if (b.venue !== undefined) set.venue = str(b.venue, 80);
-      if (b.competition !== undefined) set.competition = Object.assign({}, m.competition || {}, { name: str(b.competition, 60) });
+      if (b.competition !== undefined) set.competition = Object.assign({}, set.competition || m.competition || {}, { name: str(b.competition, 60) });
+      if (b.emblemBg !== undefined) set.competition = Object.assign({}, set.competition || m.competition || {}, { logoBg: G.logoBg(b.emblemBg) });
+      if (b.kickoffDate !== undefined) set.kickoffDate = /^\d{4}-\d{2}-\d{2}$/.test(String(b.kickoffDate)) ? String(b.kickoffDate) : '';
+      if (b.kickoffTime !== undefined) set.kickoffTime = /^([01]\d|2[0-3]):[0-5]\d$/.test(String(b.kickoffTime)) ? String(b.kickoffTime) : '';
+      if (b.note !== undefined) set.matchNote = str(b.note, 60);
       if (b.style !== undefined) set.style = cleanStyle(Object.assign({}, m.style || {}, b.style || {}));
       for (const side of ['A', 'B']) {
         const k = 'team' + side;
@@ -705,7 +727,7 @@ module.exports = function setupFootballGraphics(deps) {
     if (logo === undefined) return res.status(400).json({ success: false, error: 'The emblem must be a PNG, JPEG or WebP under 600 KB' });
     const m = await serial(r0.m.matchId, async () => {
       const mm = await loadMatch(c, r0.m.matchId);
-      const comp = Object.assign({}, mm.competition || {}, { logo, logoV: ((mm.competition && mm.competition.logoV) || 0) + 1 });
+      const comp = Object.assign({}, mm.competition || {}, { logo, logoV: ((mm.competition && mm.competition.logoV) || 0) + 1, logoMeta: logo ? G.cleanLogoMeta(req.body && req.body.meta) : null });
       await saveMatch(c, mm, { competition: comp });
       return mm;
     });
@@ -775,6 +797,8 @@ module.exports = function setupFootballGraphics(deps) {
       return null;
     };
     const d = Object.assign({}, data);
+    // the match introduction shows both teams and no player
+    if (scene === 'intro') return m.teamA && m.teamB ? { data: d } : { error: 'Choose both teams first (Match setup)' };
     if (!m['team' + d.team]) return { error: `Choose the ${d.team === 'A' ? 'home' : 'away'} team first` };
     if (scene === 'lineup') {
       const lu = view.lineups[d.team];
@@ -870,6 +894,23 @@ module.exports = function setupFootballGraphics(deps) {
     }
   }
 
+  /* ---------- an output's own measurements (how smoothly it draws, in vMix / OBS) ---------- */
+  function cleanDiag(d) {
+    if (!d || typeof d !== 'object') return null;
+    const n = (v, lo, hi) => { const x = Number(v); return isFinite(x) ? Math.max(lo, Math.min(hi, Math.round(x * 10) / 10)) : null; };
+    const clockIn = d.clock && typeof d.clock === 'object' ? d.clock : {};
+    return {
+      state: ['measuring', 'done', 'live'].includes(d.state) ? d.state : 'done',
+      sec: n(d.sec, 0, 600), frames: n(d.frames, 0, 1e6), fps: n(d.fps, 0, 1000), fpsMin: n(d.fpsMin, 0, 1000), hz: n(d.hz, 0, 1000),
+      p50: n(d.p50, 0, 1e5), p95: n(d.p95, 0, 1e5), p99: n(d.p99, 0, 1e5), maxMs: n(d.maxMs, 0, 1e6),
+      janks: n(d.janks, 0, 1e6), longTasks: n(d.longTasks, 0, 1e6), longTaskMs: n(d.longTaskMs, 0, 1e7), loafs: n(d.loafs, 0, 1e6),
+      memMb: n(d.memMb, 0, 1e5), chrome: str(d.chrome, 24), gpu: str(d.gpu, 140), software: d.software === true ? true : d.software === false ? false : null,
+      w: n(d.w, 0, 10000), h: n(d.h, 0, 10000), dpr: n(d.dpr, 0, 10), cores: n(d.cores, 0, 512), hidden: d.hidden === true,
+      clock: { errMs: n(clockIn.errMs, 0, 1e6), rttMs: n(clockIn.rttMs, 0, 1e6), lateP95: n(clockIn.lateP95, 0, 1e6), lateMax: n(clockIn.lateMax, 0, 1e6) },
+      errors: Array.isArray(d.errors) ? d.errors.slice(0, 3).map((e) => str(e, 160)) : [], at: Date.now()
+    };
+  }
+
   /* ---------- what the outputs really show (fg:output) ---------- */
   const outputs = new Map();   // matchId → Map(socketId → report)
   function publicOutputs(matchId) {
@@ -934,6 +975,23 @@ module.exports = function setupFootballGraphics(deps) {
         reply(await handler(c, user, d && typeof d === 'object' ? d : {}));
       } catch (e) { log('socket error', e.stack || e); reply({ ok: false, error: 'Not done — try again', retry: true }); }
     };
+    // the server's time for a round trip (panels and overlays keep their match clock on it)
+    let pings = 0, pingWin = 0;
+    socket.on('fg:time', (d, fn) => {
+      const t = Date.now();
+      if (t - pingWin > 10000) { pingWin = t; pings = 0; }
+      if (++pings > 40) return;   // far more than any page asks for
+      ack(fn)({ now: Date.now() });
+    });
+    // the panel asks its overlays to measure how smoothly they draw (and say so)
+    socket.on('fg:diag', managed(async (c, user, d) => {
+      const m = await loadMatch(c, d.matchId);
+      if (!m) return { ok: false, error: 'Match not found' };
+      if (!canManage(user, m)) return { ok: false, error: 'That is not your match' };
+      const sec = Math.max(5, Math.min(60, Math.round(Number(d.sec) || 15)));
+      nsp.to(room(m.matchId)).emit('fg:diag', { matchId: m.matchId, sec, at: Date.now() });
+      return { ok: true, sec };
+    }));
     socket.on('fg:cmd', managed((c, user, d) => command(c, user, d.matchId, d.cmd)));
     socket.on('fg:score', managed((c, user, d) => scoreCommand(c, user, d.matchId, d.cmd)));
     socket.on('fg:clock', managed((c, user, d) => clockCommand(c, user, d.matchId, d.cmd)));
@@ -950,7 +1008,8 @@ module.exports = function setupFootballGraphics(deps) {
         gfxId: idx(d.gfxId), scene: G.SCENES[d.scene] ? d.scene : null, gfxState: OUTPUT_STATES.includes(d.gfxState) ? d.gfxState : 'IDLE',
         playerId: idx(d.playerId), video: ['playing', 'paused', 'loading', 'none', 'error'].includes(d.video) ? d.video : null,
         failed: d.failed && typeof d.failed === 'object' ? { id: idx(d.failed.id), error: str(d.failed.error, 160) } : null,
-        airSeq: num(d.airSeq, null), w: num(d.w, null), h: num(d.h, null), at: Date.now()
+        airSeq: num(d.airSeq, null), w: num(d.w, null), h: num(d.h, null), at: Date.now(),
+        diag: cleanDiag(d.diag)
       };
       let mm = outputs.get(matchId);
       if (!mm) outputs.set(matchId, mm = new Map());

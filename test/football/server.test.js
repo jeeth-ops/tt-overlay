@@ -311,6 +311,67 @@ const U = { op1: { uid: 'u-fg-op1', email: 'op1@example.test', email_verified: t
     r = await cmd({ action: 'clear' });
     ok('clear: the graphic and the scoreboard leave the first match', r.ok && r.air.sb.layout === null && r.air.gfx === null, r.air);
 
+    head('TEAM COLOURS AND LOGOS — an old team unchanged, automatic or the operator’s own');
+    let tv = (await api(port, 't1', 'GET', `/api/football/teams/${TB}`)).team;
+    ok('a team saved with a colour before colour modes keeps it (manual), its logo on white', tv.colors.mode === 'manual' && tv.colors.primary === '#c8102e' && tv.colors.manual === '#c8102e' && tv.logoBg === '#ffffff', { colors: tv.colors, logoBg: tv.logoBg });
+    const views2 = listen(ovl2, 'fg:view');
+    r = await call('t1', 'PUT', `/api/football/teams/${TB}`, { colors: { primary: '#c8102e', secondary: '#ffd100', text: '#ffffff', mode: 'auto', auto: '#6A1B9A', palette: ['#6a1b9a', '#f4c20d', 'nope'] }, logoBg: 'none', logoMeta: { w: 512, h: 205, trim: [0.05, 0.05, 0.9, 0.9], bg: null, alpha: true } });
+    tv = r.json && r.json.team;
+    ok('Automatic: the colour read from the logo is used, the operator’s own is kept for later', r.status === 200 && tv.colors.mode === 'auto' && tv.colors.primary === '#6a1b9a' && tv.colors.manual === '#c8102e' && tv.colors.palette.join() === '#6a1b9a,#f4c20d', tv && tv.colors);
+    ok('…the logo’s box (None) and its shape are stored', tv.logoBg === 'none' && tv.logoMeta && tv.logoMeta.w === 512 && tv.logoMeta.h === 205 && tv.logoMeta.alpha === true && tv.logoMeta.trim[2] === 0.9, tv && { logoBg: tv.logoBg, logoMeta: tv.logoMeta });
+    const vB = await until(() => views2.find((x) => x.view.teams.B.colors.primary === '#6a1b9a'));
+    ok('…every overlay of a match with the team is told (new colour, no-box logo)', !!vB && vB.view.teams.B.logoBg === 'none' && vB.view.teams.B.logoMeta.w === 512);
+    r = await call('t1', 'PUT', `/api/football/teams/${TB}`, { colors: { primary: '#0b6e4f', secondary: '#ffd100', mode: 'manual', auto: '#6a1b9a', palette: ['#6a1b9a', '#f4c20d'] } });
+    ok('Manual: the operator’s colour wins; the logo’s is remembered for Reset to automatic', r.status === 200 && r.json.team.colors.primary === '#0b6e4f' && r.json.team.colors.auto === '#6a1b9a' && r.json.team.colors.mode === 'manual', r.json && r.json.team && r.json.team.colors);
+    r = await call('t1', 'PUT', `/api/football/teams/${TB}`, { name: 'Northbridge United' });
+    ok('a save that does not touch the colours leaves them as they are', r.status === 200 && r.json.team.colors.primary === '#0b6e4f' && r.json.team.logoBg === 'none', r.json && r.json.team && r.json.team.colors);
+    r = await call('t1', 'PUT', `/api/football/teams/${TB}`, { logo: null, colors: { primary: '#0b6e4f', secondary: '#ffd100', mode: 'manual', auto: null, palette: [] } });
+    ok('the logo removed: its shape and its colours go with it, the colour in use stays', r.status === 200 && !r.json.team.logo && r.json.team.logoMeta === null && r.json.team.colors.auto === null && r.json.team.colors.palette.length === 0 && r.json.team.colors.primary === '#0b6e4f', r.json && r.json.team);
+    r = await call('t1', 'PUT', `/api/football/teams/${TB}`, { logoBg: 'url(javascript:x)', colors: { primary: 'red; background:url(x)', mode: 'weird' } });
+    ok('colours and backgrounds are colours only (nothing else gets into a style)', r.status === 200 && /^#[0-9a-f]{6}$/.test(r.json.team.colors.primary) && r.json.team.logoBg === '#ffffff' && r.json.team.colors.mode === 'manual', r.json && r.json.team && { c: r.json.team.colors, bg: r.json.team.logoBg });
+
+    head('MATCH DETAILS AND THE COMPETITION EMBLEM');
+    r = await call('t1', 'PUT', `/api/football/matches/${S.matchId}`, { kickoffDate: '2026-12-20', kickoffTime: '19:30', note: '  Matchday 17  ', emblemBg: 'none' });
+    ok('kick-off date and time, a description, the emblem’s box: stored', r.status === 200 && r.json.match.kickoff.date === '2026-12-20' && r.json.match.kickoff.time === '19:30' && r.json.match.note === 'Matchday 17' && r.json.match.competition.logoBg === 'none', r.json && r.json.match && { k: r.json.match.kickoff, n: r.json.match.note, c: r.json.match.competition });
+    r = await call('t1', 'PUT', `/api/football/matches/${S.matchId}`, { kickoffDate: '20/12/2026', kickoffTime: '25:00' });
+    ok('a date or time not written as one is not kept', r.status === 200 && r.json.match.kickoff.date === '' && r.json.match.kickoff.time === '', r.json && r.json.match && r.json.match.kickoff);
+    r = await call('t1', 'PUT', `/api/football/matches/${S.matchId}/competition-logo`, { logo: 'data:image/png;base64,' + fs.readFileSync(media.flagA).toString('base64'), meta: { w: 300, h: 200, trim: [0, 0, 1, 1], alpha: false } });
+    view = (await api(port, 't1', 'GET', `/api/football/matches/${S.matchId}`)).match;
+    ok('the competition emblem keeps its shape (a wide emblem gets a wide box)', r.status === 200 && view.competition.logo && view.competition.logoMeta && view.competition.logoMeta.w === 300 && view.competition.logoMeta.h === 200, view.competition);
+
+    head('THE MATCH INTRODUCTION');
+    const m4 = (await api(port, 't1', 'POST', '/api/football/matches', { title: 'One team', teamA: TA })).match;
+    r = await cmd({ action: 'take', scene: 'intro', data: { then: 'none' } }, m4.matchId);
+    ok('only one team chosen: refused, saying where to choose them', r.ok === false && /Choose both teams first/.test(r.error), r);
+    const pre = (await api(port, 't1', 'GET', `/api/football/matches/${S.matchId}`)).match;
+    r = await cmd({ action: 'take', scene: 'intro', data: { then: 'large', pace: 'quick', team: 'A' } });
+    ok('both teams: on air, with what comes after it and its pace', r.ok && r.air.gfx.scene === 'intro' && r.air.gfx.data.then === 'large' && r.air.gfx.data.pace === 'quick' && !('team' in r.air.gfx.data) && r.air.sb.layout === 'large', r.air);
+    await cmd({ action: 'stop', id: r.air.gfx.id });
+    await sleep(200);
+    const post = (await api(port, 't1', 'GET', `/api/football/matches/${S.matchId}`)).match;
+    ok('…the score and the clock are as they were', JSON.stringify(post.score) === JSON.stringify(pre.score) && post.clock.rev === pre.clock.rev && post.clock.running === pre.clock.running, { pre: [pre.score, pre.clock], post: [post.score, post.clock] });
+
+    head('THE SERVER’S TIME OVER THE SOCKET; THE vMix CHECK');
+    const t0 = Date.now();
+    r = await ovl2.emitAck('fg:time', {});
+    ok('a round trip for the time: the server’s clock, answered at once (any page may ask)', r && Math.abs(r.now - Date.now()) < 1000 && Date.now() - t0 < 1000, r);
+    const pong = await Promise.all(Array.from({ length: 45 }, () => Promise.race([ovl2.emitAck('fg:time', {}).then(() => 1), sleep(1500).then(() => 0)])));
+    ok('…but not without limit (40 every 10 s)', pong.reduce((a, b) => a + b, 0) <= 40, pong.reduce((a, b) => a + b, 0));
+    const asked = listen(ovl2, 'fg:diag');
+    r = await ovl2.emitAck('fg:diag', { matchId: S.matchId, sec: 15 });
+    ok('an overlay cannot start a measurement', r.ok === false && r.code === 'LOGIN_REQUIRED', r);
+    r = await stranger.emitAck('fg:diag', { matchId: S.matchId, sec: 15 });
+    ok('…nor another operator', r.ok === false, r);
+    r = await mgr.emitAck('fg:diag', { matchId: S.matchId, sec: 999 });
+    const got = await until(() => asked.find((x) => x.matchId === S.matchId));
+    ok('the operator asks: every overlay of the match is told to measure (5–60 s)', r.ok && r.sec === 60 && !!got && got.sec === 60, { r, got });
+    const nOut = outs.length;
+    ovl2.emit('fg:output', { matchId: S.matchId, outputId: 'program1', sb: 'compact', sbState: 'VISIBLE', w: 1920, h: 1080,
+      diag: { state: 'done', sec: 15, frames: 899, fps: 59.93, fpsMin: 58, hz: 60, p50: 16.7, p95: 16.9, p99: 17.2, maxMs: 33.4, janks: 1, chrome: '103.0.5060.134', gpu: 'Google SwiftShader '.repeat(20), software: true, cores: 8, clock: { errMs: 3, lateP95: 4 }, errors: ['x'.repeat(500)], evil: '<script>' } });
+    o = await until(() => outs.slice(nOut).find((x) => x.outputs.some((y) => y.diag)));
+    const dg = o && o.outputs.find((y) => y.diag).diag;
+    ok('…its real numbers come back to the panel, cleaned (fps, frame times, Chrome version, CPU drawing)', !!dg && dg.fps === 59.9 && dg.hz === 60 && dg.chrome === '103.0.5060.134' && dg.software === true && dg.gpu.length <= 140 && dg.errors[0].length <= 160 && !('evil' in dg) && dg.clock.errMs === 3, dg);
+
     head('PAGES');
     g = await get(port, '/football-graphics');
     ok('the panel page (never cached)', g.status === 200 && /text\/html/.test(g.headers['content-type']) && /football-graphics-panel\.js/.test(g.buf.toString()) && /no-cache|no-store/.test(g.headers['cache-control'] || ''), { status: g.status, cc: g.headers['cache-control'] });
