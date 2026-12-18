@@ -249,7 +249,7 @@
           const g = c.getContext('2d');
           g.drawImage(img, 0, 0, c.width, c.height);
           const a = G.analyseLogo(g.getImageData(0, 0, c.width, c.height).data, c.width, c.height);
-          resolve(a ? { meta: G.cleanLogoMeta({ w: w0, h: h0, trim: a.trim, bg: a.bg, alpha: a.alpha }), palette: a.palette, auto: a.auto } : null);
+          resolve(a ? { meta: G.cleanLogoMeta({ w: w0, h: h0, trim: a.trim, bg: a.bg, alpha: a.alpha }), palette: a.palette, auto: a.auto, rimLight: a.rimLight || 0 } : null);
         } catch (e) { resolve(null); }   // a picture this page may not read
       };
       img.onerror = () => resolve(null);
@@ -303,12 +303,12 @@
     requestAnimationFrame(() => { scrim.classList.add('show'); const f = scrim.querySelector('[autofocus]'); if (f) f.focus(); });
     return { el: scrim.querySelector('.sheet'), close };
   }
-  function confirmBox(title, text, okLabel, danger) {
+  function confirmBox(title, text, okLabel, danger, cancelLabel) {
     return new Promise((resolve) => {
       let yes = false;
       const s = sheet(title, `<p style="margin:0;color:var(--text2)">${esc(text)}</p>`, {
         noClose: true,
-        foot: `<button class="btn" type="button" data-close>Cancel</button><button class="btn ${danger ? 'danger' : 'primary'}" type="button" data-ok>${esc(okLabel || 'OK')}</button>`,
+        foot: `<button class="btn" type="button" data-close>${esc(cancelLabel || 'Cancel')}</button><button class="btn ${danger ? 'danger' : 'primary'}" type="button" data-ok>${esc(okLabel || 'OK')}</button>`,
         onClose: () => resolve(yes)
       });
       s.el.querySelector('[data-ok]').addEventListener('click', () => { yes = true; s.close(); });
@@ -349,9 +349,38 @@
   }
   // a logo as the graphics draw it: its empty margin left out, its own shape, the same visual weight
   // in its box (boxAr wide), on the box's background — white, a colour, or none (the board shows through)
+  /* the Outline look, drawn by the same code as the graphics (G.outlineLogo),
+     once per logo: a preview shows the logo on nothing until it is ready,
+     then its picture is swapped in where it stands */
+  const outlines = new Map();   // url|trim -> { src, pad } | 'busy' | 'no'
+  function outlineFor(url, t) {
+    const key = url + '|' + t.join(',');
+    if (outlines.has(key)) return outlines.get(key);
+    outlines.set(key, 'busy');
+    const img = new Image();
+    img.onload = () => {
+      let o = 'no';
+      try {
+        const r = G.outlineLogo(img, t, (w, h) => { const c = document.createElement('canvas'); c.width = w; c.height = h; return c; });
+        if (r) o = { src: r.canvas.toDataURL('image/png'), pad: r.pad };
+      } catch (e) { o = 'no'; }   // a picture this page may not read
+      outlines.set(key, o);
+      if (o !== 'no') document.querySelectorAll('img[data-ol]').forEach((im) => { if (im.getAttribute('data-ol') === key) placeOutline(im, o); });
+    };
+    img.onerror = () => outlines.set(key, 'no');
+    img.src = url;
+    return 'busy';
+  }
+  function placeOutline(im, o) {
+    const w = +im.getAttribute('data-w'), h = +im.getAttribute('data-h');
+    im.src = o.src;
+    Object.assign(im.style, { left: (-o.pad[0] * w).toFixed(1) + 'px', top: (-o.pad[1] * h).toFixed(1) + 'px', width: (w * (1 + 2 * o.pad[0])).toFixed(1) + 'px', height: (h * (1 + 2 * o.pad[1])).toFixed(1) + 'px' });
+    im.removeAttribute('data-ol');
+  }
   function logoPreview(url, meta, bg, fb, px, boxAr, k) {
     px = px || 64; boxAr = boxAr || 1; k = k || 0.66;
-    const bw = Math.round(px * boxAr), none = bg === 'none';
+    const ol = bg === 'outline';
+    const bw = Math.round(px * boxAr), none = bg === 'none' || ol;
     const style = `width:${bw}px;height:${px}px;border-radius:${Math.round(px * 0.22)}px;` + (none ? '' : `background:${esc(G.logoBg(bg))};`);
     if (!url) {
       const c = (fb && fb.color) || '#3a3f4b';
@@ -360,19 +389,70 @@
     let inner;
     if (meta && meta.w && meta.h) {
       const t = meta.trim || [0, 0, 1, 1], ar = (meta.w * t[2]) / (meta.h * t[3]);
-      const f = G.logoFit(bw, px, ar, k), W = f.w / t[2], H = f.h / t[3];
-      inner = `<span class="lfit" style="left:${((bw - f.w) / 2).toFixed(1)}px;top:${((px - f.h) / 2).toFixed(1)}px;width:${f.w}px;height:${f.h}px">` +
-        `<img src="${esc(url)}" alt="" style="width:${W.toFixed(1)}px;height:${H.toFixed(1)}px;left:${(-t[0] * W).toFixed(1)}px;top:${(-t[1] * H).toFixed(1)}px"></span>`;
+      const room = none ? G.LOGO_ROOM : 1;   // as the graphics fit a logo with no box
+      const f = G.logoFit(bw * room, px * room, ar, k / (room * room)), W = f.w / t[2], H = f.h / t[3];
+      const o = ol ? outlineFor(url, t) : null;
+      const pic = o && o.src
+        ? `<img src="${esc(o.src)}" alt="" style="left:${(-o.pad[0] * f.w).toFixed(1)}px;top:${(-o.pad[1] * f.h).toFixed(1)}px;width:${(f.w * (1 + 2 * o.pad[0])).toFixed(1)}px;height:${(f.h * (1 + 2 * o.pad[1])).toFixed(1)}px">`
+        : `<img src="${esc(url)}" alt="" style="width:${W.toFixed(1)}px;height:${H.toFixed(1)}px;left:${(-t[0] * W).toFixed(1)}px;top:${(-t[1] * H).toFixed(1)}px"` +
+          (o === 'busy' ? ` data-ol="${esc(url + '|' + t.join(','))}" data-w="${f.w}" data-h="${f.h}"` : '') + '>';
+      inner = `<span class="lfit" style="left:${((bw - f.w) / 2).toFixed(1)}px;top:${((px - f.h) / 2).toFixed(1)}px;width:${f.w}px;height:${f.h}px">${pic}</span>`;
     } else {   // not read yet: kept whole in a square of the same weight
       const f = G.logoFit(bw, px, 1, k);
       inner = `<img class="ctn" src="${esc(url)}" alt="" style="width:${f.w}px;height:${f.h}px">`;
     }
-    return `<span class="lgp${none ? ' see' : ''}" style="${style}">${inner}</span>`;
+    return `<span class="lgp${none ? ' see' : ''}${ol ? ' ol' : ''}" style="${style}">${inner}</span>`;
   }
   // the emblem's box on the board: wider for a wide mark, as the overlay draws it
   const embAr = (meta) => { const t = meta && meta.trim ? meta.trim : [0, 0, 1, 1]; const ar = meta && meta.w && meta.h ? (meta.w * t[2]) / (meta.h * t[3]) : 1; return Math.max(1, Math.min(1.75, ar * 0.85)); };
-  // a background choice → the stored value (white, a colour, none)
-  const bgKind = (v) => (v === 'none' ? 'none' : String(v || '#ffffff').toLowerCase() === '#ffffff' ? 'white' : 'colour');
+  // a background choice → the stored value (white, a colour, outline, none)
+  const bgKind = (v) => (v === 'none' || v === 'outline' ? v : String(v || '#ffffff').toLowerCase() === '#ffffff' ? 'white' : 'colour');
+  const BG_CHOICES = [['white', 'White'], ['colour', 'Colour'], ['outline', 'Outline'], ['none', 'None']];
+  // a see-through logo just uploaded: the Outline look, unless a look other than the default was chosen
+  const seeThrough = (meta) => !!(meta && meta.alpha && !meta.bg);
+  // the look a see-through logo gets by itself: the Outline — or None when its own
+  // edge is mostly white (white lettering would run into a white line). Only in
+  // place of the default White box, unless its background was just taken out.
+  const lookFor = (a, cur, cut) => (!a || !seeThrough(a.meta) || (!cut && bgKind(cur) !== 'white') ? cur : a.rimLight >= 0.35 ? 'none' : 'outline');
+  const LOOK_NAME = { none: 'None', outline: 'Outline' };
+  /* a logo saved on its own plain or shaded background (a screenshot, a logo cut
+     from a poster): G.removeGround takes that background out, edges inwards, and
+     the result is a PNG with a see-through background — null when the picture
+     has no such background (it is see-through already, or its colour running to
+     the edges is the design: a flag, a tile) */
+  function cutGround(src) {
+    return new Promise((resolve) => {
+      const img = new Image();
+      img.onload = () => {
+        try {
+          const w = img.naturalWidth, h = img.naturalHeight;
+          if (!w || !h) { resolve(null); return; }
+          const k = Math.min(1, 512 / Math.max(w, h)), c = document.createElement('canvas');
+          c.width = Math.max(1, Math.round(w * k)); c.height = Math.max(1, Math.round(h * k));
+          const g = c.getContext('2d');
+          g.drawImage(img, 0, 0, c.width, c.height);
+          const d = g.getImageData(0, 0, c.width, c.height), r = G.removeGround(d.data, c.width, c.height);
+          if (!r) { resolve(null); return; }
+          d.data.set(r.px);
+          g.putImageData(d, 0, 0);
+          const u = c.toDataURL('image/png');
+          resolve(u.indexOf('data:image/png') === 0 && bytesOf(u) <= 580 * 1024 ? u : null);
+        } catch (e) { resolve(null); }   // a picture this page may not read
+      };
+      img.onerror = () => resolve(null);
+      img.src = src;
+    });
+  }
+  // a new picture with its own background: asked once whether to take it out
+  async function offerCut(d) {
+    const cut = await cutGround(d);
+    if (!cut) return { d, cut: false };
+    const yes = await confirmBox('Remove the logo’s background?',
+      'This picture has its own plain or shaded background round the logo, right to its edges (like a screenshot). Remove it and only the logo shows: on the graphics it stands on the board itself, with no box or rectangle round it.',
+      'Remove background', false, 'Keep it');
+    return yes ? { d: cut, cut: true } : { d, cut: false };
+  }
+  const NO_GROUND = 'There is no plain background round this logo to take out — its colour at the edges is part of the design. A PNG with a see-through background works best.';
   function face(p, color) {
     const c = color || '#3a3f4b';
     return `<div class="face" style="background:${esc(c)};color:${inkOf(c)}">${p.photo ? `<img src="${esc(p.photo)}" alt="" loading="lazy">` : esc(p.number || initials(p.name))}</div>`;
@@ -1245,11 +1325,13 @@
       ${row('Venue', `<input type="text" data-s="venue" value="${esc(v.venue)}" maxlength="80" placeholder="Optional">`)}
       ${row('', '<button class="btn primary sm" type="button" data-act="match-save">Save details</button>')}
       ${row('Competition emblem', (comp.logo ? `<span class="lgstage">${logoPreview(comp.logo, comp.logoMeta, comp.logoBg, null, 52, embAr(comp.logoMeta), 0.62)}</span>` : '<span class="crest big">—</span>') +
-        `<button class="btn sm" type="button" data-act="emblem-up">${comp.logo ? 'Change' : 'Upload'}</button>${comp.logo ? '<button class="btn sm" type="button" data-act="emblem-del">Remove</button>' : ''}`,
-        'In the middle of the scoreboard and above the VS of the match introduction. A wide one gets a wider box — never cropped. Without one, the AllSportsLive mark is used.')}
-      ${comp.logo ? row('Emblem background', seg(null, [['white', 'White'], ['colour', 'Colour'], ['none', 'None']], bgKind(comp.logoBg), '', 'emblem-bg') +
+        `<button class="btn sm" type="button" data-act="emblem-up">${comp.logo ? 'Change' : 'Upload'}</button>${comp.logo ? '<button class="btn sm" type="button" data-act="emblem-del">Remove</button>' : ''}` +
+        (comp.logo && !(comp.logoMeta && comp.logoMeta.alpha) ? '<button class="btn sm" type="button" data-act="emblem-cut">Remove background</button>' : ''),
+        'In the middle of the scoreboard and on the centre line of the match introduction. A wide one gets a wider box — never cropped. Without one, the AllSportsLive mark is used.')}
+      ${comp.logo ? row('Emblem background', seg(null, BG_CHOICES, bgKind(comp.logoBg), '', 'emblem-bg') +
         (bgKind(comp.logoBg) === 'colour' ? `<input type="color" data-act="emblem-bgc" value="${esc(comp.logoBg)}" aria-label="Emblem background colour">` : ''),
-        comp.logoMeta && comp.logoMeta.bg && bgKind(comp.logoBg) === 'none' ? 'This picture has its own plain background, which still shows with None — its pixels are never changed. A PNG with a see-through background avoids it.' : 'The box the emblem sits in. None lets the board show through a see-through PNG.') : ''}
+        comp.logoMeta && comp.logoMeta.bg && (bgKind(comp.logoBg) === 'none' || bgKind(comp.logoBg) === 'outline') ? 'This picture has its own plain background, which still shows with ' + (bgKind(comp.logoBg) === 'none' ? 'None' : 'Outline') + '. Remove background (above) takes it out.'
+          : 'The box the emblem sits in. Outline: no box — the emblem in its own shape with a thin white line round it. None lets the board show through a see-through PNG.') : ''}
     </div>
     <div class="group"><div class="gh"><h3>vMix check</h3></div>
       ${row('Measure', '<button class="btn sm tint" type="button" data-act="diag-run" data-v="15">Measure for 15 s</button><button class="btn sm" type="button" data-act="diag-run" data-v="60">60 s</button>',
@@ -1589,12 +1671,26 @@
     pickFile(LOGO_TYPES, async (f) => {
       let d;
       try { d = await readImage(f, 512, 580 * 1024, true); } catch (e) { toast(e.message, 'err'); return; }
-      const a = await analyseImage(d);
-      const r = await api('PUT', '/api/football/matches/' + mid() + '/competition-logo', { logo: d, meta: a ? a.meta : null });
-      if (!r.ok) { toast(errOf(r), 'err'); return; }
-      setView(r.json.match);
-      toast('Competition emblem saved', 'ok');
+      const o = await offerCut(d);
+      await saveEmblem(o.d, o.cut);
     });
+  }
+  // a new emblem picture, and the look a see-through one gets by itself
+  async function saveEmblem(d, cut) {
+    const a = await analyseImage(d);
+    const r = await api('PUT', '/api/football/matches/' + mid() + '/competition-logo', { logo: d, meta: a ? a.meta : null });
+    if (!r.ok) { toast(errOf(r), 'err'); return; }
+    setView(r.json.match);
+    const cur = (r.json.match.competition || {}).logoBg || '#ffffff', look = lookFor(a, cur, cut);
+    if (look !== cur) await emblemBg(look);
+    toast('Competition emblem saved' + (cut ? ', its background removed' : '') + (look !== cur ? ' — Emblem background: ' + LOOK_NAME[look] : ''), 'ok');
+  }
+  async function emblemCut(el) {
+    const comp = S.view.competition || {};
+    if (!comp.logo) return;
+    const cut = await busy(el, () => cutGround(comp.logo));
+    if (!cut) { toast(NO_GROUND, 'err'); return; }
+    await busy(el, () => saveEmblem(cut, true));
   }
   async function emblemBg(v) {
     const r = await api('PUT', '/api/football/matches/' + mid(), { emblemBg: v });
@@ -1715,11 +1811,12 @@
       case 'match-save': case 'details-save': return saveMatchDetails(el);
       case 'emblem-bg': {
         const cur = (S.view.competition || {}).logoBg || '#ffffff';
-        return emblemBg(v === 'white' ? '#ffffff' : v === 'none' ? 'none' : bgKind(cur) === 'colour' ? cur : '#0b1017');
+        return emblemBg(v === 'white' ? '#ffffff' : v === 'none' || v === 'outline' ? v : bgKind(cur) === 'colour' ? cur : '#0b1017');
       }
       case 'emblem-bgc': return emblemBg(el.value);
       case 'diag-run': return busy(el, () => runDiag(+v || 15));
       case 'emblem-up': return emblemUp();
+      case 'emblem-cut': return emblemCut(el);
       case 'emblem-del': return emblemDel(el);
       case 'team-pick': return pickTeam(v, el);
       case 'team-edit': { const t = teamOf(v); if (t.teamId) teamSheet(t.teamId, () => refreshMine()); return null; }
@@ -1809,15 +1906,16 @@
       const eff = mode === 'auto' ? form.auto : form.primary;
       const bk = bgKind(form.logoBg), tag = String(form.shortName || initials(form.name) || '?').toUpperCase();
       const chips = (form.palette || []).map((c) => `<button type="button" class="chipc${c === eff ? ' on' : ''}" data-ts="pal" data-v="${esc(c)}" style="background:${esc(c)}" title="Use ${esc(c)}" aria-label="Use ${esc(c)}"></button>`).join('');
-      const ownBg = lg && bk === 'none' && lm && lm.bg;
+      const ownBg = lg && (bk === 'none' || bk === 'outline') && lm && lm.bg;
       body.querySelector('[data-ts-look]').innerHTML = `<div class="group"><div class="gh"><h3>Logo and colours</h3></div>
         ${row('Logo or flag', `<span class="lgstage">${logoPreview(lg, lm, form.logoBg, { color: eff, text: tag }, 64)}</span>` +
-          `<button class="btn sm" type="button" data-ts="logo-up">${lg ? 'Change' : 'Upload'}</button>${lg ? '<button class="btn sm" type="button" data-ts="logo-del">Remove</button>' : ''}`,
+          `<button class="btn sm" type="button" data-ts="logo-up">${lg ? 'Change' : 'Upload'}</button>${lg ? '<button class="btn sm" type="button" data-ts="logo-del">Remove</button>' : ''}` +
+          (lg && !(lm && lm.alpha) ? '<button class="btn sm" type="button" data-ts="logo-cut">Remove background</button>' : ''),
           'PNG, JPEG, WebP or SVG. Its empty margin is left out and every logo gets the same visual size in its box — never stretched, never cropped. The same on the scoreboard, the set pieces and the match introduction.')}
-        ${row('Logo background', tsSeg('bg', [['white', 'White'], ['colour', 'Colour'], ['none', 'None']], bk) +
+        ${row('Logo background', tsSeg('bg', BG_CHOICES, bk) +
           (bk === 'colour' ? `<input type="color" data-t="logoBg" value="${esc(form.logoBg)}" aria-label="Logo background colour">` : ''),
-          ownBg ? 'This picture has its own plain background, which still shows with None — its pixels are never changed. A PNG with a see-through background avoids it.'
-            : 'The box the logo sits in. None lets the board show through a see-through PNG.')}
+          ownBg ? 'This picture has its own plain background, which still shows with ' + (bk === 'none' ? 'None' : 'Outline') + '. Remove background (above) takes it out.'
+            : 'The box the logo sits in. Outline: no box — the logo in its own shape with a thin white line round it (chosen by itself for a see-through PNG). None lets the board show through a see-through PNG.')}
         ${row('Team colour', tsSeg('cmode', [['auto', 'Automatic'], ['manual', 'Manual']], mode, (v) => v === 'auto' && !autoOk) +
           `<input type="color" data-t="primary" value="${esc(eff)}" aria-label="Team colour"${mode === 'auto' ? ' disabled' : ''}>` +
           (chips ? `<span class="chips">${chips}</span>` : '') +
@@ -1845,6 +1943,18 @@
         paintLook();
       });
     }
+    // a new picture for the logo (sent with Save): its shape and colours read, the look a see-through one gets
+    async function useLogo(d, cut) {
+      const a = await analyseImage(d);
+      logo = d;
+      meta = a ? a.meta : null;
+      form.palette = a ? a.palette : [];
+      form.auto = a ? a.auto : null;
+      const was = form.logoBg;
+      form.logoBg = lookFor(a, form.logoBg, cut);
+      paintLook();
+      toast('Logo ready' + (cut ? ', its background removed' : '') + (form.logoBg !== was ? ' — Logo background: ' + LOOK_NAME[form.logoBg] : '') + ' — press ' + (team ? 'Save team' : 'Create team'));
+    }
     const LOOK = { primary: 1, secondary: 1, logoBg: 1 };
     const keep = (e) => {
       const k = e.target.getAttribute && e.target.getAttribute('data-t');
@@ -1864,14 +1974,14 @@
           pickFile(LOGO_TYPES, async (f) => {
             let d;
             try { d = await readImage(f, 512, 580 * 1024, true); } catch (err) { toast(err.message, 'err'); return; }
-            const a = await analyseImage(d);
-            logo = d;
-            meta = a ? a.meta : null;
-            form.palette = a ? a.palette : [];
-            form.auto = a ? a.auto : null;
-            paintLook();
-            toast('Logo ready — press ' + (team ? 'Save team' : 'Create team'));
+            const o = await offerCut(d);
+            await useLogo(o.d, o.cut);
           });
+        } else if (what === 'logo-cut') {
+          const cur = logo === undefined ? (team && team.logo) : logo;
+          const cut = cur ? await busy(t, () => cutGround(cur)) : null;
+          if (!cut) { toast(NO_GROUND, 'err'); return; }
+          await useLogo(cut, true);
         } else if (what === 'logo-del') {
           // the team keeps the colour it shows now, as its own
           if (form.mode === 'auto' && form.auto) form.primary = form.auto;
@@ -1880,7 +1990,7 @@
         } else if (what === 'bg') {
           const v = t.getAttribute('data-v');
           const eff = form.mode === 'auto' && form.auto ? form.auto : form.primary;
-          form.logoBg = v === 'white' ? '#ffffff' : v === 'none' ? 'none' : bgKind(form.logoBg) === 'colour' ? form.logoBg : (bgKind(eff) === 'colour' ? eff : '#0b1017');
+          form.logoBg = v === 'white' ? '#ffffff' : v === 'none' || v === 'outline' ? v : bgKind(form.logoBg) === 'colour' ? form.logoBg : (bgKind(eff) === 'colour' ? eff : '#0b1017');
           paintLook();
         } else if (what === 'cmode') { form.mode = t.getAttribute('data-v') === 'auto' ? 'auto' : 'manual'; paintLook(); }
         else if (what === 'pal') { form.primary = t.getAttribute('data-v'); form.mode = 'manual'; paintLook(); }

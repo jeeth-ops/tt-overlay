@@ -295,7 +295,9 @@ ok('the digits on a colour: white on dark red, near-black on yellow (WCAG contra
   for (let i = 0; i < 4096; i++) { const c = '#' + [i >> 8, (i >> 4) & 15, i & 15].map((x) => (x * 17).toString(16).padStart(2, '0')).join(''); worst = Math.min(worst, G.contrast(c, G.inkFor(c))); }
   ok('…and they always read: on any of 4,096 colours at least 4.3 : 1 (WCAG asks 3 : 1 for big bold digits)', worst >= 4.3, worst);
 }
-eq('a logo box: white by default, a colour, or none', [G.logoBg(undefined), G.logoBg('#0B1017'), G.logoBg('none'), G.logoBg('junk')], ['#ffffff', '#0b1017', 'none', '#ffffff']);
+eq('a logo box: white by default, a colour, none, or the Outline look', [G.logoBg(undefined), G.logoBg('#0B1017'), G.logoBg('none'), G.logoBg('outline'), G.logoBg('junk'), G.logoBg('Outline')], ['#ffffff', '#0b1017', 'none', 'outline', '#ffffff', '#ffffff']);
+ok('the Outline look is a thin line (under 4% of the logo) inside the room drawn round it', G.OUTLINE.line > 0 && G.OUTLINE.line < 0.04 && G.OUTLINE.pad > G.OUTLINE.line + G.OUTLINE.blur + G.OUTLINE.drop);
+eq('…and nothing to draw without a picture', [G.outlineLogo(null, null, null), G.outlineLogo({ naturalWidth: 0, naturalHeight: 0 }, null, null)], [null, null]);
 
 head('A LOGO’S OWN PIXELS — trimmed margin, background, colours');
 {
@@ -318,6 +320,42 @@ head('A LOGO’S OWN PIXELS — trimmed margin, background, colours');
   eq('nothing drawn: no colour, nothing trimmed', G.analyseLogo(img(() => T), W, H).auto, null);
   eq('stored facts about a logo are cleaned (a trim inside 0–1)', G.cleanLogoMeta({ w: 300.4, h: 'x', trim: [-1, 0.5, 2, 0.4], bg: 'red', alpha: 1 }), { w: 300, h: 0, trim: [0, 0.5, 1, 0.4], bg: null, alpha: true });
   eq('…and a trim too small to be a picture is ignored', G.cleanLogoMeta({ w: 10, h: 10, trim: [0, 0, 0.01, 1] }).trim, [0, 0, 1, 1]);
+  // how much of a see-through logo's own edge is white (white lettering runs into a white Outline)
+  const ring = (x, y) => (x - 20) * (x - 20) + (y - 20) * (y - 20);
+  a = G.analyseLogo(img((x, y) => (ring(x, y) <= 64 ? WH : ring(x, y) <= 144 ? RED : T)), W, H);
+  ok('a logo with a red edge: little of its edge is white (the Outline suits it)', a.rimLight < 0.1, a.rimLight);
+  a = G.analyseLogo(img((x, y) => (ring(x, y) <= 64 ? RED : ring(x, y) <= 144 ? WH : T)), W, H);
+  ok('a logo with a white edge: most of its edge is white (None suits it)', a.rimLight > 0.9, a.rimLight);
+}
+
+head('A LOGO SAVED ON ITS OWN BACKGROUND — taken out when asked');
+{
+  const W = 120, H = 60;
+  const img = (fn) => { const px = new Uint8ClampedArray(W * H * 4); for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) { const c = fn(x, y); px.set(c, (y * W + x) * 4); } return px; };
+  const at = (px, x, y) => Array.from(px.slice((y * W + x) * 4, (y * W + x) * 4 + 4));
+  // a screenshot: a soft dark shade top to bottom, white lettering and a red ball on it
+  const shade = (y) => [20 + Math.round(y * 1.0), 26 + Math.round(y * 1.1), 38 + Math.round(y * 1.2), 255];
+  const word = (x, y) => x >= 14 && x < 70 && y >= 18 && y < 42 && !(x >= 30 && x < 36 && y >= 24 && y < 36);   // a white block with a hole in it
+  const ball = (x, y) => (x - 92) * (x - 92) + (y - 30) * (y - 30) <= 196;
+  const shot = img((x, y) => (word(x, y) ? [255, 255, 255, 255] : ball(x, y) ? [219, 31, 38, 255] : shade(y)));
+  let r = G.removeGround(shot, W, H);
+  ok('a logo on a soft shaded background: the background is taken out, edges inwards', !!r && at(r.px, 0, 0)[3] === 0 && at(r.px, W - 1, H - 1)[3] === 0 && at(r.px, 4, 50)[3] === 0 && r.removed > 0.5 && r.removed < 0.9, r && r.removed);
+  ok('…the logo itself is untouched: its white and its red stay whole and solid', !!r && at(r.px, 50, 30).join() === '255,255,255,255' && at(r.px, 92, 30).join() === '219,31,38,255', r && [at(r.px, 50, 30), at(r.px, 92, 30)]);
+  ok('…a piece of background closed in by the logo stays (only what reaches the edges goes)', !!r && at(r.px, 32, 30)[3] === 255, r && at(r.px, 32, 30));
+  const a2 = r && G.analyseLogo(r.px, W, H);
+  ok('…it is now see-through, trimmed to the logo, and reads as white-edged (so None, not Outline)', !!a2 && a2.alpha && a2.trim[0] > 0.08 && a2.trim[2] < 0.85 && a2.rimLight > 0.35, a2);
+  const flag = img((x, y) => (y < 20 ? [200, 16, 46, 255] : y < 40 ? [255, 255, 255, 255] : [10, 61, 145, 255]));
+  eq('a flag (stripes to its edges) has no background to take out: it is the design', G.removeGround(flag, W, H), null);
+  const bleed = img((x, y) => ((x - 110) * (x - 110) + (y - 30) * (y - 30) <= 400 ? [219, 31, 38, 255] : shade(y)));
+  eq('a logo that runs off the picture’s edge: left as it is', G.removeGround(bleed, W, H), null);
+  const clear = img((x, y) => (word(x, y) ? [255, 255, 255, 255] : [0, 0, 0, 0]));
+  eq('a picture that is see-through already: nothing to do', G.removeGround(clear, W, H), null);
+  eq('a picture that is all one colour: nothing to keep, left as it is', G.removeGround(img(() => [40, 50, 60, 255]), W, H), null);
+  // the logo's edge, half logo and half background (smoothing), keeps the logo's colour, not a dark fringe
+  const soft = img((x, y) => (word(x, y) ? [255, 255, 255, 255] : x === 13 && y >= 18 && y < 42 ? [138, 141, 147, 255] : ball(x, y) ? [219, 31, 38, 255] : shade(y)));
+  r = G.removeGround(soft, W, H);
+  const e = r && at(r.px, 13, 30);
+  ok('…a half-covered edge pixel becomes the logo’s white, half see-through (no dark fringe)', !!e && e[0] > 240 && e[1] > 240 && e[2] > 240 && e[3] > 80 && e[3] < 200, e);
 }
 {
   const sq = G.logoFit(100, 100, 1), wide = G.logoFit(100, 100, 3), tall = G.logoFit(100, 100, 0.5), wbox = G.logoFit(175, 100, 2.4);

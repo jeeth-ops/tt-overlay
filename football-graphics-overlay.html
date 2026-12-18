@@ -72,6 +72,9 @@ img{display:block}
 #sb .roll b{position:absolute;left:0;top:0;width:100%;height:100%;display:flex;align-items:center;justify-content:center;font-weight:800;line-height:1}
 #sb .sheen{position:absolute;left:0;top:0;width:70%;height:100%;opacity:0;background:linear-gradient(100deg,rgba(255,255,255,0) 15%,rgba(255,255,255,.5) 50%,rgba(255,255,255,0) 85%)}
 #sb .lg.nobg,#sb .emb.nobg{box-shadow:none}
+/* a competition emblem with no box of its own (None, Outline) stands out above and below the bar:
+   it sits on a plate of the board's own colour inside its accent ring, so no pitch shows round it */
+#sb .emb.nobg{background:linear-gradient(180deg,var(--baseHi) 0%,var(--base) 62%,#06090e 100%) !important}
 
 /* ---- large: the match board, bottom centre ---- */
 #sb.L-large .bcL{border-radius:26px 0 0 26px}
@@ -110,6 +113,7 @@ img{display:block}
 .logo{overflow:hidden;background:#fff}
 .logo .lfit{position:absolute;display:block;overflow:hidden}
 .logo .lfit img{position:absolute;display:block;max-width:none;max-height:none}
+.logo.ol,.logo.ol .lfit{overflow:visible}
 .logo.mono{display:flex;align-items:center;justify-content:center;font-weight:800;letter-spacing:.02em;line-height:1}
 .logo .lmark{display:block;width:60%}
 .logo .lmark svg{display:block;width:100%;height:auto}
@@ -595,26 +599,66 @@ body.preview #fit:before{content:'';position:absolute;left:0;top:0;width:100%;he
     return { who: who, url: u, meta: u ? shapeOf(u, t.logoMeta) : null, bg: G.logoBg(t.logoBg), text: tm.short, color: tm.color, ink: tm.ink };
   }
   var pc = function (v) { return Math.round(v * 100000) / 1000 + '%'; };
+  /* the Outline look (G.outlineLogo): each logo is drawn with its white line
+     once, into a picture of its own, decoded before any box shows it. Until it
+     is ready (a moment, when the logo first arrives) the box shows the logo on
+     nothing; a logo that cannot be drawn so stays that way. */
+  var outlines = {};   // url|trim -> { src, pad } | null (being drawn) | false (cannot be)
+  function outlineOf(url, trim) {
+    var key = url + '|' + trim.join(',');
+    if (outlines[key] !== undefined) return outlines[key];
+    outlines[key] = null;
+    var fail = function () { outlines[key] = false; logosChanged(); };
+    var img = new Image();
+    img.onload = function () {
+      var r = null;
+      try { r = G.outlineLogo(img, trim, function (w, h) { var c = document.createElement('canvas'); c.width = w; c.height = h; return c; }); } catch (e) { r = null; }
+      if (!r || !r.canvas.toBlob) return fail();
+      try {
+        r.canvas.toBlob(function (b) {
+          if (!b) return fail();
+          var src = URL.createObjectURL(b), pic = new Image();
+          var ok = function () { outlines[key] = { src: src, pad: r.pad }; logosChanged(); };
+          pic.onload = function () { if (pic.decode) pic.decode().then(ok, ok); else ok(); };
+          pic.onerror = fail;
+          pic.src = src;
+        }, 'image/png');
+      } catch (e) { fail(); }   // a picture this page may not read
+    };
+    img.onerror = fail;
+    img.src = url;
+    return null;
+  }
   function paintLogo(box, spec, boxAr, k, fontPx) {
     var m = spec.meta;
-    var key = [spec.url, m ? m.ar.toFixed(4) + ':' + m.trim.join(',') : '-', spec.bg, boxAr.toFixed(3), k,
+    var ol = spec.url && m && spec.bg === 'outline' ? outlineOf(spec.url, m.trim) : null;
+    var key = [spec.url, m ? m.ar.toFixed(4) + ':' + m.trim.join(',') : '-', spec.bg, boxAr.toFixed(3), k, ol ? ol.src : '',
       spec.url ? '' : (spec.text || '') + (spec.color || '') + (fontPx || '')].join('|');
     if (box._lk === key) return;
     box._lk = key;
+    box.classList.remove('ol');
     if (!spec.url) {
       box.classList.add('mono'); box.classList.remove('nobg');
       if (spec.who === 'comp') { box.classList.add('dark'); box.style.background = ''; box.style.color = ''; box.innerHTML = '<span class="lmark">' + emblemSvg() + '</span>'; }
       else { box.classList.remove('dark'); box.style.background = spec.color; box.style.color = spec.ink; box.style.fontSize = fontPx ? fontPx + 'px' : ''; box.innerHTML = '<span class="ltxt">' + esc(spec.text) + '</span>'; }
       return;
     }
-    var none = spec.bg === 'none';
+    var none = spec.bg === 'none' || spec.bg === 'outline';
     box.classList.remove('mono', 'dark');
     box.classList.toggle('nobg', none);
     box.style.background = none ? 'transparent' : spec.bg; box.style.color = '';
     if (!m) { box.innerHTML = ''; return; }    // its shape is being learnt (a moment)
-    var f = G.logoFit(boxAr * 1000, 1000, m.ar, k), fw = f.w / (boxAr * 1000), fh = f.h / 1000, t = m.trim;
-    box.innerHTML = '<span class="lfit" style="left:' + pc((1 - fw) / 2) + ';top:' + pc((1 - fh) / 2) + ';width:' + pc(fw) + ';height:' + pc(fh) + '">' +
-      '<img alt="" src="' + esc(spec.url) + '" style="left:' + pc(-t[0] / t[2]) + ';top:' + pc(-t[1] / t[3]) + ';width:' + pc(1 / t[2]) + ';height:' + pc(1 / t[3]) + '"></span>';
+    // with no box round it, a wide logo stops short of the box's sides (it would touch what is next to it);
+    // a logo of usual shape keeps exactly the size it has in a box
+    var room = none ? G.LOGO_ROOM : 1;
+    var f = G.logoFit(boxAr * 1000 * room, 1000 * room, m.ar, k / (room * room)), fw = f.w / (boxAr * 1000), fh = f.h / 1000, t = m.trim;
+    var at = '<span class="lfit" style="left:' + pc((1 - fw) / 2) + ';top:' + pc((1 - fh) / 2) + ';width:' + pc(fw) + ';height:' + pc(fh) + '">';
+    if (ol) {   // the logo keeps its size and place; its line and shadow reach past it
+      box.classList.add('ol');
+      box.innerHTML = at + '<img alt="" src="' + ol.src + '" style="left:' + pc(-ol.pad[0]) + ';top:' + pc(-ol.pad[1]) + ';width:' + pc(1 + 2 * ol.pad[0]) + ';height:' + pc(1 + 2 * ol.pad[1]) + '"></span>';
+      return;
+    }
+    box.innerHTML = at + '<img alt="" src="' + esc(spec.url) + '" style="left:' + pc(-t[0] / t[2]) + ';top:' + pc(-t[1] / t[3]) + ';width:' + pc(1 / t[2]) + ';height:' + pc(1 / t[3]) + '"></span>';
     var im = box.querySelector('img');
     im.onerror = function () { O.broken[spec.url] = true; box._lk = ''; logosChanged(); };
   }

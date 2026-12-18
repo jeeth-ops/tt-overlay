@@ -341,6 +341,43 @@ const USER = { uid: 'u-fg-ui', email: 'op1@example.test', email_verified: true }
     await clock({ op: 'reset' });
     await score({ op: 'set', A: 0, B: 0 });
 
+    head('OVERLAY — THE OUTLINE LOOK (a see-through logo, a thin white line round its own shape)');
+    // a see-through PNG: a red disc on nothing
+    const disc = await out.evaluate(() => { const c = document.createElement('canvas'); c.width = 200; c.height = 200; const g = c.getContext('2d'); g.fillStyle = '#c8102e'; g.beginPath(); g.arc(100, 100, 80, 0, Math.PI * 2); g.fill(); return c.toDataURL('image/png'); });
+    const olTeam = await F.api(port, 'tok', 'PUT', `/api/football/teams/${S.teams.A.teamId}`, { logo: disc, logoBg: 'outline', logoMeta: { w: 200, h: 200, trim: [0.1, 0.1, 0.8, 0.8], bg: null, alpha: true } });
+    ok('a team saved with the Outline look', olTeam.team && olTeam.team.logoBg === 'outline', olTeam.team && olTeam.team.logoBg);
+    await cmd({ action: 'sb-show', layout: 'large' });
+    await sleep(300);
+    await idle();
+    await out.waitForFunction(() => { const i = document.querySelector('#fA .lfit img'); return i && /^blob:/.test(i.src); }, null, { timeout: 8000 }).catch(() => {});
+    const olA = await out.evaluate(async () => {
+      const b = document.querySelector('#fA'), f = b.querySelector('.lfit'), im = f && f.querySelector('img');
+      const res = { cls: b.className, src: im ? im.getAttribute('src').slice(0, 5) : null, filter: getComputedStyle(b).filter + '|' + (im ? getComputedStyle(im).filter : '') };
+      if (!im || res.src !== 'blob:') return res;
+      if (im.decode) await im.decode().catch(() => {});
+      // the drawing: the logo in the middle, a white ring just outside its edge, nothing far from it
+      const W = im.naturalWidth, H = im.naturalHeight, c = document.createElement('canvas'); c.width = W; c.height = H;
+      const g = c.getContext('2d'); g.drawImage(im, 0, 0);
+      const O = window.FootballGraphics.OUTLINE, M = Math.round(W / (1 + 2 * O.pad)), P = (W - M) / 2;
+      const px = (x, y) => Array.from(g.getImageData(Math.round(x), Math.round(y), 1, 1).data);
+      res.ring = px(P - M * O.line * 0.5, H / 2);
+      res.logo = px(W / 2, H / 2);
+      res.far = px(2, H / 2);
+      // the logo itself keeps the size it has with no line: its box is the logo's, the picture reaches past it
+      const fr = f.getBoundingClientRect(), ir = im.getBoundingClientRect();
+      res.reach = [Math.round(fr.left - ir.left), Math.round(ir.right - fr.right)];
+      res.fit = [Math.round(fr.width), Math.round(fr.height)];
+      return res;
+    });
+    const white = (p) => p && p[0] > 225 && p[1] > 225 && p[2] > 225 && p[3] > 225;
+    ok('the scoreboard shows the logo with its white outline, drawn once into a picture (no CSS filter)', /\bol\b/.test(olA.cls) && /\bnobg\b/.test(olA.cls) && olA.src === 'blob:' && !/drop-shadow|blur/.test(olA.filter), olA);
+    ok('…a white line right outside the logo’s own edge, the logo’s colour inside, nothing far away', white(olA.ring) && olA.logo && olA.logo[0] > 150 && olA.logo[1] < 60 && olA.far && olA.far[3] < 40, olA);
+    ok('…the logo keeps its own size and place; only the line and its shadow reach past it', olA.reach && olA.reach[0] > 0 && olA.reach[1] > 0 && olA.reach[0] < olA.fit[0] * 0.2, olA);
+    await shot('o11-outline-logo', out);
+    await cmd({ action: 'sb-hide' });
+    await sleep(300);
+    await idle();
+
     /* ================================================================ panel */
     const outState = () => out.evaluate(() => window.__fg.state());
     const outIdle = idle;
@@ -403,6 +440,37 @@ const USER = { uid: 'u-fg-ui', email: 'op1@example.test', email_verified: true }
     await sleep(800);
     await pshot('p02-scoreboard-2h');
     await shot('p02b-output-stoppage', out);
+
+    await tab('intro');
+    const ixPrev = await page.waitForFunction(() => { const i = document.querySelector('.pane.on .ixt .lgp.ol .lfit img'); return i && /^data:image\/png/.test(i.getAttribute('src')) ? i.getAttribute('src').length : 0; }, null, { timeout: 8000 }).then((h) => h.jsonValue(), () => 0);
+    ok('the panel previews the Outline look as the graphics draw it (the same drawing, on a dark tile)', ixPrev > 1000, ixPrev);
+    // an emblem saved on its own shaded background (a screenshot): Remove background in Setup
+    const shotEmb = await page.evaluate(() => {
+      const c = document.createElement('canvas'); c.width = 300; c.height = 120;
+      const g = c.getContext('2d'), gr = g.createLinearGradient(0, 0, 0, 120);
+      gr.addColorStop(0, '#1e2937'); gr.addColorStop(1, '#505e6e');
+      g.fillStyle = gr; g.fillRect(0, 0, 300, 120);
+      g.fillStyle = '#ffffff'; g.fillRect(40, 35, 160, 50);
+      g.fillStyle = '#d0202a'; g.beginPath(); g.arc(240, 60, 22, 0, Math.PI * 2); g.fill();
+      return c.toDataURL('image/png');
+    });
+    await F.api(port, 'tok', 'PUT', `/api/football/matches/${S.matchId}/competition-logo`, { logo: shotEmb, meta: { w: 300, h: 120, trim: [0, 0, 1, 1], bg: null, alpha: false } });
+    await F.api(port, 'tok', 'PUT', `/api/football/matches/${S.matchId}`, { emblemBg: '#ffffff' });
+    await tab('setup');
+    const cutBtn = await page.waitForSelector('.pane.on [data-act="emblem-cut"]', { timeout: 8000 }).then(() => true, () => false);
+    ok('Setup offers Remove background for an emblem saved on its own background', cutBtn);
+    let embAfter = null;
+    if (cutBtn) {
+      await page.click('.pane.on [data-act="emblem-cut"]');
+      for (let i = 0; i < 40; i++) {
+        await sleep(200);
+        const c = (await F.api(port, 'tok', 'GET', `/api/football/matches/${S.matchId}`)).match.competition || {};
+        if (c.logoMeta && c.logoMeta.alpha && c.logoBg === 'none') { embAfter = c; break; }
+      }
+    }
+    ok('…its background is taken out (a see-through PNG, trimmed to the emblem) and, white-edged, it gets None', !!embAfter && embAfter.logoMeta.trim[0] > 0.1 && embAfter.logoMeta.trim[2] < 0.8, embAfter && { bg: embAfter.logoBg, meta: embAfter.logoMeta });
+    ok('…and the button goes (nothing left to remove)', !!embAfter && await page.waitForFunction(() => !document.querySelector('.pane.on [data-act="emblem-cut"]'), null, { timeout: 5000 }).then(() => true, () => false));
+    await tab('scoreboard');
 
     head('PANEL — TEAM LINEUP');
     await tab('lineup');
