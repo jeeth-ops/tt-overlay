@@ -234,6 +234,113 @@ const USER = { uid: 'u-fg-ui', email: 'op1@example.test', email_verified: true }
     await clock({ op: 'reset' });
     await score({ op: 'set', A: 0, B: 0 });
 
+    head('OVERLAY — THE SCORE ROLLS (never overlapping), THE CORNER SHOWS THE PERIOD');
+    await clock({ op: 'start' });
+    await clock({ op: 'set', ms: 20 * 60000 });
+    await score({ op: 'set', A: 9, B: 0 });
+    await cmd({ action: 'sb-show', layout: 'large' });
+    await sleep(300);
+    await idle();
+    await sleep(400);
+    const boxW = () => out.evaluate(() => Math.round(document.querySelector('#sb .scA').getBoundingClientRect().width * 10) / 10);
+    const rollNow = (sel) => out.evaluate((q) => {
+      const sc = document.querySelector(q).closest('.sc');
+      return { clip: getComputedStyle(sc).overflow, bs: [...document.querySelectorAll(q + ' b')].map((b) => { const r = b.getBoundingClientRect(); return { t: b.textContent, top: Math.round(r.top), bottom: Math.round(r.bottom) }; }) };
+    }, sel);
+    const twoIn = (sel) => out.waitForFunction((q) => document.querySelectorAll(q + ' b').length === 2, sel, { timeout: 3000, polling: 5 }).catch(() => {});
+    const w9 = await boxW();
+    await score({ op: 'goal', team: 'A', delta: 1 });
+    await twoIn('#rA');
+    await sleep(240);
+    let mid = await rollNow('#rA');
+    ok('a goal (9 → 10) rolls up: the old number leaves above as the new one comes in — never on top of each other, clipped by its box', mid.clip === 'hidden' && mid.bs.length === 2 && mid.bs[0].t === '9' && mid.bs[1].t === '10' && mid.bs[0].bottom <= mid.bs[1].top + 1, mid);
+    await sleep(800);
+    ok('…the box keeps its size from 9 to 10 (tabular figures, a fixed box)', (await boxW()) === w9, [w9, await boxW()]);
+    await score({ op: 'goal', team: 'A', delta: -1 });
+    await twoIn('#rA');
+    await sleep(240);
+    mid = await rollNow('#rA');
+    ok('a correction (10 → 9) rolls the other way, down', mid.bs.length === 2 && mid.bs[0].t === '10' && mid.bs[1].t === '9' && mid.bs[1].bottom <= mid.bs[0].top + 1, mid);
+    await sleep(800);
+    let most = 0;
+    const watch = setInterval(async () => { const n = await out.evaluate(() => document.querySelectorAll('#rB b').length).catch(() => 0); if (n > most) most = n; }, 20);
+    for (let i = 0; i < 4; i++) await score({ op: 'goal', team: 'B', delta: 1 });
+    await sleep(1200);
+    clearInterval(watch);
+    const fin = await out.evaluate(() => [...document.querySelectorAll('#rB b')].map((b) => b.textContent));
+    ok('four quick goals: never more than two numbers in the box, and it ends on the right one', most <= 2 && fin.join() === '4', { most, fin });
+    await out.reload({ waitUntil: 'domcontentloaded' });
+    await out.waitForFunction(() => window.__fg && window.__fg.state().joined, null, { timeout: 15000 });
+    await sleep(60);
+    const rl = await out.evaluate(() => ['#rA', '#rB'].map((q) => [...document.querySelectorAll(q + ' b')].map((b) => b.textContent + ':' + b.getAnimations().length).join()));
+    ok('after a reload (or a reconnect) the score is simply there — no roll', rl.join('|') === '9:0|4:0', rl);
+    await idle();
+    await cmd({ action: 'sb-show', layout: 'compact' });
+    await sleep(300);
+    await idle();
+    await sleep(500);
+    const per = await out.evaluate(() => {
+      const p = document.querySelector('#perC'), r = p.getBoundingClientRect(), t = document.querySelector('#sb .clk').getBoundingClientRect(), sb = document.querySelector('#sb .bcM').getBoundingClientRect();
+      // the tab tucks a few px under the clock's box (the clock is drawn over that strip) and hangs below it
+      return { text: p.textContent.trim(), op: getComputedStyle(p).opacity, w: Math.round(r.width), h: Math.round(r.height), below: r.top >= t.bottom - 8 && r.bottom - t.bottom >= 24, under: Math.abs((r.left + r.right) / 2 - (t.left + t.right) / 2) < 30, none: p.classList.contains('none'), barH: Math.round(sb.height), tallest: Math.round(r.bottom - Math.min(t.top, sb.top)) };
+    });
+    ok('the corner scorebug shows the period under its clock (1ST HALF)', per.text === '1ST HALF' && +per.op === 1 && per.w > 60 && per.h > 20 && per.below && per.under && !per.none, per);
+    ok('…in a tab no taller than the bar itself (the bug stays small)', per.h <= per.barH && per.tallest <= per.barH * 1.8, per);
+    await shot('o08-compact-period', out);
+
+    head('OVERLAY — ONE LOGO COMPONENT: SCOREBOARD, SET PIECES, LINE-UP, MATCH INTRODUCTION');
+    const logoBoxes = (sel) => out.evaluate((q) => [...document.querySelectorAll(q)].map((b) => {
+      const r = b.getBoundingClientRect(), f = b.querySelector('.lfit'), i = b.querySelector('.lfit img');
+      const fr = f && f.getBoundingClientRect();
+      return { box: [Math.round(r.width), Math.round(r.height)], fit: fr ? [Math.round(fr.width * 10) / 10, Math.round(fr.height * 10) / 10] : null, inside: !!fr && fr.left >= r.left - 0.6 && fr.right <= r.right + 0.6 && fr.top >= r.top - 0.6 && fr.bottom <= r.bottom + 0.6, src: i ? i.getAttribute('src').split('?')[0] : null };
+    }), sel);
+    const lgC = await logoBoxes('#fA, #fB');
+    await cmd({ action: 'take', scene: 'corner', durationSec: null, data: { team: 'A', takerId: A['7'], side: 'L', time: "21'" } });
+    await sleep(300);
+    await idle();
+    await sleep(600);
+    const lgK = await logoBoxes('#gfx .logo[data-side]');
+    await cmd({ action: 'take', scene: 'lineup', durationSec: null, data: { team: 'B', view: 'intro', list: 'xi', playerId: B['9'] } });
+    await sleep(300);
+    await idle();
+    await sleep(600);
+    const lgL = await logoBoxes('#gfx .lu-flag');
+    const flagShape = (l) => l.fit && Math.abs(l.fit[0] / l.fit[1] - 1.5) < 0.06;
+    ok('the same logo drawing everywhere: each flag whole inside its box, in its own 3:2 shape (never stretched, never cropped)',
+      [lgC, lgK, lgL].every((list) => list.length >= 1 && list.every((l) => l.inside && flagShape(l))), { lgC, lgK, lgL });
+    ok('…with a size of its own on each graphic', lgC[0].box[0] !== lgL[0].box[0] || lgC[0].box[0] !== (lgK[0] || { box: [0] }).box[0], { corner: lgC[0].box, setPiece: lgK[0] && lgK[0].box, lineup: lgL[0].box });
+
+    head('OVERLAY — MATCH INTRODUCTION');
+    await F.api(port, 'tok', 'PUT', `/api/football/matches/${S.matchId}`, { kickoffDate: '2026-12-20', kickoffTime: '19:30', note: 'Matchday 17' });
+    const scoreIn = await out.evaluate(() => window.__fg.score());
+    const clockIn = (await F.api(port, 'tok', 'GET', `/api/football/matches/${S.matchId}`)).match.clock;
+    const ci = await counts();
+    r = await cmd({ action: 'take', scene: 'intro', durationSec: null, data: { then: 'large', pace: 'quick' } });
+    await sleep(300);
+    await idle();
+    await sleep(500);
+    s = await st();
+    const ix = await out.evaluate(() => { const el = document.querySelector('#gfx .ix'); return el ? { text: el.innerText.replace(/\s+/g, ' '), logos: [...el.querySelectorAll('.ix-logo')].map((b) => !!b.querySelector('.lfit img')), sbOff: getComputedStyle(document.querySelector('#sb')).opacity === '0' || document.querySelector('#sb').classList.contains('off') } : null; });
+    ok('MATCH INTRODUCTION: both teams with their logos, the date, the kick-off, the venue and the description', r.ok && s.scene === 'intro' && s.gfxState === 'VISIBLE' && ix && /RIVERSIDE ATHLETIC/i.test(ix.text) && /NORTHBRIDGE UNITED/i.test(ix.text) && /SUN 20 DEC 2026/i.test(ix.text) && /KICK-OFF 19:30/i.test(ix.text) && /MATCHDAY 17/i.test(ix.text) && ix.logos.join() === 'true,true', { s, ix });
+    ok('…full screen: the scoreboard is not drawn over it', ix && ix.sbOff, ix);
+    await shot('o09-intro', out);
+    r = await cmd({ action: 'stop', id: s.gfxId });
+    await sleep(300);
+    await idle();
+    await sleep(600);
+    s = await st();
+    c = await counts();
+    const clockOut = (await F.api(port, 'tok', 'GET', `/api/football/matches/${S.matchId}`)).match.clock;
+    ok('it leaves and the large scoreboard comes in (as chosen)', !s.scene && s.sb === 'large' && s.sbState === 'VISIBLE' && c.gfxIn === ci.gfxIn + 1, { s, c });
+    ok('…the score and the clock were never touched', JSON.stringify(await out.evaluate(() => window.__fg.score())) === JSON.stringify(scoreIn) && clockOut.rev === clockIn.rev && clockOut.running === true, { scoreIn, clockIn, clockOut });
+    await shot('o10-after-intro', out);
+    r = await cmd({ action: 'clear' });
+    await sleep(300);
+    await idle();
+    await sleep(400);
+    await clock({ op: 'reset' });
+    await score({ op: 'set', A: 0, B: 0 });
+
     /* ================================================================ panel */
     const outState = () => out.evaluate(() => window.__fg.state());
     const outIdle = idle;

@@ -12,6 +12,7 @@
       [&monitor=1]  a studio monitor: follows what is on air, never counted as ON AIR
       [&preview=1]  the panel's preview: shows what the panel sends it, never what is on air
       [&debug=1]    connection notes in the corner (never use on air)
+      [&diag=1]     live performance numbers in the corner (engineering only, never on air)
 
   What is on air is the server's word (football-graphics-server.js); this page
   draws it, animates every change, and tells the server what it really shows.
@@ -34,79 +35,84 @@ html,body{width:100%;height:100%;overflow:hidden;background:transparent!importan
 img{display:block}
 
 /* ================================================================ the scoreboard
-   ONE board in two sizes. Every part is placed on the 1920×1080 stage by
-   its layout class; the morph between them is a FLIP of the same parts. */
-#sb{position:absolute;left:0;top:0;width:1920px;height:1080px;pointer-events:none}
-#sb .sbx{position:absolute}
-.slab{background:linear-gradient(180deg,var(--baseHi) 0%,var(--base) 62%,#06090e 100%);box-shadow:0 22px 44px -18px rgba(0,0,0,.8),inset 0 1px 0 rgba(255,255,255,.14),inset 0 -1px 0 rgba(255,255,255,.05)}
-.edge{border-radius:3px}
-.eA{background:linear-gradient(90deg,var(--ca) 0%,var(--ca) 62%,var(--ca2) 100%)}
-.eB{background:linear-gradient(90deg,var(--cb2) 0%,var(--cb) 38%,var(--cb) 100%)}
-.clockbg{background:linear-gradient(180deg,#ffffff,var(--clockBg));box-shadow:0 12px 26px -12px rgba(0,0,0,.7)}
-.time{text-align:center;font-weight:700;color:#0b1017;letter-spacing:.02em;white-space:nowrap}
-.per{display:flex;align-items:center;justify-content:center;font-weight:700;letter-spacing:.14em;text-transform:uppercase;white-space:nowrap;color:#fff;background:rgba(11,16,23,.92);box-shadow:0 10px 22px -12px rgba(0,0,0,.8)}
-.xtra{display:flex;align-items:stretch;white-space:nowrap}
-.xtra i{font-style:normal;display:flex;align-items:center;padding:0 12px;font-weight:800;letter-spacing:.04em}
-.xtra .xp{background:var(--acc);color:var(--accInk)}
-.xtra .xa{background:rgba(11,16,23,.92);color:var(--acc);box-shadow:inset 0 0 0 2px var(--acc)}
-.xtra .xs{background:rgba(11,16,23,.92);color:#fff;letter-spacing:.1em}
-.xtra i+i{margin-left:6px}
-.xtra i:first-child{border-radius:10px 4px 4px 10px}.xtra i:last-child{border-radius:4px 10px 10px 4px}.xtra i:only-child{border-radius:10px}
-.flag{border-radius:9px;overflow:hidden;background:#1b2430;box-shadow:0 0 0 2px rgba(255,255,255,.16),0 8px 16px -8px rgba(0,0,0,.8)}
-.flag img{width:100%;height:100%;object-fit:cover}
-.flag.logo{background:#fff}.flag.logo img{object-fit:contain;padding:8%}
-.flag.mono{display:flex;align-items:center;justify-content:center;font-weight:800;color:var(--fi,#fff);background:var(--fc,#24306b)}
-.nm{display:flex;align-items:center;justify-content:center;font-weight:800;text-transform:uppercase;letter-spacing:.02em;white-space:nowrap;overflow:hidden}
-.nm span{display:block;max-width:100%;overflow:hidden;text-overflow:ellipsis}
-.ab{display:flex;align-items:center;justify-content:center;font-weight:800;letter-spacing:.04em;white-space:nowrap}
-.cap{border-radius:22px;background:linear-gradient(180deg,var(--acc),var(--accDeep));box-shadow:0 14px 30px -14px rgba(0,0,0,.85),inset 0 1px 0 rgba(255,255,255,.35)}
-.cap .sc{position:absolute;top:0;height:100%;width:118px;overflow:hidden;color:var(--accInk);font-weight:800;font-size:88px}
-.cap .sA{left:0}.cap .sB{right:0}
-.cap .roll{position:relative;width:100%;height:100%}
-.cap .roll b{position:absolute;left:0;top:0;width:100%;height:100%;display:flex;align-items:center;justify-content:center;line-height:1;font-weight:800}
-.cap .emb{position:absolute;left:118px;top:-9px;width:94px;height:130px;border-radius:20px;background:linear-gradient(180deg,#141b26,#05080d);box-shadow:0 0 0 3px var(--acc),0 10px 22px -10px rgba(0,0,0,.9);display:flex;align-items:center;justify-content:center;overflow:hidden}
-.cap .emb img{max-width:76%;max-height:72%;object-fit:contain}
-.cap .emb svg{width:62%;height:auto}
-.cap.flash-A .sA,.cap.flash-B .sB{animation:none}
+   ONE board in two sizes. boardGeo() (script) places every part on the
+   1920×1080 stage; the rules below dress them. A part that is in both sizes
+   has the same shape in both (its sizes here keep that ratio: radii, rings,
+   type), so the morph between sizes only moves and scales layers — work the
+   compositor does on its own, nothing re-drawn in a frame. The bar is three
+   pieces, two rounded ends and a middle, so its corners stay true while it
+   changes length. */
+#sb{position:absolute;left:0;top:0;width:1920px;height:1080px;pointer-events:none;
+  --ca:#c8102e;--caHi:#d43a52;--caLo:#9c0c24;--ca2:#ffc72c;--ia:#fff;--cb:#1d4ed8;--cbHi:#4169de;--cbLo:#163ca8;--cb2:#fff;--ib:#fff}
+#sb .sbp{position:absolute;left:0;top:0;transform-origin:0 0}
+#sb .bsh{background:radial-gradient(ellipse at 50% 30%,rgba(0,0,0,.62) 0%,rgba(0,0,0,.3) 42%,rgba(0,0,0,0) 72%)}
+#sb .bar{background:linear-gradient(180deg,var(--baseHi) 0%,var(--base) 62%,#06090e 100%);box-shadow:inset 0 1px 0 rgba(255,255,255,.14),inset 0 -1px 0 rgba(255,255,255,.05)}
+#sb .edge{border-radius:3px}
+#sb .eA{background:linear-gradient(90deg,var(--ca) 0%,var(--ca) 62%,var(--ca2) 100%)}
+#sb .eB{background:linear-gradient(90deg,var(--cb2) 0%,var(--cb) 38%,var(--cb) 100%)}
+#sb .clk{display:flex;align-items:center;justify-content:center;background:linear-gradient(180deg,#ffffff,var(--clockBg))}
+#sb .time{display:block;font-weight:700;color:#0b1017;letter-spacing:.02em;white-space:nowrap;line-height:1}
+#sb .per{display:flex;align-items:center;justify-content:center;white-space:nowrap;font-weight:700;text-transform:uppercase;color:#fff;background:rgba(11,16,23,.94)}
+#sb .per span{display:block}
+#sb .xtra{display:flex;align-items:stretch;white-space:nowrap}
+#sb .xtra i{font-style:normal;display:flex;align-items:center;font-weight:800;letter-spacing:.04em}
+#sb .xtra .xp{background:var(--acc);color:var(--accInk)}
+#sb .xtra .xa{background:rgba(11,16,23,.94);color:var(--acc)}
+#sb .xtra .xs{background:rgba(11,16,23,.94);color:#fff;letter-spacing:.1em}
+#sb .nm,#sb .ab{overflow:hidden}
+#sb .nmi{position:absolute;left:0;top:0;width:100%;height:100%;display:flex;align-items:center;justify-content:center}
+#sb .nmi span{display:block;max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-weight:800;text-transform:uppercase;letter-spacing:.02em}
+/* the score boxes wear the teams' colours (automatic from the logo, or the operator's), the digits the readable ink */
+#sb .sc{overflow:hidden;background:linear-gradient(180deg,var(--sHi) 0%,var(--s) 56%,var(--sLo) 100%);color:var(--si)}
+#sb .scA{--s:var(--ca);--sHi:var(--caHi);--sLo:var(--caLo);--si:var(--ia)}
+#sb .scB{--s:var(--cb);--sHi:var(--cbHi);--sLo:var(--cbLo);--si:var(--ib)}
+#sb .roll{position:absolute;top:0;height:100%;width:91.4%}
+#sb .scA .roll{left:0}
+#sb .scB .roll{left:8.6%}
+#sb .roll b{position:absolute;left:0;top:0;width:100%;height:100%;display:flex;align-items:center;justify-content:center;font-weight:800;line-height:1}
+#sb .sheen{position:absolute;left:0;top:0;width:70%;height:100%;opacity:0;background:linear-gradient(100deg,rgba(255,255,255,0) 15%,rgba(255,255,255,.5) 50%,rgba(255,255,255,0) 85%)}
+#sb .lg.nobg,#sb .emb.nobg{box-shadow:none}
 
-/* ---- large: the match introduction board, bottom centre ---- */
-#sb.L-large .slab{left:300px;top:916px;width:1320px;height:100px;border-radius:24px}
-#sb.L-large .eA{left:336px;top:1003px;width:444px;height:5px}
-#sb.L-large .eB{left:1140px;top:1003px;width:444px;height:5px}
-#sb.L-large .clockbg{left:842px;top:846px;width:236px;height:58px;border-radius:16px}
-#sb.L-large .time{left:842px;top:846px;width:236px;height:58px;font-size:46px;line-height:58px}
-#sb.L-large .perL{left:618px;top:855px;width:212px;height:40px;font-size:23px;border-radius:12px}
-#sb.L-large .perC{left:56px;top:102px;width:58px;height:26px;font-size:17px;border-radius:7px;opacity:0}
-#sb.L-large .xtra{left:1090px;top:855px;height:40px;font-size:26px}
-#sb.L-large .fA{left:336px;top:938px;width:84px;height:56px}
-#sb.L-large .fB{left:1500px;top:938px;width:84px;height:56px}
-#sb.L-large .nA{left:436px;top:916px;width:346px;height:100px;font-size:58px}
-#sb.L-large .nB{left:1138px;top:916px;width:346px;height:100px;font-size:58px}
-#sb.L-large .aA{left:266px;top:40px;width:84px;height:58px;font-size:36px;opacity:0}
-#sb.L-large .aB{left:562px;top:40px;width:84px;height:58px;font-size:36px;opacity:0}
-#sb.L-large .cap{left:795px;top:910px;width:330px;height:112px}
+/* ---- large: the match board, bottom centre ---- */
+#sb.L-large .bcL{border-radius:26px 0 0 26px}
+#sb.L-large .bcR{border-radius:0 26px 26px 0}
+#sb.L-large .clk{border-radius:16px;box-shadow:0 12px 26px -12px rgba(0,0,0,.7)}
+#sb.L-large .time{font-size:46px}
+#sb.L-large .perL{height:44px;padding:0 20px;font-size:24px;letter-spacing:.14em;border-radius:12px;box-shadow:0 10px 22px -12px rgba(0,0,0,.8)}
+#sb.L-large .xtra{height:44px;font-size:30px}
+#sb.L-large .xtra i{padding:0 15px}
+#sb.L-large .xtra i+i{margin-left:8px}
+#sb.L-large .xtra i:first-child{border-radius:11px 4px 4px 11px}#sb.L-large .xtra i:last-child{border-radius:4px 11px 11px 4px}#sb.L-large .xtra i:only-child{border-radius:11px}
+#sb.L-large .lg{border-radius:16px;box-shadow:0 0 0 2px rgba(255,255,255,.16),0 8px 16px -8px rgba(0,0,0,.8)}
+#sb.L-large .emb{border-radius:24px;box-shadow:0 0 0 3px var(--acc),0 12px 26px -10px rgba(0,0,0,.9)}
+#sb.L-large .roll b{font-size:84px}
+#sb.L-large .nm .nmi span{font-size:56px}
+#sb.L-large .ab,#sb.L-large .perC{opacity:0}
 
-/* ---- compact: the corner bug, top left ---- */
-#sb.L-compact .slab{left:190px;top:40px;width:530px;height:58px;border-radius:14px}
-#sb.L-compact .eA{left:204px;top:92px;width:146px;height:3px}
-#sb.L-compact .eB{left:560px;top:92px;width:146px;height:3px}
-#sb.L-compact .clockbg{left:56px;top:40px;width:128px;height:58px;border-radius:12px}
-#sb.L-compact .time{left:56px;top:40px;width:128px;height:58px;font-size:38px;line-height:58px}
-#sb.L-compact .perL{left:618px;top:855px;width:212px;height:40px;font-size:23px;border-radius:12px;opacity:0}
-#sb.L-compact .perC{left:56px;top:104px;width:58px;height:26px;font-size:17px;border-radius:7px}
-#sb.L-compact .xtra{left:120px;top:104px;height:26px;font-size:18px}
-#sb.L-compact .xtra i{padding:0 8px}
-#sb.L-compact .xtra i:first-child{border-radius:7px 3px 3px 7px}#sb.L-compact .xtra i:last-child{border-radius:3px 7px 7px 3px}#sb.L-compact .xtra i:only-child{border-radius:7px}
-#sb.L-compact .fA{left:204px;top:51px;width:54px;height:36px}
-#sb.L-compact .fB{left:652px;top:51px;width:54px;height:36px}
-#sb.L-compact .nA{left:436px;top:916px;width:346px;height:100px;font-size:58px;opacity:0}
-#sb.L-compact .nB{left:1138px;top:916px;width:346px;height:100px;font-size:58px;opacity:0}
-#sb.L-compact .aA{left:264px;top:40px;width:88px;height:58px;font-size:36px}
-#sb.L-compact .aB{left:558px;top:40px;width:88px;height:58px;font-size:36px}
-#sb.L-compact .cap{left:356px;top:35.4px;width:330px;height:112px;transform-origin:0 0;transform:scale(.6)}
-#sb.L-compact .flag{border-radius:6px}
-#sb .xtra.none{opacity:0!important}
-#sb .perL.none,#sb .perC.none{opacity:0!important}
+/* ---- compact: the corner bug, top left (every size above × the size ratio) ---- */
+#sb.L-compact .bcL{border-radius:14px 0 0 14px}
+#sb.L-compact .bcR{border-radius:0 14px 14px 0}
+#sb.L-compact .clk{border-radius:13.2px;box-shadow:0 10px 21px -10px rgba(0,0,0,.7)}
+#sb.L-compact .time{font-size:38px}
+#sb.L-compact .perC{padding-top:6px;font-size:18px;letter-spacing:.1em;border-radius:0 0 10px 10px;box-shadow:0 8px 16px -10px rgba(0,0,0,.85),inset 0 -2px 0 var(--acc)}
+#sb.L-compact .xtra{height:26px;font-size:18px}
+#sb.L-compact .xtra i{padding:0 9px}
+#sb.L-compact .xtra i+i{margin-left:5px}
+#sb.L-compact .xtra i:first-child{border-radius:6.5px 2.5px 2.5px 6.5px}#sb.L-compact .xtra i:last-child{border-radius:2.5px 6.5px 6.5px 2.5px}#sb.L-compact .xtra i:only-child{border-radius:6.5px}
+#sb.L-compact .lg{border-radius:8.4px;box-shadow:0 0 0 1px rgba(255,255,255,.16),0 4px 8px -4px rgba(0,0,0,.8)}
+#sb.L-compact .emb{border-radius:10.2px;box-shadow:0 0 0 1.3px var(--acc),0 5px 11px -4px rgba(0,0,0,.9)}
+#sb.L-compact .roll b{font-size:45px}
+#sb.L-compact .ab .nmi span{font-size:30px}
+#sb.L-compact .nm,#sb.L-compact .perL{opacity:0}
+#sb .xtra.none,#sb .per.none{opacity:0!important}
+
+/* ================================================================ THE LOGO (one component: board, corner bug, introduction, line-up, set pieces) */
+.logo{overflow:hidden;background:#fff}
+.logo .lfit{position:absolute;display:block;overflow:hidden}
+.logo .lfit img{position:absolute;display:block;max-width:none;max-height:none}
+.logo.mono{display:flex;align-items:center;justify-content:center;font-weight:800;letter-spacing:.02em;line-height:1}
+.logo .lmark{display:block;width:60%}
+.logo .lmark svg{display:block;width:100%;height:auto}
 
 /* ================================================================ standalone graphics */
 #gfx{position:absolute;left:0;top:0;width:1920px;height:1080px}
@@ -125,10 +131,8 @@ svg.pitch path,svg.pitch rect,svg.pitch circle,svg.pitch ellipse,svg.pitch line{
 .lu-comp svg{width:64%;height:auto}
 .lu-comp.dark{background:linear-gradient(180deg,#141b26,#05080d);box-shadow:0 0 0 3px var(--acc)}
 .lu-team{position:absolute;left:120px;right:300px;top:0;height:100%;display:flex;align-items:center;justify-content:center}
-.lu-flag{width:96px;height:64px;border-radius:10px;overflow:hidden;box-shadow:0 0 0 2px rgba(255,255,255,.18);margin-right:26px;flex:none;background:#1b2430}
-.lu-flag img{width:100%;height:100%;object-fit:cover}
-.lu-flag.logo{background:#fff}.lu-flag.logo img{object-fit:contain;padding:8%}
-.lu-flag.mono{display:flex;align-items:center;justify-content:center;font-weight:800;font-size:30px;background:var(--tc);color:var(--ti)}
+.lu-flag{position:relative;width:76px;height:76px;border-radius:16px;margin-right:26px;flex:none;box-shadow:0 0 0 2px rgba(255,255,255,.18)}
+.lu-flag.nobg{box-shadow:none}
 .lu-name{font-size:76px;font-weight:800;letter-spacing:.03em;text-transform:uppercase;white-space:nowrap;line-height:1}
 .lu-tag{position:absolute;right:24px;top:28px;height:48px;padding:0 22px;border-radius:12px;display:flex;align-items:center;font-size:26px;font-weight:700;letter-spacing:.16em;background:var(--acc);color:var(--accInk)}
 .lu-body{position:absolute;left:0;top:122px;width:1728px;height:838px}
@@ -208,7 +212,7 @@ svg.pitch path,svg.pitch rect,svg.pitch circle,svg.pitch ellipse,svg.pitch line{
 
 /* ---------- set pieces: the lower panels ---------- */
 .sp{left:96px;--tc:#c8102e;--tc2:#ffc72c;--ti:#fff;--oc:#75aadb}
-.sp-bg{position:absolute;left:0;top:0;width:100%;height:100%;border-radius:24px;background:linear-gradient(180deg,rgba(18,25,36,.96),rgba(6,9,14,.97));box-shadow:0 30px 60px -28px rgba(0,0,0,.95),inset 0 1px 0 rgba(255,255,255,.12)}
+.sp-bg{position:absolute;left:60px;top:60px;right:60px;bottom:60px;border-radius:24px;background:linear-gradient(180deg,rgba(18,25,36,.96),rgba(6,9,14,.97));box-shadow:0 30px 60px -28px rgba(0,0,0,.95),inset 0 1px 0 rgba(255,255,255,.12)}
 .sp-title{position:absolute;left:0;top:0;height:78px;display:flex;align-items:center;padding:0 28px 0 0;border-radius:24px 0 24px 0;overflow:hidden}
 .sp-tblock{height:100%;width:92px;display:flex;align-items:center;justify-content:center;background:var(--tc);color:var(--ti);flex:none}
 .sp-tblock .ico{width:50px;height:50px}
@@ -224,10 +228,8 @@ svg.pitch path,svg.pitch rect,svg.pitch circle,svg.pitch ellipse,svg.pitch line{
 .sp-ln{font-size:52px;font-weight:800;letter-spacing:.02em;text-transform:uppercase;line-height:.95;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .sp-team{margin-top:12px;display:flex;align-items:center;font-size:24px;font-weight:700;letter-spacing:.12em;text-transform:uppercase;color:rgba(255,255,255,.85);white-space:nowrap;max-width:100%;overflow:hidden}
 .sp-team span{min-width:0;overflow:hidden;text-overflow:ellipsis}
-.sp-team .tf{width:42px;height:28px;border-radius:5px;overflow:hidden;margin-right:12px;flex:none;box-shadow:0 0 0 1px rgba(255,255,255,.25)}
-.sp-team .tf img{width:100%;height:100%;object-fit:cover}
-.sp-team .tf.logo{background:#fff}.sp-team .tf.logo img{object-fit:contain;padding:6%}
-.sp-team .tf.mono{display:flex;align-items:center;justify-content:center;background:var(--tc);color:var(--ti);font-size:14px;font-weight:800}
+.sp-team .tf{position:relative;width:32px;height:32px;border-radius:7px;margin-right:12px;flex:none;box-shadow:0 0 0 1px rgba(255,255,255,.25)}
+.sp-team .tf.nobg{box-shadow:none}
 .board{position:absolute;border-radius:18px;overflow:hidden;background:#0b231c;box-shadow:inset 0 0 0 1px rgba(255,255,255,.08)}
 .board svg{position:absolute;left:0;top:0;width:100%;height:100%}
 .board .bcap{position:absolute;left:0;right:0;bottom:0;padding:34px 18px 12px;font-size:20px;font-weight:700;letter-spacing:.14em;text-transform:uppercase;color:rgba(255,255,255,.82);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;background:linear-gradient(180deg,rgba(5,8,13,0),rgba(5,8,13,.86))}
@@ -259,6 +261,53 @@ svg.pitch path,svg.pitch rect,svg.pitch circle,svg.pitch ellipse,svg.pitch line{
 .pk-stamp b.goal{background:var(--acc);color:var(--accInk)}
 .pk-stamp b.saved{background:var(--oc);color:#fff}
 .pk-stamp b.missed,.pk-stamp b.post,.pk-stamp b.bar{background:#f4f6fa;color:#0b1017}
+.logo.dark{background:linear-gradient(180deg,#141b26,#05080d)}
+
+/* ---------- the match introduction ---------- */
+.ix{left:0;top:0;width:1920px;height:1080px;--haA:rgba(200,16,46,.42);--hbA:rgba(29,78,216,.42)}
+.ix-bg{position:absolute;left:160px;top:300px;width:1600px;height:520px;border-radius:32px;
+  background:radial-gradient(ellipse 640px 440px at 17% 52%,var(--haA) 0%,rgba(0,0,0,0) 72%),radial-gradient(ellipse 640px 440px at 83% 52%,var(--hbA) 0%,rgba(0,0,0,0) 72%),linear-gradient(180deg,rgba(22,30,43,.97),rgba(6,9,14,.98));
+  box-shadow:0 44px 90px -34px rgba(0,0,0,.95),inset 0 1px 0 rgba(255,255,255,.12)}
+.ix-sweep{position:absolute;left:200px;top:322px;width:360px;height:476px;opacity:0;background:linear-gradient(100deg,rgba(255,255,255,0) 0%,rgba(255,255,255,.1) 50%,rgba(255,255,255,0) 100%)}
+.ix-emb{position:absolute;top:196px;height:176px;border-radius:34px;transform-origin:0 0;box-shadow:0 0 0 4px var(--acc),0 26px 48px -20px rgba(0,0,0,.95)}
+.ix-emb.nobg{box-shadow:none}
+.ix-comp{position:absolute;left:460px;width:1000px;top:390px;display:flex;justify-content:center}
+.ix-pill{display:inline-flex;align-items:center;white-space:nowrap}
+.ix-comp .ix-pill{height:46px;padding:0 24px;border-radius:12px;background:var(--acc);color:var(--accInk);font-size:28px;font-weight:800;letter-spacing:.16em;text-transform:uppercase}
+.ix-logo{position:absolute;top:350px;width:280px;height:280px;border-radius:44px;box-shadow:0 30px 56px -26px rgba(0,0,0,.95),0 0 0 3px rgba(255,255,255,.14)}
+.ix-logo.nobg{box-shadow:none}
+.ix-A .ix-logo{left:300px}.ix-B .ix-logo{left:1340px}
+.ix-nm{position:absolute;top:654px;width:520px;height:86px;overflow:hidden}
+.ix-A .ix-nm{left:180px}.ix-B .ix-nm{left:1220px}
+.ix-nm .nmi{position:absolute;left:0;top:0;width:100%;height:100%;display:flex;align-items:center;justify-content:center}
+.ix-nm span{display:block;max-width:100%;font-size:64px;font-weight:800;letter-spacing:.03em;text-transform:uppercase;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;line-height:1.1}
+.ix-nm span.two{white-space:normal;text-align:center;line-height:1.02;max-height:2.04em;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical}
+.ix-bar{position:absolute;top:752px;width:180px;height:6px;border-radius:3px;transform-origin:0 0}
+.ix-A .ix-bar{left:350px;background:var(--ha)}.ix-B .ix-bar{left:1390px;background:var(--hb)}
+.ix-vs{position:absolute;left:760px;width:400px;top:452px;height:150px;display:flex;align-items:center;justify-content:center;font-size:150px;font-weight:800;font-style:italic;line-height:1;letter-spacing:.02em;text-shadow:0 10px 30px rgba(0,0,0,.6)}
+.ix-vs span+span{color:var(--acc)}
+.ix-when{position:absolute;left:660px;width:600px;top:618px;text-align:center}
+.ix-date{font-size:34px;font-weight:700;letter-spacing:.14em;color:rgba(255,255,255,.86)}
+.ix-time{margin-top:8px;font-size:28px;font-weight:700;letter-spacing:.18em;color:var(--acc)}
+.ix-time b{margin-left:8px;font-size:34px;color:#fff;letter-spacing:.04em}
+.ix-info{position:absolute;left:260px;width:1400px;top:846px;display:flex;justify-content:center}
+.ix-info .ix-pill{height:70px;max-width:1400px;padding:0 34px;border-radius:20px;overflow:hidden;background:linear-gradient(180deg,rgba(22,30,43,.97),rgba(6,9,14,.98));box-shadow:0 24px 50px -24px rgba(0,0,0,.95),inset 0 1px 0 rgba(255,255,255,.12),inset 4px 0 0 var(--acc);font-size:30px;font-weight:700;letter-spacing:.12em;text-transform:uppercase}
+.ix-info em{font-style:normal;margin:0 18px;color:var(--acc)}
+.ix-pin{width:16px;height:16px;border-radius:50% 50% 50% 0;transform:rotate(-45deg);background:var(--acc);margin-right:18px;flex:none}
+
+/* ---------- set pieces: every moving part is its own layer ---------- */
+.sp-bgw{position:absolute;left:-60px;top:-60px;right:-60px;bottom:-60px;overflow:hidden;pointer-events:none}
+.sp-tt{overflow:hidden;padding:6px 0}
+.sp-tti{display:block}
+.boardw{position:absolute;overflow:hidden}
+.boardw .board{left:0;top:0;width:100%;height:100%;overflow:visible}
+.board svg.base{border-radius:18px}
+.board .lyw{position:absolute;left:0;top:0;width:100%;height:100%;overflow:hidden}
+.board .bcap{border-radius:0 0 18px 18px}
+.gface svg.gtl{opacity:1}
+
+/* the live diagnostics (?diag=1) — engineering only, never on air */
+#dhud{position:fixed;right:10px;top:10px;z-index:99;font:600 14px/1.4 ui-monospace,Menlo,Consolas,monospace;color:#fff;background:rgba(0,0,0,.78);padding:8px 12px;border-radius:8px;white-space:pre;pointer-events:none}
 #diag{position:absolute;right:12px;bottom:12px;font:600 14px/1.3 system-ui,sans-serif;color:#fff;background:rgba(0,0,0,.6);padding:6px 10px;border-radius:8px;display:none}
 body.debug #diag{display:block}
 body.preview #fit{background:linear-gradient(160deg,#2c5a3c,#1d3d2a 45%,#152b1f)}
@@ -268,25 +317,25 @@ body.preview #fit:before{content:'';position:absolute;left:0;top:0;width:100%;he
 <body>
 <div id="fit">
   <div id="sb" class="off L-large" aria-hidden="true">
-    <div class="sbx slab"></div>
-    <div class="sbx edge eA"></div>
-    <div class="sbx edge eB"></div>
-    <div class="sbx clockbg"></div>
-    <div class="sbx time num" id="time">00:00</div>
-    <div class="sbx per perL none" id="perL"></div>
-    <div class="sbx per perC none" id="perC"></div>
-    <div class="sbx xtra num none" id="xtra"></div>
-    <div class="sbx flag fA" id="fA"></div>
-    <div class="sbx flag fB" id="fB"></div>
-    <div class="sbx nm nA" id="nA"><span></span></div>
-    <div class="sbx nm nB" id="nB"><span></span></div>
-    <div class="sbx ab aA" id="aA"></div>
-    <div class="sbx ab aB" id="aB"></div>
-    <div class="sbx cap" id="cap">
-      <div class="sc sA"><div class="roll" id="rA"><b class="num">0</b></div></div>
-      <div class="emb" id="emb"></div>
-      <div class="sc sB"><div class="roll" id="rB"><b class="num">0</b></div></div>
-    </div>
+    <div class="sbp bsh" data-p="bsh"></div>
+    <div class="sbp bar bcM" data-p="bcM"></div>
+    <div class="sbp bar bcL" data-p="bcL"></div>
+    <div class="sbp bar bcR" data-p="bcR"></div>
+    <div class="sbp edge eA" data-p="eA"></div>
+    <div class="sbp edge eB" data-p="eB"></div>
+    <div class="sbp lg logo" data-p="lgA" id="fA"></div>
+    <div class="sbp lg logo" data-p="lgB" id="fB"></div>
+    <div class="sbp nm" data-p="nA" id="nA"><div class="nmi"><span></span></div></div>
+    <div class="sbp nm" data-p="nB" id="nB"><div class="nmi"><span></span></div></div>
+    <div class="sbp ab" data-p="aA" id="aA"><div class="nmi"><span></span></div></div>
+    <div class="sbp ab" data-p="aB" id="aB"><div class="nmi"><span></span></div></div>
+    <div class="sbp sc scA" data-p="scA"><div class="roll num" id="rA"></div><i class="sheen"></i></div>
+    <div class="sbp sc scB" data-p="scB"><div class="roll num" id="rB"></div><i class="sheen"></i></div>
+    <div class="sbp lg logo emb" data-p="emb" id="emb"></div>
+    <div class="sbp per perC none" data-p="perC" id="perC"><span></span></div>
+    <div class="sbp clk" data-p="clk"><b class="time num" id="time">00:00</b></div>
+    <div class="sbp per perL none" data-p="perL" id="perL"><span></span></div>
+    <div class="sbp xtra num none" data-p="xtra" id="xtra"></div>
   </div>
   <div id="gfx"></div>
   <div id="diag"></div>
@@ -306,13 +355,53 @@ body.preview #fit:before{content:'';position:absolute;left:0;top:0;width:100%;he
     matchId: qs.get('match') || '', key: qs.get('key') || '',
     preview: qs.get('preview') === '1', monitor: qs.get('monitor') === '1', debug: qs.has('debug'),
     socket: null, joined: false, view: null, score: G.cleanScore({}), clock: G.cleanClock({}), air: G.cleanAir({ seq: -1 }),
-    offset: 0, offsetBest: null, outputId: null, broken: {}, failed: null, lastErr: ''
+    outputId: null, broken: {}, failed: null, lastErr: '', diag: null
   };
   if (O.debug) document.body.classList.add('debug');
   if (O.preview) document.body.classList.add('preview');
   try { O.outputId = sessionStorage.getItem('fg_out') || ('o' + Math.random().toString(36).slice(2, 10)); sessionStorage.setItem('fg_out', O.outputId); }
   catch (e) { O.outputId = 'o' + Math.random().toString(36).slice(2, 10); }
-  var serverNow = function () { return Date.now() + O.offset; };
+  /* ================================================================ THE SERVER'S TIME, FROM ROUND TRIPS
+     The match clock is drawn at the server's time. This page reads it from
+     round trips only (G.ServerTime): at load over HTTP, then over the live
+     connection — a few when it joins (again), one every 30 s, a few when the
+     page is shown again — and the quickest recent one wins. It lives on the
+     monotonic clock, so setting this computer's clock moves nothing; if the
+     computer sleeps or its clock is stepped, the old round trips are
+     forgotten and new ones taken at once. Pushed messages carry the server's
+     time too, but their one-way delay is unknown, so it is never used. */
+  var ST = new G.ServerTime();
+  var serverNow = function () { var t = ST.now(); return isNaN(t) ? Date.now() : t; };
+  function took(t0, server) { if (ST.add(t0, G.monoNow(), server)) clockChanged(); }
+  function pingHttp() {
+    var t0 = G.monoNow();
+    return fetch('/api/football/time', { cache: 'no-store' }).then(function (r) { return r.json(); }).then(function (j) { took(t0, j && j.now); }).catch(function () { /* the next one */ });
+  }
+  function pingSocket() {
+    var s = O.socket;
+    if (!s || !s.connected) return Promise.resolve();
+    return new Promise(function (resolve) {
+      var t0 = G.monoNow(), over = false;
+      var to = setTimeout(function () { over = true; resolve(); }, 5000);
+      s.emit('fg:time', {}, function (r) { if (over) return; over = true; clearTimeout(to); took(t0, r && r.now); resolve(); });
+    });
+  }
+  var bursting = false;
+  function syncBurst(n) {
+    if (bursting) return Promise.resolve();
+    bursting = true;
+    var i = 0;
+    var go = function () { return pingSocket().then(function () { if (++i < n) return new Promise(function (r) { setTimeout(r, 150); }).then(go); }); };
+    return go().then(function () { bursting = false; }, function () { bursting = false; });
+  }
+  var wallGap = Date.now() - G.monoNow();
+  setInterval(function () {
+    var gap = Date.now() - G.monoNow();
+    if (Math.abs(gap - wallGap) > 1000) { ST.forget(); pingHttp(); syncBurst(5); }   // this computer slept, or its clock was set
+    wallGap = gap;
+  }, 5000);
+  setInterval(pingSocket, 30000);
+  document.addEventListener('visibilitychange', function () { if (!document.hidden) { syncBurst(3); clockChanged(); } });
   var diag = function (t) { O.lastErr = t; var d = $('#diag'); if (d) d.textContent = t; };
 
   /* ---------------------------------------------------------- fit the 1920×1080 stage to the window */
@@ -365,7 +454,7 @@ body.preview #fit:before{content:'';position:absolute;left:0;top:0;width:100%;he
     var h = String(hex || '#000').replace('#', ''); if (h.length === 3) h = h.replace(/./g, '$&$&');
     var n = parseInt(h, 16) || 0; return (0.299 * (n >> 16) + 0.587 * (n >> 8 & 255) + 0.114 * (n & 255)) / 255;
   }
-  var inkOn = function (hex) { return lum(hex) > 0.6 ? '#0b1017' : '#ffffff'; };
+  var inkOn = function (hex) { return G.inkFor(hex); };   // white or near-black, whichever reads better (WCAG contrast)
   function shade(hex, f) {
     var h = String(hex || '#000').replace('#', ''); var n = parseInt(h, 16) || 0;
     var c = [n >> 16, n >> 8 & 255, n & 255].map(function (v) { return Math.max(0, Math.min(255, Math.round(f < 0 ? v * (1 + f) : v + (255 - v) * f))); });
@@ -380,16 +469,18 @@ body.preview #fit:before{content:'';position:absolute;left:0;top:0;width:100%;he
     return { side: side, name: name, short: (t && t.shortName) || name.slice(0, 3).toUpperCase(), color: primary, color2: secondary, ink: inkOn(primary), logo: t && t.logo && !O.broken[t.logo] ? t.logo : '', coach: (t && t.coach) || '' };
   }
   function teamVars(t) { return '--tc:' + t.color + ';--tc2:' + t.color2 + ';--ti:' + t.ink + ';'; }
+  // the brand's colours on the page — set only when they change (a change restyles the whole page)
+  var styleKey = '';
   function applyStyle() {
     var st = (O.view && O.view.style) || {};
     var acc = /^#[0-9a-f]{6}$/i.test(st.accent || '') ? st.accent : '#22d3a6';
+    var k = [acc, st.base || '', st.clockBg || ''].join();
+    if (k === styleKey) return;
+    styleKey = k;
     var r = document.documentElement.style;
     r.setProperty('--acc', acc); r.setProperty('--accInk', lum(acc) > 0.5 ? shade(acc, -0.82) : '#ffffff'); r.setProperty('--accDeep', shade(acc, -0.28));
     if (st.base) { r.setProperty('--base', st.base); r.setProperty('--baseHi', shade(st.base, 0.08)); }
     if (st.clockBg) r.setProperty('--clockBg', st.clockBg);
-    var a = teamOf('A'), b = teamOf('B');
-    r.setProperty('--ca', a.color); r.setProperty('--ca2', a.color2); r.setProperty('--ia', a.ink);
-    r.setProperty('--cb', b.color); r.setProperty('--cb2', b.color2); r.setProperty('--ib', b.ink);
   }
 
   /* ---------------------------------------------------------- pictures: a logo that will not load is never shown broken */
@@ -405,32 +496,8 @@ body.preview #fit:before{content:'';position:absolute;left:0;top:0;width:100%;he
     });
     return loading[url];
   }
-  // a team's flag / crest in a box — with none, its short name on its colour (never a made-up crest)
-  function flagHtml(t, cls) {
-    if (t.logo) return '<span class="' + cls + ' logoimg"><img src="' + esc(t.logo) + '" alt=""></span>';
-    return '<span class="' + cls + ' mono" style="--fc:' + t.color + ';--fi:' + t.ink + '">' + esc(t.short) + '</span>';
-  }
-  // a flag (wide) fills its box; a crest (squarish) sits on white — decided once per picture
-  var crest = {};
-  function whenShape(url, fn) {
-    if (crest[url] != null) return fn(crest[url]);
-    var img = new Image();
-    img.onload = function () { crest[url] = !!(img.naturalWidth && img.naturalHeight && img.naturalWidth / img.naturalHeight < 1.25); fn(crest[url]); };
-    img.src = url;
-  }
-  function setFlag(el, t) {
-    var html = t.logo ? '<img src="' + esc(t.logo) + '" alt="">' : esc(t.short);
-    if (!t.logo) {
-      el.classList.remove('logo'); el.classList.add('mono');
-      el.style.setProperty('--fc', t.color); el.style.setProperty('--fi', t.ink); el.style.fontSize = Math.round(el.offsetHeight * 0.42) + 'px';
-    } else {
-      el.classList.remove('mono'); el.style.fontSize = '';
-      var url = t.logo;
-      whenShape(url, function (isCrest) { if (el._url === url) el.classList.toggle('logo', isCrest); });
-    }
-    el._url = t.logo || '';
-    if (el._html !== html) { el.innerHTML = html; el._html = html; }
-  }
+  // a team's logo in a small box (set pieces): drawn by the logo component once the box is on the page
+  function flagHtml(t, cls) { return '<span class="' + cls + ' logo" data-side="' + t.side + '"></span>'; }
   function emblemSvg() {
     // AllSportsLive's own mark for a competition with no emblem: a ball in a ring
     return '<svg viewBox="0 0 64 64" aria-hidden="true"><circle cx="32" cy="32" r="27" fill="none" stroke="#fff" stroke-width="4"/>' +
@@ -439,217 +506,451 @@ body.preview #fit:before{content:'';position:absolute;left:0;top:0;width:100%;he
   }
   function compLogo() { var c = O.view && O.view.competition; return c && c.logo && !O.broken[c.logo] ? c.logo : ''; }
 
+  /* ================================================================ THE LOGO
+     One component draws every logo box: the large board, the corner bug, the
+     match introduction (and the line-up and set pieces). paintLogo(box, spec,
+     boxAr, k): the box belongs to its owner (its size and place — so nothing
+     moves when a logo arrives or fails); the logo is laid out inside it in %,
+     so one drawing serves a box of any size with that shape, and the morph
+     between board sizes scales it as a layer.
+       · its shape is kept: never stretched, never cropped;
+       · its see-through (or plain) margin is left out by showing only the part
+         of the picture inside its trim box (G.analyseLogo) — the picture's
+         own pixels are never changed;
+       · every logo gets the same visual weight whatever its shape (G.logoFit:
+         a share k of the box's area, kept inside it);
+       · its box: white (the default), the operator's colour, or none;
+       · no logo, or one that will not load: the team's short name on its
+         colour (a competition: the AllSportsLive mark) — never a broken picture. */
+  var shapes = {};   // url → its shape, learnt here for a logo saved without its measurements
+  function shapeOf(url, meta) {
+    if (meta && meta.w > 0 && meta.h > 0) { var t = meta.trim || [0, 0, 1, 1]; return { ar: (meta.w * t[2]) / (meta.h * t[3]), trim: t }; }
+    if (shapes[url]) return shapes[url];
+    learnShape(url);
+    return null;
+  }
+  function learnShape(url) {
+    if (shapes[url] !== undefined) return;
+    shapes[url] = null;
+    var img = new Image();
+    img.onload = function () {
+      var w = img.naturalWidth || 1, h = img.naturalHeight || 1, s = { ar: w / h, trim: [0, 0, 1, 1] };
+      try {
+        var k = Math.min(1, 96 / Math.max(w, h)), cw = Math.max(1, Math.round(w * k)), ch = Math.max(1, Math.round(h * k));
+        var cv = document.createElement('canvas'); cv.width = cw; cv.height = ch;
+        var c2 = cv.getContext('2d'); c2.drawImage(img, 0, 0, cw, ch);
+        var r = G.analyseLogo(c2.getImageData(0, 0, cw, ch).data, cw, ch);
+        if (r) s = { ar: (w * r.trim[2]) / (h * r.trim[3]), trim: r.trim };
+      } catch (e) { /* a picture that cannot be read here: its whole frame */ }
+      shapes[url] = s;
+      logosChanged();
+    };
+    img.onerror = function () { O.broken[url] = true; logosChanged(); };
+    img.src = url;
+  }
+  var logoTimer = null;
+  function logosChanged() {
+    if (logoTimer) return;
+    logoTimer = setTimeout(function () {
+      logoTimer = null;
+      if (O.view) paintBoard();
+      if (S.gfx && S.gfx.ctrl && S.gfx.ctrl.logos) S.gfx.ctrl.logos();
+    }, 30);
+  }
+  // what a logo box shows: 'A', 'B' (a team) or 'comp' (the competition)
+  function logoSpec(who) {
+    var v = O.view || {};
+    if (who === 'comp') {
+      var c = v.competition || {}, cu = c.logo && !O.broken[c.logo] ? c.logo : '';
+      return { who: who, url: cu, meta: cu ? shapeOf(cu, c.logoMeta) : null, bg: G.logoBg(c.logoBg) };
+    }
+    var t = (v.teams && v.teams[who]) || {}, tm = teamOf(who), u = t.logo && !O.broken[t.logo] ? t.logo : '';
+    return { who: who, url: u, meta: u ? shapeOf(u, t.logoMeta) : null, bg: G.logoBg(t.logoBg), text: tm.short, color: tm.color, ink: tm.ink };
+  }
+  var pc = function (v) { return Math.round(v * 100000) / 1000 + '%'; };
+  function paintLogo(box, spec, boxAr, k, fontPx) {
+    var m = spec.meta;
+    var key = [spec.url, m ? m.ar.toFixed(4) + ':' + m.trim.join(',') : '-', spec.bg, boxAr.toFixed(3), k,
+      spec.url ? '' : (spec.text || '') + (spec.color || '') + (fontPx || '')].join('|');
+    if (box._lk === key) return;
+    box._lk = key;
+    if (!spec.url) {
+      box.classList.add('mono'); box.classList.remove('nobg');
+      if (spec.who === 'comp') { box.classList.add('dark'); box.style.background = ''; box.style.color = ''; box.innerHTML = '<span class="lmark">' + emblemSvg() + '</span>'; }
+      else { box.classList.remove('dark'); box.style.background = spec.color; box.style.color = spec.ink; box.style.fontSize = fontPx ? fontPx + 'px' : ''; box.innerHTML = '<span class="ltxt">' + esc(spec.text) + '</span>'; }
+      return;
+    }
+    var none = spec.bg === 'none';
+    box.classList.remove('mono', 'dark');
+    box.classList.toggle('nobg', none);
+    box.style.background = none ? 'transparent' : spec.bg; box.style.color = '';
+    if (!m) { box.innerHTML = ''; return; }    // its shape is being learnt (a moment)
+    var f = G.logoFit(boxAr * 1000, 1000, m.ar, k), fw = f.w / (boxAr * 1000), fh = f.h / 1000, t = m.trim;
+    box.innerHTML = '<span class="lfit" style="left:' + pc((1 - fw) / 2) + ';top:' + pc((1 - fh) / 2) + ';width:' + pc(fw) + ';height:' + pc(fh) + '">' +
+      '<img alt="" src="' + esc(spec.url) + '" style="left:' + pc(-t[0] / t[2]) + ';top:' + pc(-t[1] / t[3]) + ';width:' + pc(1 / t[2]) + ';height:' + pc(1 / t[3]) + '"></span>';
+    var im = box.querySelector('img');
+    im.onerror = function () { O.broken[spec.url] = true; box._lk = ''; logosChanged(); };
+  }
+
   /* ---------------------------------------------------------- text that always fits: shrink, then ellipsis */
-  function fitText(el, max, min) {
+  function fitText(el, max, min, avail) {
     if (!el) return;
     el.style.fontSize = max + 'px';
     var box = el.parentElement || el;
-    var avail = box.clientWidth;
+    avail = avail || box.clientWidth;
     if (!avail) return;
     var size = max;
     while (size > min && el.scrollWidth > avail + 1) { size -= 2; el.style.fontSize = size + 'px'; }
   }
 
-  /* ================================================================ THE SCOREBOARD */
+  /* ================================================================ THE SCOREBOARD
+     One board in two sizes. boardGeo(size) places every part on the stage
+     from the data alone (the competition emblem's shape) — never read back
+     from the page. Its entrances, exits and the morph between the sizes move
+     and fade layers only (transform, opacity), which the compositor draws by
+     itself every frame: a busy page cannot make them stutter by re-drawing,
+     and nothing in them touches the match clock. */
   var S = { sb: null, sbState: 'IDLE', sbReplay: null, gfx: null, gfxState: 'IDLE' };
-  var sbEl = $('#sb');
-  var lastScore = { A: null, B: null };
-  function paintBoard() {
-    var a = teamOf('A'), b = teamOf('B');
-    setFlag($('#fA'), a); setFlag($('#fB'), b);
-    var na = $('#nA span'), nb = $('#nB span');
-    if (na.textContent !== a.name) na.textContent = a.name;
-    if (nb.textContent !== b.name) nb.textContent = b.name;
-    fitText(na, 58, 34); fitText(nb, 58, 34);
-    $('#aA').textContent = a.short; $('#aB').textContent = b.short;
-    var cl = compLogo();
-    var emb = $('#emb'), want = cl ? 'img:' + cl : 'svg';
-    if (emb._w !== want) { emb._w = want; emb.innerHTML = cl ? '<img src="' + esc(cl) + '" alt="">' : emblemSvg(); }
-    paintScore(false);
-  }
-  function rollTo(el, val, animate) {
-    var cur = el.querySelector('b:last-child');
-    if (cur && cur.textContent === String(val)) return;
-    if (!animate || !cur || sbEl.classList.contains('off')) { el.innerHTML = '<b class="num">' + esc(val) + '</b>'; return; }
-    var nb = document.createElement('b'); nb.className = 'num'; nb.textContent = String(val);
-    el.appendChild(nb);
-    var a1 = cur.animate([{ transform: 'none', opacity: 1 }, { transform: 'translateY(-70%)', opacity: 0 }], { duration: 420 * speed(), easing: EASE.in, fill: 'forwards' });
-    nb.animate([{ transform: 'translateY(70%)', opacity: 0 }, { transform: 'none', opacity: 1 }], { duration: 560 * speed(), delay: 160 * speed(), easing: EASE.out, fill: 'backwards' });
-    a1.onfinish = function () { if (cur.parentNode) cur.parentNode.removeChild(cur); };
-  }
-  function paintScore(animate) {
-    var s = O.score;
-    rollTo($('#rA'), s.A, animate && lastScore.A !== null);
-    rollTo($('#rB'), s.B, animate && lastScore.B !== null);
-    if (animate && lastScore.A !== null && (s.A > lastScore.A || s.B > lastScore.B) && !sbEl.classList.contains('off')) {
-      // the half that scored glows once (no bounce)
-      var half = s.A > lastScore.A ? $('#cap .sA') : $('#cap .sB');
-      half.animate([{ backgroundColor: 'rgba(255,255,255,0)' }, { backgroundColor: 'rgba(255,255,255,.55)' }, { backgroundColor: 'rgba(255,255,255,0)' }], { duration: 900 * speed(), easing: EASE.soft });
-    }
-    lastScore = { A: s.A, B: s.B };
-    paintClock(true);
-  }
-  // the clock is drawn from the server's clock state on every frame (a text write only when it changes)
-  var clockKey = '';
-  function paintClock(force) {
-    var v = G.clockView(O.clock, serverNow());
-    var pens = O.score.pens && O.score.pens.on;
-    var main = v.main, per = v.period;
-    var labelL = { pre: 'KICK-OFF', '1H': '1ST HALF', HT: 'HALF-TIME', '2H': '2ND HALF', ETB: 'EXTRA TIME', ET1: 'EXTRA TIME', ETHT: 'ET HALF-TIME', ET2: 'EXTRA TIME', PEN: 'PENALTIES', FT: 'FULL-TIME' }[per] || '';
-    var showPer = (O.view && O.view.style && O.view.style.showPeriod === false) ? false : true;
-    var timeText = per === 'HT' ? 'HT' : per === 'FT' ? 'FT' : per === 'ETHT' ? 'HT' : per === 'PEN' ? 'PENS' : main;
-    var xp = [];
-    if (v.plus && v.play) xp.push('<i class="xp num">' + esc(v.plus) + '</i>');
-    if (v.added && v.play) xp.push('<i class="xa num">+' + esc(v.added) + '</i>');
-    if (pens) xp.push('<i class="xs num">PENS ' + esc(O.score.pens.A) + '–' + esc(O.score.pens.B) + '</i>');
-    var key = timeText + '|' + per + '|' + xp.join('') + '|' + showPer;
-    if (!force && key === clockKey) return;
-    clockKey = key;
-    var t = $('#time'); if (t.textContent !== timeText) t.textContent = timeText;
-    var pl = $('#perL'), pc = $('#perC');
-    pl.textContent = labelL; pc.textContent = v.short === 'KO' ? '' : v.short;
-    pl.classList.toggle('none', !showPer || !labelL || per === 'HT' || per === 'FT');
-    pc.classList.toggle('none', !showPer || !v.short || v.short === 'KO' || per === 'HT' || per === 'FT' || per === 'PEN');
-    var x = $('#xtra'), html = xp.join('');
-    if (x._h !== html) { x.innerHTML = html; x._h = html; }
-    x.classList.toggle('none', !html);
-  }
-  (function tick() { paintClock(false); requestAnimationFrame(tick); })();
-
-  // the board's parts that move in the morph: FLIP (same size ratio both ways) or geometry
-  var FLIP_PARTS = ['.eA', '.eB', '#fA', '#fB', '#xtra'];
+  var sbEl = $('#sb'), FIT = $('#fit');
+  var PART = {};
+  $$('[data-p]', sbEl).forEach(function (el) { PART[el.getAttribute('data-p')] = el; });
+  var r2 = function (v) { return Math.round(v * 100) / 100; };
+  function T(x, y, sx, sy) { return 'translate(' + r2(x || 0) + 'px,' + r2(y || 0) + 'px)' + (sx != null ? ' scale(' + Math.round(sx * 10000) / 10000 + ',' + Math.round((sy == null ? sx : sy) * 10000) / 10000 + ')' : ''); }
+  // FLIP: a part laid out at box b, drawn where box f is (its transform origin is its top-left corner)
+  function from(b, f) { return T(f.x - b.x, f.y - b.y, f.w / b.w, f.h / b.h); }
+  // scaled by s about its own centre (and moved by dx, dy)
+  function about(b, s, dx, dy) { return T((dx || 0) + b.w * (1 - s) / 2, (dy || 0) + b.h * (1 - s) / 2, s); }
+  // drawn with its centre at (cx, cy), scaled by s
+  function centredAt(b, cx, cy, s) { return T(cx - b.x - s * b.w / 2, cy - b.y - s * b.h / 2, s); }
+  // carried along by an anchor point that travels a0 → a1 while it scales by (sx, sy): the
+  // transform that ends the trip, for a part laid out at box b. Moved with the same easing
+  // as that anchor's own FLIP, the part stays fixed to it the whole way.
+  function ride(b, a0, a1, sx, sy) { return T(a1.x + sx * (b.x - a0.x) - b.x, a1.y + sy * (b.y - a0.y) - b.y, sx, sy); }
   function rectOf(el) {
-    var r = el.getBoundingClientRect(), f = $('#fit').getBoundingClientRect(), s = O.scale || 1;
+    var r = el.getBoundingClientRect(), f = FIT.getBoundingClientRect(), s = O.scale || 1;
     return { x: (r.left - f.left) / s, y: (r.top - f.top) / s, w: r.width / s, h: r.height / s };
   }
-  function geoOf(el) { var cs = getComputedStyle(el); return { left: cs.left, top: cs.top, width: cs.width, height: cs.height, borderRadius: cs.borderTopLeftRadius }; }
-  function sbIn(layout) {
-    S.sbState = 'ENTERING'; report();
-    sbEl.className = 'L-' + layout;
-    paintBoard(); paintClock(true);
-    var p = function (s) { return $(s, sbEl); };
-    var list;
-    if (layout === 'large') {
-      list = [
-        A(p('.eA'), [{ transform: 'scaleX(0)', transformOrigin: '100% 50%' }, { transform: 'scaleX(1)', transformOrigin: '100% 50%' }], 620, 0),
-        A(p('.eB'), [{ transform: 'scaleX(0)', transformOrigin: '0 50%' }, { transform: 'scaleX(1)', transformOrigin: '0 50%' }], 620, 0),
-        A(p('.slab'), [{ clipPath: 'inset(0 50% 0 50% round 24px)' }, { clipPath: 'inset(0 0% 0 0% round 24px)' }], 760, 90),
-        A(p('#fA'), [{ opacity: 0, transform: 'translateX(-46px)' }, { opacity: 1, transform: 'none' }], 640, 330),
-        A(p('#fB'), [{ opacity: 0, transform: 'translateX(46px)' }, { opacity: 1, transform: 'none' }], 640, 330),
-        A(p('#nA'), [{ clipPath: 'inset(0 100% 0 0)' }, { clipPath: 'inset(0 0% 0 0)' }], 700, 400),
-        A(p('#nB'), [{ clipPath: 'inset(0 0 0 100%)' }, { clipPath: 'inset(0 0 0 0%)' }], 700, 400),
-        A(p('#cap'), [{ opacity: 0, transform: 'scale(.72)' }, { opacity: 1, transform: 'none' }], 620, 520),
-        A(p('#rA'), fadeUp(34), 560, 700), A(p('#rB'), fadeUp(34), 560, 740),
-        A(p('#emb'), [{ opacity: 0, transform: 'scale(.6) rotate(-8deg)' }, { opacity: 1, transform: 'none' }], 700, 640),
-        A(p('.clockbg'), [{ opacity: 0, transform: 'translateY(22px) scaleX(.6)' }, { opacity: 1, transform: 'none' }], 560, 820),
-        A(p('#time'), fadeUp(18), 480, 900),
-        A(p('#perL'), [{ opacity: 0, transform: 'translateX(26px)' }, { opacity: 1, transform: 'none' }], 520, 960),
-        A(p('#xtra'), [{ opacity: 0, transform: 'translateX(-26px)' }, { opacity: 1, transform: 'none' }], 520, 980)
-      ];
+
+  // the emblem's box: wider for a wide competition mark (which is never cropped)
+  function embShape() { var sp = logoSpec('comp'); return Math.round(Math.max(1, Math.min(1.75, (sp.meta ? sp.meta.ar : 1) * 0.85)) * 1000) / 1000; }
+  function boardGeo(size) {
+    var g = {}, ea = embShape(), cx = 960;
+    if (size === 'large') {
+      // bottom centre, inside the title-safe area
+      var Y = 912, H = 104, X0 = 272, X1 = 1648, eh = 132, ew = Math.round(eh * ea);
+      g.bar = { x: X0, y: Y, w: X1 - X0, h: H, r: 26 };
+      g.bsh = { x: X0 + 30, y: Y + 36, w: X1 - X0 - 60, h: 92 };
+      g.emb = { x: cx - ew / 2, y: Y - 18, w: ew, h: eh };
+      g.scA = { x: cx - ew / 2 - 106, y: Y, w: 116, h: H };
+      g.scB = { x: cx + ew / 2 - 10, y: Y, w: 116, h: H };
+      g.lgA = { x: X0 + 10, y: Y + 8, w: 88, h: 88 };
+      g.lgB = { x: X1 - 98, y: Y + 8, w: 88, h: 88 };
+      var a0 = g.lgA.x + 106, a1 = g.scA.x - 14, b0 = g.scB.x + 130, b1 = g.lgB.x - 18;
+      g.nA = { x: a0, y: Y, w: a1 - a0, h: H - 8 };
+      g.nB = { x: b0, y: Y, w: b1 - b0, h: H - 8 };
+      g.eA = { x: a0, y: Y + H - 11, w: a1 - a0, h: 4 };
+      g.eB = { x: b0, y: Y + H - 11, w: b1 - b0, h: 4 };
+      g.clk = { x: cx - 80, y: g.emb.y - 78, w: 160, h: 68 };
+      g.per = { right: 1920 - (g.clk.x - 10), y: g.clk.y + 12 };    // the period pill ends at the clock
+      g.xtra = { x: g.clk.x + 170, y: g.clk.y + 12 };
     } else {
-      list = [
-        A(p('.clockbg'), [{ clipPath: 'inset(0 100% 0 0 round 12px)' }, { clipPath: 'inset(0 0% 0 0 round 12px)' }], 520, 0),
-        A(p('#time'), [{ opacity: 0, transform: 'translateX(-14px)' }, { opacity: 1, transform: 'none' }], 420, 180),
-        A(p('.slab'), [{ clipPath: 'inset(0 100% 0 0 round 14px)' }, { clipPath: 'inset(0 0% 0 0 round 14px)' }], 700, 120),
-        A(p('#fA'), [{ opacity: 0, transform: 'translateX(-20px)' }, { opacity: 1, transform: 'none' }], 460, 300),
-        A(p('#aA'), [{ clipPath: 'inset(0 100% 0 0)' }, { clipPath: 'inset(0 0% 0 0)' }], 480, 360),
-        A(p('#cap'), [{ opacity: 0, transform: 'scale(.45)' }, { opacity: 1, transform: 'scale(.6)' }], 520, 420),
-        A(p('#aB'), [{ clipPath: 'inset(0 100% 0 0)' }, { clipPath: 'inset(0 0% 0 0)' }], 480, 560),
-        A(p('#fB'), [{ opacity: 0, transform: 'translateX(-20px)' }, { opacity: 1, transform: 'none' }], 460, 620),
-        A(p('.eA'), [{ transform: 'scaleX(0)', transformOrigin: '0 50%' }, { transform: 'scaleX(1)', transformOrigin: '0 50%' }], 520, 640),
-        A(p('.eB'), [{ transform: 'scaleX(0)', transformOrigin: '0 50%' }, { transform: 'scaleX(1)', transformOrigin: '0 50%' }], 520, 700),
-        A(p('#perC'), fadeUp(-8), 420, 760), A(p('#xtra'), fadeUp(-8), 420, 800)
-      ];
+      // the corner: the clock, the period tab under it, the bar beside it
+      var y = 40, h = 56, x = 56, bx = x + 140, c = bx + 6, ewc = Math.round(56 * ea);
+      g.clk = { x: x, y: y, w: 132, h: 56 };
+      g.perC = { x: x, y: y + 50, w: 132, h: 36 };
+      g.lgA = { x: c, y: y + 5, w: 46, h: 46 }; c += 56;
+      g.aA = { x: c, y: y, w: 70, h: h - 4 }; c += 76;
+      g.scA = { x: c, y: y, w: 62, h: 56 }; c += 57;
+      g.emb = { x: c, y: y, w: ewc, h: 56 }; c += ewc - 5;
+      g.scB = { x: c, y: y, w: 62, h: 56 }; c += 68;
+      g.aB = { x: c, y: y, w: 70, h: h - 4 }; c += 80;
+      g.lgB = { x: c, y: y + 5, w: 46, h: 46 }; c += 52;
+      g.bar = { x: bx, y: y, w: c - bx, h: h, r: 14 };
+      g.bsh = { x: bx + 16, y: y + 20, w: c - bx - 32, h: 50 };
+      g.eA = { x: g.aA.x + 8, y: y + h - 7, w: 54, h: 3 };
+      g.eB = { x: g.aB.x + 8, y: y + h - 7, w: 54, h: 3 };
+      g.xtra = { x: bx, y: y + 59 };
     }
-    S.sb = layout;
+    return g;
+  }
+  // the bar's three pieces: two rounded ends, and the middle reaching 2px under each
+  function barParts(b) {
+    return { bcL: { x: b.x, y: b.y, w: b.r, h: b.h }, bcM: { x: b.x + b.r - 2, y: b.y, w: b.w - 2 * b.r + 4, h: b.h }, bcR: { x: b.x + b.w - b.r, y: b.y, w: b.r, h: b.h } };
+  }
+  function place(el, r) { var s = el.style; s.left = r.x + 'px'; s.top = r.y + 'px'; if (r.w != null) { s.width = r.w + 'px'; s.height = r.h + 'px'; } }
+  var MOVING = ['bsh', 'eA', 'eB', 'lgA', 'lgB', 'scA', 'scB', 'emb', 'clk'];
+  var geoKey = '';
+  function setLayout(size) {
+    var gl = boardGeo('large'), gc = boardGeo('compact'), g = size === 'large' ? gl : gc;
+    if (sbEl._size !== size) { sbEl.classList.remove('L-large'); sbEl.classList.remove('L-compact'); sbEl.classList.add('L-' + size); sbEl._size = size; }
+    var key = size + JSON.stringify(gl) + JSON.stringify(gc);
+    if (key !== geoKey) {
+      geoKey = key;
+      var bp = barParts(g.bar);
+      place(PART.bcL, bp.bcL); place(PART.bcM, bp.bcM); place(PART.bcR, bp.bcR);
+      MOVING.forEach(function (k) { place(PART[k], g[k]); });
+      // the parts of one size only stay where that size puts them
+      place(PART.nA, gl.nA); place(PART.nB, gl.nB); place(PART.aA, gc.aA); place(PART.aB, gc.aB); place(PART.perC, gc.perC);
+      var pl = PART.perL.style; pl.left = 'auto'; pl.right = gl.per.right + 'px'; pl.top = gl.per.y + 'px';
+      place(PART.xtra, g.xtra);
+    }
+    paintLogos(g);
+    return g;
+  }
+  function paintLogos(g) {
+    paintLogo(PART.lgA, logoSpec('A'), 1, 0.66, Math.round(g.lgA.h * 0.36));
+    paintLogo(PART.lgB, logoSpec('B'), 1, 0.66, Math.round(g.lgB.h * 0.36));
+    paintLogo(PART.emb, logoSpec('comp'), embShape(), 0.62, 0);
+  }
+  // the teams' colours on the board (its own variables: a change restyles the board, not the page)
+  var boardKey = '';
+  function boardVars() {
+    var a = teamOf('A'), b = teamOf('B');
+    var k = [a.color, a.color2, a.ink, b.color, b.color2, b.ink].join();
+    if (k === boardKey) return;
+    boardKey = k;
+    var st = sbEl.style;
+    st.setProperty('--ca', a.color); st.setProperty('--caHi', G.mix(a.color, '#ffffff', 0.16)); st.setProperty('--caLo', G.mix(a.color, '#000000', 0.24)); st.setProperty('--ca2', a.color2); st.setProperty('--ia', a.ink);
+    st.setProperty('--cb', b.color); st.setProperty('--cbHi', G.mix(b.color, '#ffffff', 0.16)); st.setProperty('--cbLo', G.mix(b.color, '#000000', 0.24)); st.setProperty('--cb2', b.color2); st.setProperty('--ib', b.ink);
+  }
+  function fitName(box, text, max, min) {
+    var sp = box.querySelector('span');
+    var k = text + '|' + box.style.width + '|' + max + '|' + (O.fontsReady ? 1 : 0);
+    if (box._fk === k) return;
+    box._fk = k;
+    sp.textContent = text;
+    fitText(sp, max, min);
+  }
+  function paintBoard() {
+    boardVars();
+    setLayout(sbEl._size || 'large');
+    var a = teamOf('A'), b = teamOf('B');
+    fitName(PART.nA, a.name, 56, 30); fitName(PART.nB, b.name, 56, 30);
+    fitName(PART.aA, a.short, 30, 18); fitName(PART.aB, b.short, 30, 18);
+  }
+
+  /* ---------------------------------------------------------- a score that rolls
+     Its box is fixed and clips. The old number and the new one travel
+     together, a box apart (never one over the other): up for a goal, down
+     for a correction. A change while one is rolling finishes that roll
+     first. No roll when the page loads, or joins again to the same score. */
+  function Roll(host) { this.host = host; this.val = null; this.cur = null; this.anims = []; }
+  Roll.prototype.set = function (v, animate) {
+    v = String(v);
+    if (this.val === v) return false;
+    var up = this.val == null || +v > +this.val, first = this.val == null;
+    this.val = v;
+    this.anims.forEach(function (a) { try { a.finish(); } catch (e) { /* gone */ } });
+    this.anims = [];
+    var old = this.cur, host = this.host;
+    var nb = document.createElement('b'); nb.textContent = v;
+    host.appendChild(nb);
+    this.cur = nb;
+    Array.prototype.slice.call(host.children).forEach(function (c) { if (c !== nb && c !== old) host.removeChild(c); });
+    if (!old) return true;
+    if (!animate || first || RM) { host.removeChild(old); return true; }
+    var d = up ? 1 : -1, dur = 560 * speed();
+    var a1 = old.animate([{ transform: 'translateY(0)' }, { transform: 'translateY(' + (-d * 105) + '%)' }], { duration: dur, easing: EASE.io, fill: 'forwards' });
+    var a2 = nb.animate([{ transform: 'translateY(' + (d * 105) + '%)' }, { transform: 'translateY(0)' }], { duration: dur, easing: EASE.io, fill: 'backwards' });
+    this.anims = [a1, a2];
+    var gone = function () { if (old.parentNode) old.parentNode.removeChild(old); };
+    a1.onfinish = gone; a1.oncancel = gone;
+    return true;
+  };
+  var rolls = { A: new Roll($('#rA')), B: new Roll($('#rB')) };
+  var shownScore = null;   // the score this page has drawn (none yet: no roll)
+  function sheen(side) {
+    if (RM) return;
+    var el = $('.sheen', PART[side === 'A' ? 'scA' : 'scB']);
+    el.animate([{ opacity: 0, transform: 'translateX(-110%)' }, { opacity: 1, transform: 'translateX(30%)', offset: 0.45 }, { opacity: 0, transform: 'translateX(160%)' }], { duration: 950 * speed(), easing: EASE.soft });
+  }
+  function paintScore(animate) {
+    var s = O.score, vis = S.sb != null && !sbEl.classList.contains('off');
+    var upA = shownScore && s.A > shownScore.A, upB = shownScore && s.B > shownScore.B;
+    rolls.A.set(s.A, animate && vis); rolls.B.set(s.B, animate && vis);
+    if (animate && vis && (upA || upB)) sheen(upA ? 'A' : 'B');
+    shownScore = { A: s.A, B: s.B };
+    paintClock(true);
+  }
+
+  /* ---------------------------------------------------------- the match clock on screen
+     Drawn from the server's clock state at the server's time (G.clockView) —
+     never counted, so it cannot run fast or slow. A timer wakes the page just
+     after each whole second the clock reaches: not a frame, not an interval,
+     so a slow or busy page may draw a second a moment late, never the time
+     wrong (the next second is drawn right again). Text is written only when
+     it changes; a stopped clock costs nothing. */
+  var clockKey = '';
+  function setText(el, t) { if (el.textContent !== t) el.textContent = t; }
+  function paintClock(force) {
+    var v = G.clockView(O.clock, serverNow());
+    var per = v.period, brk = G.BREAK_CODES[per] || '';
+    var timeText = brk || v.main;
+    var showPer = !(O.view && O.view.style && O.view.style.showPeriod === false);
+    var label = brk ? '' : (G.PERIOD_LABELS[per] || '');
+    var pens = O.score.pens && O.score.pens.on;
+    var xp = '';
+    if (v.plus && v.play) xp += '<i class="xp">' + esc(v.plus) + '</i>';
+    if (v.added && v.play) xp += '<i class="xa">+' + esc(v.added) + '</i>';
+    if (pens) xp += '<i class="xs">PENS ' + esc(O.score.pens.A) + '–' + esc(O.score.pens.B) + '</i>';
+    var key = timeText + '|' + label + '|' + xp + '|' + showPer + '|' + (O.fontsReady ? 1 : 0);
+    if (!force && key === clockKey) return;
+    clockKey = key;
+    setText($('#time'), timeText);
+    var sl = PART.perL.firstChild, sc = PART.perC.firstChild;
+    if (sl.textContent !== label || sc._f !== key) { sl.textContent = label; sc.textContent = label; sc._f = key; fitText(sc, 18, 12, 120); }
+    var on = showPer && !!label;
+    PART.perL.classList.toggle('none', !on); PART.perC.classList.toggle('none', !on);
+    var x = PART.xtra;
+    if (x._h !== xp) { x.innerHTML = xp; x._h = xp; }
+    x.classList.toggle('none', !xp);
+  }
+  var tick = { t: null, due: 0, late: [] };
+  function clockTick() {
+    tick.t = null;
+    var now = serverNow();
+    if (tick.due) { var l = now - tick.due; if (l >= -50 && l < 60000) { tick.late.push(Math.max(0, l)); if (tick.late.length > 300) tick.late.shift(); } tick.due = 0; }
+    paintClock(false);
+    var next = G.clockNextChange(O.clock, now);
+    if (next == null) return;
+    tick.due = now + next;
+    tick.t = setTimeout(clockTick, Math.max(1, Math.ceil(next) + 2));
+  }
+  // the clock state or the server's time moved: draw now, and wake at the next whole second
+  function clockChanged() { if (tick.t) clearTimeout(tick.t); tick.t = null; tick.due = 0; paintClock(true); clockTick(); }
+
+  /* ---------------------------------------------------------- moves made of layers only */
+  // a wipe: the box (it clips) slides one way and its content the other, so the content stays where it is
+  function wipe(box, dir, show, dur, delay, ease, axis) {
+    if (!box) return [];
+    var inner = box.firstElementChild, o = dir > 0 ? -101 : 101, tr = axis === 'y' ? 'translateY' : 'translateX';
+    var k1 = [{ transform: tr + '(' + o + '%)' }, { transform: tr + '(0)' }], k2 = [{ transform: tr + '(' + (-o) + '%)' }, { transform: tr + '(0)' }];
+    if (!show) { k1.reverse(); k2.reverse(); }
+    var f = show ? A : X;
+    return [f(box, k1, dur, delay, ease), f(inner, k2, dur, delay, ease)];
+  }
+  // the bar opens from its centre (large) or its left end (compact): the middle stretches, the rounded ends ride on its edges
+  function barMove(b, mode, show, dur, delay) {
+    var p = barParts(b), W = p.bcM.w, f = show ? A : X, E = EASE.io;
+    var kf = function (a) { return show ? [{ transform: a }, { transform: 'none' }] : [{ transform: 'none' }, { transform: a }]; };
+    var list = [];
+    if (mode === 'centre') {
+      list.push(f(PART.bcM, kf('translateX(' + r2(W / 2) + 'px) scaleX(0)'), dur, delay, E), f(PART.bcL, kf(T(W / 2, 0)), dur, delay, E), f(PART.bcR, kf(T(-W / 2, 0)), dur, delay, E));
+    } else {
+      list.push(f(PART.bcM, kf('scaleX(0)'), dur, delay, E), f(PART.bcR, kf(T(-W, 0)), dur, delay, E));
+    }
+    // the ends fade in as they part, and out as they meet
+    var fo = show ? [{ opacity: 0 }, { opacity: 1 }] : [{ opacity: 1 }, { opacity: 0 }], fd = show ? delay : delay + dur * 0.72;
+    list.push(f(PART.bcL, fo, dur * 0.28, fd, EASE.soft), f(PART.bcR, fo, dur * 0.28, fd, EASE.soft));
+    return list;
+  }
+  // a line grows from one end (and shrinks back to it)
+  function grow(el, fromRight, show, dur, delay, w) {
+    var a = fromRight ? 'translateX(' + r2(w) + 'px) scaleX(0)' : 'scaleX(0)';
+    return show ? A(el, [{ transform: a }, { transform: 'none' }], dur, delay, EASE.out) : X(el, [{ transform: 'none' }, { transform: a }], dur, delay, EASE.in);
+  }
+  var fromT = function (x, y) { return [{ opacity: 0, transform: T(x, y) }, { opacity: 1, transform: 'none' }]; };
+  var toT = function (x, y) { return [{ opacity: 1, transform: 'none' }, { opacity: 0, transform: T(x, y) }]; };
+  var popIn = function (b, s) { return [{ opacity: 0, transform: about(b, s) }, { opacity: 1, transform: 'none' }]; };
+  var popOut = function (b, s) { return [{ opacity: 1, transform: 'none' }, { opacity: 0, transform: about(b, s) }]; };
+
+  function sbIn(size) {
+    S.sbState = 'ENTERING'; report();
+    var g = setLayout(size), P = PART, list;
+    sbEl.classList.remove('off');
+    paintBoard(); paintClock(true);
+    if (size === 'large') {
+      list = barMove(g.bar, 'centre', true, 780, 0).concat(
+        A(P.bsh, [{ opacity: 0 }, { opacity: 1 }], 700, 260, EASE.soft),
+        A(P.emb, popIn(g.emb, 0.55), 640, 360, EASE.snap),
+        A(P.scA, fromT(70, 0), 560, 520), A(P.scB, fromT(-70, 0), 560, 520),
+        A(P.lgA, popIn(g.lgA, 0.6), 520, 600, EASE.snap), A(P.lgB, popIn(g.lgB, 0.6), 520, 600, EASE.snap),
+        wipe(P.nA, 1, true, 700, 560, EASE.out), wipe(P.nB, -1, true, 700, 560, EASE.out),
+        grow(P.eA, true, true, 620, 640, g.eA.w), grow(P.eB, false, true, 620, 640, g.eB.w),
+        A(P.clk, fromT(0, 22), 560, 780),
+        A(P.perL, fromT(26, 0), 520, 900), A(P.xtra, fromT(-26, 0), 520, 920));
+    } else {
+      list = [A(P.clk, fromT(-22, 0), 460, 0), A(P.perC, fromT(0, -32), 520, 460, EASE.out)].concat(
+        barMove(g.bar, 'left', true, 660, 120),
+        A(P.bsh, [{ opacity: 0 }, { opacity: 1 }], 600, 300, EASE.soft),
+        A(P.lgA, popIn(g.lgA, 0.6), 420, 300), wipe(P.aA, 1, true, 460, 340, EASE.out),
+        A(P.scA, fromT(0, 18), 420, 400), A(P.emb, popIn(g.emb, 0.5), 460, 440, EASE.snap), A(P.scB, fromT(0, 18), 420, 480),
+        wipe(P.aB, 1, true, 460, 520, EASE.out), A(P.lgB, popIn(g.lgB, 0.6), 420, 560),
+        grow(P.eA, false, true, 480, 620, g.eA.w), grow(P.eB, false, true, 480, 680, g.eB.w),
+        A(P.xtra, fromT(0, -8), 420, 760));
+    }
+    S.sb = size;
     return done(list).then(function () { S.sbState = 'VISIBLE'; counts.sbIn++; });
   }
   function sbOut() {
     S.sbState = 'EXITING'; report();
-    var p = function (s) { return $(s, sbEl); };
-    var list;
+    var g = boardGeo(S.sb), P = PART, list;
     if (S.sb === 'large') {
       list = [
-        X(p('#xtra'), [{ opacity: 1 }, { opacity: 0, transform: 'translateX(-20px)' }], 220, 0),
-        X(p('#perL'), [{ opacity: 1 }, { opacity: 0, transform: 'translateX(20px)' }], 220, 0),
-        X(p('#time'), [{ opacity: 1 }, { opacity: 0 }], 200, 40),
-        X(p('.clockbg'), [{ opacity: 1, transform: 'none' }, { opacity: 0, transform: 'translateY(18px) scaleX(.7)' }], 300, 80),
-        X(p('#cap'), [{ opacity: 1, transform: 'none' }, { opacity: 0, transform: 'scale(.8)' }], 320, 120),
-        X(p('#nA'), [{ clipPath: 'inset(0 0% 0 0)' }, { clipPath: 'inset(0 100% 0 0)' }], 320, 140),
-        X(p('#nB'), [{ clipPath: 'inset(0 0 0 0%)' }, { clipPath: 'inset(0 0 0 100%)' }], 320, 140),
-        X(p('#fA'), [{ opacity: 1 }, { opacity: 0, transform: 'translateX(-30px)' }], 300, 180),
-        X(p('#fB'), [{ opacity: 1 }, { opacity: 0, transform: 'translateX(30px)' }], 300, 180),
-        X(p('.slab'), [{ clipPath: 'inset(0 0% 0 0% round 24px)' }, { clipPath: 'inset(0 50% 0 50% round 24px)' }], 420, 260),
-        X(p('.eA'), [{ transform: 'scaleX(1)', transformOrigin: '100% 50%' }, { transform: 'scaleX(0)', transformOrigin: '100% 50%' }], 360, 380),
-        X(p('.eB'), [{ transform: 'scaleX(1)', transformOrigin: '0 50%' }, { transform: 'scaleX(0)', transformOrigin: '0 50%' }], 360, 380)
-      ];
+        X(P.xtra, toT(-20, 0), 220, 0), X(P.perL, toT(20, 0), 220, 0), X(P.clk, toT(0, 18), 280, 60),
+        X(P.emb, popOut(g.emb, 0.7), 300, 120), X(P.scA, toT(60, 0), 300, 140), X(P.scB, toT(-60, 0), 300, 140),
+        X(P.lgA, toT(-30, 0), 300, 180), X(P.lgB, toT(30, 0), 300, 180),
+        grow(P.eA, true, false, 300, 120, g.eA.w), grow(P.eB, false, false, 300, 120, g.eB.w),
+        X(P.bsh, [{ opacity: 1 }, { opacity: 0 }], 360, 240)
+      ].concat(wipe(P.nA, 1, false, 340, 120, EASE.in), wipe(P.nB, -1, false, 340, 120, EASE.in), barMove(g.bar, 'centre', false, 440, 280));
     } else {
       list = [
-        X(p('#xtra'), [{ opacity: 1 }, { opacity: 0 }], 180, 0), X(p('#perC'), [{ opacity: 1 }, { opacity: 0 }], 180, 0),
-        X(p('.eA'), [{ opacity: 1 }, { opacity: 0 }], 200, 0), X(p('.eB'), [{ opacity: 1 }, { opacity: 0 }], 200, 0),
-        X(p('#fB'), [{ opacity: 1 }, { opacity: 0, transform: 'translateX(-16px)' }], 240, 40),
-        X(p('#aB'), [{ clipPath: 'inset(0 0% 0 0)' }, { clipPath: 'inset(0 100% 0 0)' }], 260, 60),
-        X(p('#cap'), [{ opacity: 1, transform: 'scale(.6)' }, { opacity: 0, transform: 'scale(.45)' }], 280, 100),
-        X(p('#aA'), [{ clipPath: 'inset(0 0% 0 0)' }, { clipPath: 'inset(0 100% 0 0)' }], 260, 140),
-        X(p('#fA'), [{ opacity: 1 }, { opacity: 0, transform: 'translateX(-16px)' }], 240, 160),
-        X(p('.slab'), [{ clipPath: 'inset(0 0% 0 0 round 14px)' }, { clipPath: 'inset(0 100% 0 0 round 14px)' }], 420, 160),
-        X(p('#time'), [{ opacity: 1 }, { opacity: 0 }], 200, 260),
-        X(p('.clockbg'), [{ clipPath: 'inset(0 0% 0 0 round 12px)' }, { clipPath: 'inset(0 100% 0 0 round 12px)' }], 340, 300)
-      ];
+        X(P.xtra, [{ opacity: 1 }, { opacity: 0 }], 180, 0), X(P.perC, toT(0, -30), 260, 0),
+        X(P.eA, [{ opacity: 1 }, { opacity: 0 }], 200, 0), X(P.eB, [{ opacity: 1 }, { opacity: 0 }], 200, 0),
+        X(P.lgB, popOut(g.lgB, 0.6), 240, 40), X(P.scB, toT(0, 14), 240, 80), X(P.emb, popOut(g.emb, 0.6), 260, 100),
+        X(P.scA, toT(0, 14), 240, 120), X(P.lgA, popOut(g.lgA, 0.6), 240, 160),
+        X(P.bsh, [{ opacity: 1 }, { opacity: 0 }], 300, 160), X(P.clk, toT(-18, 0), 260, 380)
+      ].concat(wipe(P.aB, 1, false, 260, 60, EASE.in), wipe(P.aA, 1, false, 260, 140, EASE.in), barMove(g.bar, 'left', false, 420, 180));
     }
     return settled(list).then(function () {
       sbEl.classList.add('off');
       return done(list);
     }).then(function () { S.sb = null; S.sbState = 'IDLE'; counts.sbOut++; });
   }
-  // THE MORPH: the same board, large ⇄ compact. Every part travels from where
-  // it is to where the other size puts it; the full names hand over to the
-  // short ones. Nothing is hidden and re-shown, and there is never a second board.
+  // THE MORPH: the same board, large ⇄ compact. Every part that is in both
+  // sizes travels from where it is to where the other size puts it, keeping
+  // its shape (the bar's ends too; its middle stretches); a full name hands
+  // over to the short one, the period pill to its tab. One board, no second one.
   function sbMorph(to) {
     S.sbState = 'MORPHING'; report();
-    var from = S.sb;
-    var parts = FLIP_PARTS.map(function (s) { return $(s, sbEl); });
-    var first = parts.map(rectOf);
-    var capFirst = rectOf($('#cap'));
-    var timeFirst = rectOf($('#time')), timeFsFirst = parseFloat(getComputedStyle($('#time')).fontSize);
-    var geoEls = [$('.slab', sbEl), $('.clockbg', sbEl)];
-    var geoFirst = geoEls.map(geoOf);
-    sbEl.classList.remove('L-' + from); sbEl.classList.add('L-' + to);
-    paintBoard();
-    var last = parts.map(rectOf);
-    var capLast = rectOf($('#cap'));
-    var timeLast = rectOf($('#time')), timeFsLast = parseFloat(getComputedStyle($('#time')).fontSize);
-    var geoLast = geoEls.map(geoOf);
-    var D = 860, D0 = 110;
-    var list = [];
-    parts.forEach(function (el, i) {
-      var f = first[i], l = last[i];
-      if (!l.w || !l.h || !f.w || !f.h) return;
-      var sx = f.w / l.w, sy = f.h / l.h;
-      list.push(A(el, [{ transformOrigin: '0 0', transform: 'translate(' + (f.x - l.x) + 'px,' + (f.y - l.y) + 'px) scale(' + sx + ',' + sy + ')' }, { transformOrigin: '0 0', transform: 'none' }], D, D0, EASE.io));
-    });
-    // the score capsule keeps its proportions: a uniform scale on its own origin
-    var baseCap = to === 'compact' ? 'scale(.6)' : 'none';
-    var cs = capFirst.w / capLast.w;
-    var capScaleLast = to === 'compact' ? 0.6 : 1;
-    list.push(A($('#cap'), [{ transformOrigin: '0 0', transform: 'translate(' + (capFirst.x - capLast.x) + 'px,' + (capFirst.y - capLast.y) + 'px) scale(' + (capScaleLast * cs) + ')' }, { transformOrigin: '0 0', transform: baseCap }], D, D0, EASE.io));
-    // the clock's digits keep their shape: a uniform scale from their centre
-    var ts = timeFsFirst / timeFsLast;
-    list.push(A($('#time'), [{ transform: 'translate(' + ((timeFirst.x + timeFirst.w / 2) - (timeLast.x + timeLast.w / 2)) + 'px,' + ((timeFirst.y + timeFirst.h / 2) - (timeLast.y + timeLast.h / 2)) + 'px) scale(' + ts + ')' }, { transform: 'none' }], D, D0, EASE.io));
-    // the bar and the clock box reshape (their corners stay true all the way)
-    geoEls.forEach(function (el, i) { list.push(A(el, [geoFirst[i], geoLast[i]], D, D0, EASE.io)); });
-    // the names: full ones wipe away toward their flags, the short ones wipe in
-    var nameOut = function (el, dir) { return A(el, [{ opacity: 1, clipPath: 'inset(0 0 0 0)' }, { opacity: 1, clipPath: dir }], 300, 0, EASE.in); };
-    var nameIn = function (el, dir) { return A(el, [{ opacity: 1, clipPath: dir }, { opacity: 1, clipPath: 'inset(0 0 0 0)' }], 380, D0 + D - 380, EASE.out); };
-    if (to === 'compact') {
-      list.push(nameOut($('#nA'), 'inset(0 100% 0 0)'), nameOut($('#nB'), 'inset(0 0 0 100%)'));
-      list.push(nameIn($('#aA'), 'inset(0 100% 0 0)'), nameIn($('#aB'), 'inset(0 0 0 100%)'));
-      list.push(A($('#perL'), [{ opacity: 1 }, { opacity: 0 }], 200, 0, EASE.in), A($('#perC'), [{ opacity: 0 }, { opacity: 1 }], 320, D0 + D - 300, EASE.out));
-    } else {
-      list.push(nameOut($('#aA'), 'inset(0 100% 0 0)'), nameOut($('#aB'), 'inset(0 0 0 100%)'));
-      list.push(nameIn($('#nA'), 'inset(0 100% 0 0)'), nameIn($('#nB'), 'inset(0 0 0 100%)'));
-      list.push(A($('#perC'), [{ opacity: 1 }, { opacity: 0 }], 200, 0, EASE.in), A($('#perL'), [{ opacity: 0 }, { opacity: 1 }], 320, D0 + D - 300, EASE.out));
+    var gf = boardGeo(S.sb), P = PART;
+    var big = to === 'compact';
+    var xf = P.xtra.classList.contains('none') ? null : rectOf(P.xtra);
+    var r0 = { nA: rectOf(P.nA), nB: rectOf(P.nB), perL: rectOf(P.perL), aA: rectOf(P.aA), aB: rectOf(P.aB), perC: rectOf(P.perC) };
+    var gt = setLayout(to);
+    var xl = xf ? rectOf(P.xtra) : null;
+    var D = 860, D0 = 90, E = EASE.io, list = [];
+    MOVING.forEach(function (k) { list.push(A(P[k], [{ transform: from(gt[k], gf[k]) }, { transform: 'none' }], D, D0, E)); });
+    var bf = barParts(gf.bar), bt = barParts(gt.bar);
+    ['bcL', 'bcM', 'bcR'].forEach(function (k) { list.push(A(P[k], [{ transform: from(bt[k], bf[k]) }, { transform: 'none' }], D, D0, E)); });
+    // a hand-over rides with what it belongs to — the period with the clock, a name with
+    // the space between its logo and its score — the outgoing one fading in the first
+    // half of the trip, the incoming one in the second, so they never part from the board
+    var pt = function (b) { return { x: b.x, y: b.y }; };
+    var slot = function (g, side) {
+      var x0 = side === 'A' ? g.lgA.x + g.lgA.w : g.scB.x + g.scB.w, x1 = side === 'A' ? g.scA.x : g.lgB.x;
+      return { x: (x0 + x1) / 2, y: g.bar.y + g.bar.h / 2 };
+    };
+    var hand = function (out, inn, a0, a1, sx, sy) {
+      var bo = r0[out], bi = r0[inn];
+      if (!(bo.w > 0 && bi.w > 0)) return;
+      list.push(A(P[out], [{ transform: 'none' }, { transform: ride(bo, a0, a1, sx, sy) }], D, D0, E));
+      list.push(A(P[out], [{ opacity: 1 }, { opacity: 0 }], D * 0.42, D0, EASE.in));
+      list.push(A(P[inn], [{ transform: ride(bi, a1, a0, 1 / sx, 1 / sy) }, { transform: 'none' }], D, D0, E));
+      list.push(A(P[inn], [{ opacity: 0 }, { opacity: 1 }], D * 0.5, D0 + D * 0.5, EASE.out));
+    };
+    var cs = { x: gt.clk.w / gf.clk.w, y: gt.clk.h / gf.clk.h }, bs = gt.bar.h / gf.bar.h;
+    hand(big ? 'perL' : 'perC', big ? 'perC' : 'perL', pt(gf.clk), pt(gt.clk), cs.x, cs.y);
+    hand(big ? 'nA' : 'aA', big ? 'aA' : 'nA', slot(gf, 'A'), slot(gt, 'A'), bs, bs);
+    hand(big ? 'nB' : 'aB', big ? 'aB' : 'nB', slot(gf, 'B'), slot(gt, 'B'), bs, bs);
+    // the added-time pills sit somewhere else in each size: they step out where they were
+    // and back in where they go, rather than fly across the board
+    if (xf && xl && xl.w > 0 && xl.h > 0) {
+      var hold = from(xl, xf), nudge = T(big ? -14 : 14, 0);
+      list.push(A(P.xtra, [{ offset: 0, transform: hold }, { offset: 0.3, transform: hold }, { offset: 0.31, transform: nudge }, { offset: 0.66, transform: nudge, easing: EASE.out }, { offset: 1, transform: 'none' }], D, D0, 'linear'));
+      list.push(A(P.xtra, [{ offset: 0, opacity: 1, easing: EASE.in }, { offset: 0.26, opacity: 0 }, { offset: 0.66, opacity: 0, easing: EASE.out }, { offset: 1, opacity: 1 }], D, D0, 'linear'));
     }
+    paintBoard();
     S.sb = to;
     return done(list).then(function () { S.sbState = 'VISIBLE'; counts.morph++; });
   }
@@ -799,7 +1100,10 @@ body.preview #fit:before{content:'';position:absolute;left:0;top:0;width:100%;he
   // view: the metres that must show [x, y, w, h]; box: the drawing's size in px [w, h].
   // The view grows to the box's shape (toward halfway, or out past the touchlines),
   // so the pitch is never stretched and never letterboxed.
-  function endSvg(view, box, extra, id) {
+  // the board's moving parts, bottom to top: each is its own layer (an <svg> of the same view), so its
+  // entrance moves and fades a layer — nothing in the drawing is re-drawn per frame
+  var LAYERS = ['cz', 'rng', 'dist', 'mk', 'wl', 'kp', 'tz', 'traj', 'ball'];
+  function endSvg(view, box, layers, id) {
     var x0 = view[0], y0 = view[1], w = view[2], h = view[3], aspect = box[0] / box[1];
     if (w / h > aspect) h = w / aspect;
     else { var w2 = h * aspect; x0 -= (w2 - w) / 2; w = w2; }
@@ -809,21 +1113,29 @@ body.preview #fit:before{content:'';position:absolute;left:0;top:0;width:100%;he
     var stripes = '';
     for (var y = 0, i = 0; y < y0 + h; y += 5.5, i++) if (i % 2) stripes += '<rect x="' + r(x0 - 1) + '" y="' + y + '" width="' + r(w + 2) + '" height="5.5" fill="rgba(255,255,255,.035)"/>';
     var half = P.length / 2;
-    return '<svg class="pitch" viewBox="' + r(x0) + ' ' + r(y0) + ' ' + r(w) + ' ' + r(h) + '" preserveAspectRatio="xMidYMid meet" aria-hidden="true">' +
+    var vb = 'viewBox="' + r(x0) + ' ' + r(y0) + ' ' + r(w) + ' ' + r(h) + '" preserveAspectRatio="xMidYMid meet" aria-hidden="true"';
+    var out = '<svg class="pitch base" ' + vb + '>' +
       '<defs><linearGradient id="g' + id + '" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#14402f"/><stop offset="1" stop-color="#0b2a1f"/></linearGradient></defs>' +
       '<rect x="' + r(x0 - 1) + '" y="' + r(y0 - 1) + '" width="' + r(w + 2) + '" height="' + r(h + 2) + '" fill="url(#g' + id + ')"/>' + stripes +
       '<rect x="' + r(x0 - 1) + '" y="' + r(y0 - 1) + '" width="' + r(w + 2) + '" height="' + r(1 - y0) + '" fill="rgba(0,0,0,.22)"/>' +
-      '<g class="lines" ' + LINE + '>' +
+      '<circle cx="34" cy="' + P.penaltyMark + '" r=".32" fill="rgba(255,255,255,.85)"/>' +
+      '<rect x="' + gp + '" y="-2" width="' + P.goalWidth + '" height="2" fill="rgba(255,255,255,.14)" stroke="#fff" stroke-width="3" vector-effect="non-scaling-stroke"/>' +
+      '</svg>' +
+      '<div class="lyw lyw-lines"><svg class="pitch ly ly-lines" ' + vb + '><g class="lines" ' + LINE + '>' +
       '<path d="M0 ' + (half) + 'V0H68V' + half + '"/>' +
       '<rect x="' + pa + '" y="0" width="' + P.penaltyArea.width + '" height="' + P.penaltyArea.depth + '"/>' +
       '<rect x="' + ga + '" y="0" width="' + P.goalArea.width + '" height="' + P.goalArea.depth + '"/>' +
       '<path d="M' + (34 - dx) + ' ' + P.penaltyArea.depth + 'A' + P.arcRadius + ' ' + P.arcRadius + ' 0 0 0 ' + (34 + dx) + ' ' + P.penaltyArea.depth + '"/>' +
       '<path d="M1 0A1 1 0 0 1 0 1M67 0A1 1 0 0 0 68 1"/>' +
       '<path d="M0 ' + half + 'H68"/><path d="M' + (34 - P.centreRadius) + ' ' + half + 'A' + P.centreRadius + ' ' + P.centreRadius + ' 0 0 1 ' + (34 + P.centreRadius) + ' ' + half + '"/>' +
-      '</g>' +
-      '<circle cx="34" cy="' + P.penaltyMark + '" r=".32" fill="rgba(255,255,255,.85)"/>' +
-      '<rect x="' + gp + '" y="-2" width="' + P.goalWidth + '" height="2" fill="rgba(255,255,255,.14)" stroke="#fff" stroke-width="3" vector-effect="non-scaling-stroke"/>' +
-      (extra || '') + '</svg>';
+      '</g></svg></div>';
+    layers = layers || {};
+    LAYERS.forEach(function (k) {
+      if (!layers[k]) return;
+      var sv = '<svg class="pitch ly ly-' + k + '" ' + vb + '>' + layers[k] + '</svg>';
+      out += k === 'traj' ? '<div class="lyw lyw-traj">' + sv + '</div>' : sv;
+    });
+    return out;
   }
   // The whole pitch with every Law 1 marking, in proportion, own goal at the
   // bottom ('up') or on the left ('right'), fitted to its box [w, h] (px).
@@ -894,7 +1206,7 @@ body.preview #fit:before{content:'';position:absolute;left:0;top:0;width:100%;he
       el.innerHTML =
         '<div class="lu-head"><div class="lu-hbg"></div><div class="lu-hline"></div>' +
         '<div class="lu-comp ' + (cl ? '' : 'dark') + '">' + (cl ? '<img src="' + esc(cl) + '" alt="">' : emblemSvg()) + '</div>' +
-        '<div class="lu-team"><span class="lu-flag"></span><b class="lu-name"></b></div>' +
+        '<div class="lu-team"><span class="lu-flag logo"></span><b class="lu-name"></b></div>' +
         '<div class="lu-tag"></div></div>' +
         '<div class="lu-body">' +
           '<div class="lu-view v-intro">' +
@@ -914,12 +1226,7 @@ body.preview #fit:before{content:'';position:absolute;left:0;top:0;width:100%;he
     function fillTeam(side) {
       var t = teamOf(side), lu = lineupOf(side);
       el.setAttribute('style', teamVars(t));
-      var fl = $('.lu-flag', el);
-      fl.className = 'lu-flag';
-      if (t.logo) {
-        fl.innerHTML = '<img src="' + esc(t.logo) + '" alt="">';
-        var im = new Image(); im.onload = function () { if (im.naturalWidth / im.naturalHeight < 1.25) fl.classList.add('logo'); }; im.src = t.logo;
-      } else { fl.classList.add('mono'); fl.textContent = t.short; }
+      paintLogo($('.lu-flag', el), logoSpec(side), 1, 0.7, 28);
       var nm = $('.lu-name', el); nm.textContent = t.name;
       fitText(nm, 76, 44);
       var label = G.formationLabel(lu);
@@ -1134,14 +1441,15 @@ body.preview #fit:before{content:'';position:absolute;left:0;top:0;width:100%;he
           var p0 = select(false);
           return Promise.all([done(rowsIn($('.lu-list .rows', el), 0)), within(p0, 2500)]);
         }
-        var outA = $$('.card', from).map(function (c, i) { return X(c, [{ opacity: 1, clipPath: 'inset(0 0 0 0 round 24px)' }, { opacity: 1, clipPath: 'inset(0 100% 0 0 round 24px)' }], 420, i * 70, EASE.io); });
+        // the cards of one view slide away, the other view's slide in (layers only)
+        var outA = $$('.card', from).map(function (c, i) { return X(c, [{ opacity: 1, transform: 'none' }, { opacity: 0, transform: 'translateX(-70px)' }], 380, i * 70, EASE.in); });
         return settled(outA).then(function () {
           showView(nd.view);
           from.style.display = 'none';
           done(outA);
           if (nd.view === 'formation' && media) media.control({ state: 'pause', nonce: media.nonce, loop: true, sound: false });
           var p = select(false);
-          var inA = $$('.card', to).map(function (c, i) { return A(c, [{ clipPath: 'inset(0 0 0 100% round 24px)' }, { clipPath: 'inset(0 0 0 0% round 24px)' }], 560, i * 90, EASE.io); });
+          var inA = $$('.card', to).map(function (c, i) { return A(c, [{ opacity: 0, transform: 'translateX(90px)' }, { opacity: 1, transform: 'none' }], 560, i * 90, EASE.out); });
           var more = nd.view === 'formation' ? rowsIn($('.lu-subs .rows', el), 320).concat(pitchIn(380)) : rowsIn($('.lu-list .rows', el), 300).concat([A($('.plate', el), fadeUp(30), 520, 420)]);
           return Promise.all([done(inA.concat(more)), within(p, 2500)]);
         });
@@ -1156,6 +1464,7 @@ body.preview #fit:before{content:'';position:absolute;left:0;top:0;width:100%;he
       return select(false);
     };
     this.media = function () { return media ? { state: media.state, playerId: media.playerId } : null; };
+    this.logos = function () { paintLogo($('.lu-flag', el), logoSpec(self.d.team), 1, 0.7, 28); };
     this.destroy = function () { if (media) media.destroy(); if (el.parentNode) el.parentNode.removeChild(el); };
   }
 
@@ -1170,25 +1479,10 @@ body.preview #fit:before{content:'';position:absolute;left:0;top:0;width:100%;he
       '</div>';
   }
   function fixTeamFlags(root) {
-    $$('.tf.logoimg', root).forEach(function (f) {
-      var im = f.querySelector('img'); if (!im) return;
-      var chk = function () { if (im.naturalWidth && im.naturalWidth / im.naturalHeight < 1.25) f.classList.add('logo'); };
-      if (im.complete) chk(); else im.onload = chk;
-    });
+    $$('.logo[data-side]', root).forEach(function (f) { paintLogo(f, logoSpec(f.getAttribute('data-side')), 1, 0.74, 13); });
   }
-  function lineDraw(svg, delay) {
-    // the pitch lines draw themselves (stroke-dash on each path)
-    return $$('.lines path, .lines rect', svg).map(function (pth, i) {
-      var len = 0;
-      try { len = pth.getTotalLength ? pth.getTotalLength() : 0; } catch (e) { len = 0; }
-      if (!len) return null;
-      var scale = 1;
-      try { var m = pth.getScreenCTM(); scale = m ? Math.sqrt(m.a * m.a + m.b * m.b) / (O.scale || 1) : 1; } catch (e) { scale = 1; }
-      var px = len * scale + 4;
-      pth.style.strokeDasharray = px + ' ' + px;
-      return A(pth, [{ strokeDashoffset: px }, { strokeDashoffset: 0 }], 900, delay + i * 60, EASE.io);
-    });
-  }
+  // which way a delivery travels on the board → the way its line is revealed
+  function dirOf(a, b) { var dx = b.x - a.x, dy = b.y - a.y; return Math.abs(dx) >= Math.abs(dy) ? { axis: 'x', d: dx >= 0 ? 1 : -1 } : { axis: 'y', d: dy >= 0 ? 1 : -1 }; }
   // a curved arrow between two pitch points (metres) — the delivery the operator chose
   function curve(a, b, bend, cls) {
     var mx = (a.x + b.x) / 2, my = (a.y + b.y) / 2;
@@ -1211,9 +1505,9 @@ body.preview #fit:before{content:'';position:absolute;left:0;top:0;width:100%;he
     return '<div class="gface"><svg class="pitch" viewBox="-0.4 -0.3 8.12 2.9" preserveAspectRatio="xMidYMid meet" aria-hidden="true">' +
       '<path d="' + net + '" stroke="rgba(255,255,255,.16)" stroke-width="1" fill="none"/>' +
       '<path d="M-0.4 2.44H7.72" stroke="rgba(255,255,255,.45)" stroke-width="1.5"/>' +
-      '<circle class="gt" cx="' + cx.toFixed(2) + '" cy="' + cy.toFixed(2) + '" r=".46" style="fill:var(--acc)" fill-opacity=".9"/>' +
       '<path d="M0 2.44V0H' + P.goalWidth + 'V2.44" fill="none" stroke="#fff" stroke-width="3.2" stroke-linejoin="round"/>' +
-      '</svg></div>';
+      '</svg><svg class="pitch gtl" viewBox="-0.4 -0.3 8.12 2.9" preserveAspectRatio="xMidYMid meet" aria-hidden="true">' +
+      '<circle cx="' + cx.toFixed(2) + '" cy="' + cy.toFixed(2) + '" r=".46" style="fill:var(--acc)" fill-opacity=".9"/></svg></div>';
   }
   var CORNER_SPOTS = {
     near: function (s) { return { x: s === 'L' ? 30.2 : 37.8, y: 2.6 }; }, far: function (s) { return { x: s === 'L' ? 39.2 : 28.8, y: 4.2 }; },
@@ -1239,18 +1533,21 @@ body.preview #fit:before{content:'';position:absolute;left:0;top:0;width:100%;he
         var cx = d.side === 'R' ? 67.3 : 0.7;
         var ball = { x: cx, y: 0.7 };
         var tz = d.target && CORNER_SPOTS[d.target] ? CORNER_SPOTS[d.target](d.side) : null;
-        var extra = '<g class="cz"><path d="' + (d.side === 'R' ? 'M68 0V10.15A10.15 10.15 0 0 1 57.85 0Z' : 'M0 0H10.15A10.15 10.15 0 0 1 0 10.15Z') + '" style="fill:var(--acc)" fill-opacity=".16"/>' +
-          '<path d="' + (d.side === 'R' ? 'M57.85 0A10.15 10.15 0 0 0 68 10.15' : 'M10.15 0A10.15 10.15 0 0 1 0 10.15') + '" fill="none" style="stroke:var(--acc)" stroke-width="2" stroke-dasharray="6 5" vector-effect="non-scaling-stroke"/>' +
-          '<path d="' + (d.side === 'R' ? 'M67 0A1 1 0 0 0 68 1' : 'M1 0A1 1 0 0 1 0 1') + '" fill="none" style="stroke:var(--acc)" stroke-width="5" vector-effect="non-scaling-stroke"/></g>' +
-          (d.markers || []).map(function (m) { return markerSvg(m, t, o); }).join('') +
-          (tz ? '<g class="tz"><ellipse cx="' + tz.x + '" cy="' + tz.y + '" rx="3.4" ry="2.4" style="fill:var(--acc);stroke:var(--acc)" fill-opacity=".22" stroke-width="2" vector-effect="non-scaling-stroke"/></g>' : '') +
-          (tz && d.trajectory ? curve(ball, tz, d.side === 'R' ? -5 : 5) : '') +
-          '<g class="ball"><circle cx="' + ball.x + '" cy="' + ball.y + '" r=".95" fill="#fff" stroke="#0b1017" stroke-width="1.2" vector-effect="non-scaling-stroke"/></g>';
-        el.innerHTML = '<div class="sp-bg"></div>' +
-          '<div class="sp-title"><div class="sp-tblock"><span class="ico">' + cornerIco() + '</span></div><div class="sp-tt">Corner <em>kick</em></div>' + time + '</div>' +
+        var extra = {
+          cz: '<g class="cz"><path d="' + (d.side === 'R' ? 'M68 0V10.15A10.15 10.15 0 0 1 57.85 0Z' : 'M0 0H10.15A10.15 10.15 0 0 1 0 10.15Z') + '" style="fill:var(--acc)" fill-opacity=".16"/>' +
+            '<path d="' + (d.side === 'R' ? 'M57.85 0A10.15 10.15 0 0 0 68 10.15' : 'M10.15 0A10.15 10.15 0 0 1 0 10.15') + '" fill="none" style="stroke:var(--acc)" stroke-width="2" stroke-dasharray="6 5" vector-effect="non-scaling-stroke"/>' +
+            '<path d="' + (d.side === 'R' ? 'M67 0A1 1 0 0 0 68 1' : 'M1 0A1 1 0 0 1 0 1') + '" fill="none" style="stroke:var(--acc)" stroke-width="5" vector-effect="non-scaling-stroke"/></g>',
+          mk: (d.markers || []).map(function (m) { return markerSvg(m, t, o); }).join(''),
+          tz: tz ? '<g class="tz"><ellipse cx="' + tz.x + '" cy="' + tz.y + '" rx="3.4" ry="2.4" style="fill:var(--acc);stroke:var(--acc)" fill-opacity=".22" stroke-width="2" vector-effect="non-scaling-stroke"/></g>' : '',
+          traj: tz && d.trajectory ? curve(ball, tz, d.side === 'R' ? -5 : 5) : '',
+          ball: '<g class="ball"><circle cx="' + ball.x + '" cy="' + ball.y + '" r=".95" fill="#fff" stroke="#0b1017" stroke-width="1.2" vector-effect="non-scaling-stroke"/></g>'
+        };
+        self.trajDir = tz ? dirOf(ball, tz) : null;
+        el.innerHTML = '<div class="sp-bgw"><div class="sp-bg"></div></div>' +
+          '<div class="sp-title"><div class="sp-tblock"><span class="ico">' + cornerIco() + '</span></div><div class="sp-tt"><span class="sp-tti">Corner <em>kick</em></span></div>' + time + '</div>' +
           '<div class="sp-who">' + idBlock(taker, t, d, 196, 228) + '</div>' +
-          '<div class="board" style="left:612px;top:20px;width:548px;height:316px">' + endSvg([-4, -4, 76, 30], [548, 316], extra, g.id) +
-          '<div class="bcap">' + esc(d.side === 'R' ? 'Right corner' : 'Left corner') + (tz ? ' · ' + esc(G.CORNER_TARGETS[d.target]) : '') + (target ? ' · ' + esc(target.display || splitName(target.name).last) : '') + '</div></div>';
+          '<div class="boardw" style="left:612px;top:20px;width:548px;height:316px"><div class="board">' + endSvg([-4, -4, 76, 30], [548, 316], extra, g.id) +
+          '<div class="bcap">' + esc(d.side === 'R' ? 'Right corner' : 'Left corner') + (tz ? ' · ' + esc(G.CORNER_TARGETS[d.target]) : '') + (target ? ' · ' + esc(target.display || splitName(target.name).last) : '') + '</div></div></div>';
       } else if (g.scene === 'freekick') {
         W = 1236; H = 372;
         var taker2 = playerOf(d.takerId), target2 = playerOf(d.targetId);
@@ -1269,39 +1566,45 @@ body.preview #fit:before{content:'';position:absolute;left:0;top:0;width:100%;he
         var gx = { tl: 31.2, bl: 31.2, tr: 36.8, br: 36.8 };
         var tgt = d.target ? (gx[d.target] != null ? { x: gx[d.target], y: 0.2 } : d.target === 'far' ? { x: b.x < 34 ? 40 : 28, y: 4.5 } : d.target === 'near' ? { x: b.x < 34 ? 29 : 39, y: 3.5 } : { x: 34, y: 8 }) : null;
         var depth = Math.max(30, Math.min(52.5, b.y + 9));
-        var extra2 = '<g class="rng"><circle cx="' + b.x + '" cy="' + b.y + '" r="' + P.wallDistance + '" fill="none" stroke="rgba(255,255,255,.35)" stroke-width="1.6" stroke-dasharray="5 6" vector-effect="non-scaling-stroke"/></g>' +
-          '<g class="dist"><path d="M' + b.x + ' ' + b.y + 'L34 0" stroke="rgba(255,255,255,.55)" stroke-width="1.6" stroke-dasharray="3 5" vector-effect="non-scaling-stroke"/></g>' +
-          (d.markers || []).map(function (m) { return markerSvg(m, t, o); }).join('') + wall +
-          (tgt && d.trajectory ? curve(b, tgt, b.x < 34 ? -4 : 4) : '') +
-          (tgt ? '<g class="tz"><circle cx="' + tgt.x + '" cy="' + tgt.y + '" r="1.6" style="fill:var(--acc);stroke:var(--acc)" fill-opacity=".3" stroke-width="2" vector-effect="non-scaling-stroke"/></g>' : '') +
-          '<g class="ball"><circle cx="' + b.x + '" cy="' + b.y + '" r=".95" fill="#fff" stroke="#0b1017" stroke-width="1.2" vector-effect="non-scaling-stroke"/></g>';
+        var extra2 = {
+          rng: '<g class="rng"><circle cx="' + b.x + '" cy="' + b.y + '" r="' + P.wallDistance + '" fill="none" stroke="rgba(255,255,255,.35)" stroke-width="1.6" stroke-dasharray="5 6" vector-effect="non-scaling-stroke"/></g>',
+          dist: '<g class="dist"><path d="M' + b.x + ' ' + b.y + 'L34 0" stroke="rgba(255,255,255,.55)" stroke-width="1.6" stroke-dasharray="3 5" vector-effect="non-scaling-stroke"/></g>',
+          mk: (d.markers || []).map(function (m) { return markerSvg(m, t, o); }).join(''),
+          wl: wall,
+          traj: tgt && d.trajectory ? curve(b, tgt, b.x < 34 ? -4 : 4) : '',
+          tz: tgt ? '<g class="tz"><circle cx="' + tgt.x + '" cy="' + tgt.y + '" r="1.6" style="fill:var(--acc);stroke:var(--acc)" fill-opacity=".3" stroke-width="2" vector-effect="non-scaling-stroke"/></g>' : '',
+          ball: '<g class="ball"><circle cx="' + b.x + '" cy="' + b.y + '" r=".95" fill="#fff" stroke="#0b1017" stroke-width="1.2" vector-effect="non-scaling-stroke"/></g>'
+        };
+        self.trajDir = tgt ? dirOf(b, tgt) : null;
         var kindChip = d.kind === 'indirect' ? '<span class="chip dark bkind">Indirect</span>' : '<span class="chip acc bkind">Direct</span>';
         var face4 = gx[d.target] != null ? goalFace(d.target) : '';
-        el.innerHTML = '<div class="sp-bg"></div>' +
-          '<div class="sp-title"><div class="sp-tblock"><span class="ico">' + fkIco() + '</span></div><div class="sp-tt">Free <em>kick</em></div>' + time + '</div>' +
+        el.innerHTML = '<div class="sp-bgw"><div class="sp-bg"></div></div>' +
+          '<div class="sp-title"><div class="sp-tblock"><span class="ico">' + fkIco() + '</span></div><div class="sp-tt"><span class="sp-tti">Free <em>kick</em></span></div>' + time + '</div>' +
           '<div class="sp-who">' + idBlock(taker2, t, d, 196, 228) + '</div>' +
-          '<div class="board" style="left:620px;top:20px;width:596px;height:332px">' + endSvg([-4, -4, 76, depth + 4], [596, 332], extra2, g.id) + kindChip + face4 +
-          '<div class="bcap">' + (dist != null ? '<b style="color:var(--acc);font-size:30px;letter-spacing:.02em">' + esc(dist) + ' m</b> from goal' : '') + (d.wall ? ' · Wall of ' + esc(d.wall) : '') + (target2 ? ' · ' + esc(target2.display || splitName(target2.name).last) : '') + '</div></div>';
+          '<div class="boardw" style="left:620px;top:20px;width:596px;height:332px"><div class="board">' + endSvg([-4, -4, 76, depth + 4], [596, 332], extra2, g.id) + kindChip + face4 +
+          '<div class="bcap">' + (dist != null ? '<b style="color:var(--acc);font-size:30px;letter-spacing:.02em">' + esc(dist) + ' m</b> from goal' : '') + (d.wall ? ' · Wall of ' + esc(d.wall) : '') + (target2 ? ' · ' + esc(target2.display || splitName(target2.name).last) : '') + '</div></div></div>';
       } else if (g.scene === 'handball') {
         W = 1080; H = 336;
         var pl = playerOf(d.playerId);
         var dec = d.decision === 'penalty' ? '<div class="v pen">Penalty kick</div>' : '<div class="v">Direct free kick</div>';
         var varChip = d['var'] && d['var'] !== 'none' ? '<div class="hb-var" style="top:212px"><span class="chip dark var-' + esc(d['var']) + '"><span class="ico" style="width:40px;height:26px;margin-right:12px">' + varIco() + '</span>' + esc(G.VAR[d['var']]) + '</span></div>' : '';
         var card = d.card && d.card !== 'none' ? '<div class="hb-card ' + esc(d.card) + '" style="left:964px;top:96px"></div>' : '';
-        el.innerHTML = '<div class="sp-bg"></div>' +
-          '<div class="sp-title"><div class="sp-tblock"><span class="ico">' + handIco() + '</span></div><div class="sp-tt">Hand<em>ball</em></div>' + time + '</div>' +
+        el.innerHTML = '<div class="sp-bgw"><div class="sp-bg"></div></div>' +
+          '<div class="sp-title"><div class="sp-tblock"><span class="ico">' + handIco() + '</span></div><div class="sp-tt"><span class="sp-tti">Hand<em>ball</em></span></div>' + time + '</div>' +
           '<div class="sp-who">' + idBlock(pl, t, d, 160, 176) + '</div>' +
           '<div class="hb-dec"><div class="k">Referee decision</div>' + dec + '</div>' + varChip + card;
       } else if (g.scene === 'penalty') {
         W = 1500; H = 380;
         var tk = playerOf(d.takerId), kp = playerOf(d.keeperId);
-        var extra3 = '<g class="kp"><rect x="31.6" y="-.35" width="4.8" height=".9" rx=".45" fill="' + o.color + '" stroke="#fff" stroke-width="1.6" vector-effect="non-scaling-stroke"/></g>' +
-          '<g class="ball"><circle cx="34" cy="' + P.penaltyMark + '" r=".75" fill="#fff" stroke="#0b1017" stroke-width="1.2" vector-effect="non-scaling-stroke"/></g>';
+        var extra3 = {
+          kp: '<g class="kp"><rect x="31.6" y="-.35" width="4.8" height=".9" rx=".45" fill="' + o.color + '" stroke="#fff" stroke-width="1.6" vector-effect="non-scaling-stroke"/></g>',
+          ball: '<g class="ball"><circle cx="34" cy="' + P.penaltyMark + '" r=".75" fill="#fff" stroke="#0b1017" stroke-width="1.2" vector-effect="non-scaling-stroke"/></g>'
+        };
         var ksn = splitName(kp ? kp.name : '');
-        el.innerHTML = '<div class="sp-bg"></div>' +
-          '<div class="sp-title"><div class="sp-tblock"><span class="ico">' + penIco() + '</span></div><div class="sp-tt">Penalty</div>' + time + '</div>' +
+        el.innerHTML = '<div class="sp-bgw"><div class="sp-bg"></div></div>' +
+          '<div class="sp-title"><div class="sp-tblock"><span class="ico">' + penIco() + '</span></div><div class="sp-tt"><span class="sp-tti">Penalty</span></div>' + time + '</div>' +
           '<div class="pk-side left" style="left:28px"><div class="sp-who" style="left:0;top:0">' + idBlock(tk, t, d, 168, 196) + '</div></div>' +
-          '<div class="board" style="left:552px;top:20px;width:396px;height:340px">' + endSvg([10, -4, 48, 26], [396, 340], extra3, g.id) + '<div class="bcap">11 m · penalty mark</div></div>' +
+          '<div class="boardw" style="left:552px;top:20px;width:396px;height:340px"><div class="board">' + endSvg([10, -4, 48, 26], [396, 340], extra3, g.id) + '<div class="bcap">11 m · penalty mark</div></div></div>' +
           '<div class="pk-side right" style="left:972px;width:500px">' +
             (kp ? '<div style="position:absolute;right:0;top:0;display:flex;flex-direction:row-reverse;align-items:flex-start"><div class="sp-face kface" style="width:168px;height:196px;box-shadow:0 0 0 3px var(--oc),0 14px 28px -14px rgba(0,0,0,.95)"></div>' +
               '<div class="sp-txt" style="margin:0 26px 0 0;text-align:right;width:300px"><div class="k" style="font-size:20px;font-weight:700;letter-spacing:.2em;color:rgba(255,255,255,.65)">GOALKEEPER</div>' +
@@ -1333,58 +1636,53 @@ body.preview #fit:before{content:'';position:absolute;left:0;top:0;width:100%;he
     this.mount = function () { el.style.visibility = 'hidden'; $('#gfx').appendChild(el); render(); };
     this.enter = function () {
       el.style.visibility = '';
-      var list = [];
-      var svg = $('.board svg', el);
-      list.push(A($('.sp-bg', el), [{ clipPath: 'inset(0 100% 0 0 round 24px)' }, { clipPath: 'inset(0 0% 0 0 round 24px)' }], 640, 0, EASE.io));
+      var list = [], span = W + 120;
+      // the panel is revealed left to right: its window slides on, the panel itself stays put
+      list.push(A($('.sp-bgw', el), [{ transform: T(-span, 0) }, { transform: 'none' }], 640, 0, EASE.io), A($('.sp-bg', el), [{ transform: T(span, 0) }, { transform: 'none' }], 640, 0, EASE.io));
       list.push(A($('.sp-tblock', el), [{ transform: 'scaleY(0)' }, { transform: 'none' }], 420, 200, EASE.out));
       list.push(A($('.sp-tblock .ico', el), [{ opacity: 0, transform: 'scale(.5) rotate(-20deg)' }, { opacity: 1, transform: 'none' }], 520, 380));
-      list.push(A($('.sp-tt', el), [{ clipPath: 'inset(0 100% 0 0)' }, { clipPath: 'inset(0 0% 0 0)' }], 560, 320, EASE.out));
+      list = list.concat(wipe($('.sp-tt', el), 1, true, 560, 320, EASE.out));
       list.push(A($('.sp-time', el), [{ opacity: 0, transform: 'translateY(-14px)' }, { opacity: 1, transform: 'none' }], 420, 620));
       list.push(A($('.bkind', el), [{ opacity: 0, transform: 'translateY(-10px)' }, { opacity: 1, transform: 'none' }], 420, 900));
       list.push(A($('.gface', el), [{ opacity: 0, transform: 'translateY(-10px)' }, { opacity: 1, transform: 'none' }], 420, 1350));
-      list.push(A($('.gface .gt', el), [{ opacity: 0 }, { opacity: 1 }, { opacity: .35 }, { opacity: 1 }], 900, 1700, EASE.soft));
+      list.push(A($('.gface .gtl', el), [{ opacity: 0 }, { opacity: 1 }, { opacity: 0.35 }, { opacity: 1 }], 900, 1700, EASE.soft));
       list = list.concat($$('.sp-face', el).map(function (f, i) { return A(f, [{ opacity: 0, transform: 'translateY(26px) scale(.92)' }, { opacity: 1, transform: 'none' }], 560, 420 + i * 300); }));
       list = list.concat($$('.sp-txt > *', el).map(function (x, i) { return A(x, [{ opacity: 0, transform: 'translateX(-22px)' }, { opacity: 1, transform: 'none' }], 480, 520 + i * 70); }));
-      if (svg) {
-        var board = $('.board', el);
-        list.push(A(board, [{ opacity: 0, clipPath: 'inset(0 0 100% 0 round 18px)' }, { opacity: 1, clipPath: 'inset(0 0 0% 0 round 18px)' }], 620, 260, EASE.io));
-        list = list.concat(lineDraw(svg, 420));
-        var cz = $('.cz', svg); if (cz) list.push(A(cz, [{ opacity: 0 }, { opacity: 1 }, { opacity: .55 }, { opacity: 1 }], 900, 900, EASE.soft));
-        var rng = $('.rng', svg); if (rng) list.push(A(rng, [{ opacity: 0 }, { opacity: 1 }], 500, 1150));
-        var dst = $('.dist', svg); if (dst) list.push(A(dst, [{ opacity: 0 }, { opacity: 1 }], 500, 1250));
-        var ball = $('.ball', svg);
-        if (ball) {
-          var from = g.scene === 'corner' ? (d.side === 'R' ? 'translate(4px,24px)' : 'translate(-4px,24px)') : 'translate(0,-30px)';
-          list.push(A(ball, [{ opacity: 0, transform: from }, { opacity: 1, transform: 'none' }], 620, g.scene === 'penalty' ? 1000 : 1050, EASE.out));
+      if ($('.boardw', el)) {
+        // the board drops open, its lines sweep in, then each part of the drawing is a layer that fades or moves in
+        list = list.concat(wipe($('.boardw', el), 1, true, 620, 260, EASE.io, 'y'), wipe($('.lyw-lines', el), 1, true, 900, 420, EASE.io, 'y'));
+        var L = function (k) { return $('.ly-' + k, el); };
+        if (L('cz')) list.push(A(L('cz'), [{ opacity: 0 }, { opacity: 1 }, { opacity: 0.55 }, { opacity: 1 }], 900, 900, EASE.soft));
+        if (L('rng')) list.push(A(L('rng'), [{ opacity: 0 }, { opacity: 1 }], 500, 1150));
+        if (L('dist')) list.push(A(L('dist'), [{ opacity: 0 }, { opacity: 1 }], 500, 1250));
+        if (L('kp')) list.push(A(L('kp'), [{ opacity: 0 }, { opacity: 1 }], 400, 1100));
+        if (L('ball')) {
+          var bfrom = g.scene === 'corner' ? T(d.side === 'R' ? 26 : -26, -26) : T(0, -30);
+          list.push(A(L('ball'), [{ opacity: 0, transform: bfrom }, { opacity: 1, transform: 'none' }], 620, g.scene === 'penalty' ? 1000 : 1050, EASE.out));
         }
-        list = list.concat($$('.wl', svg).map(function (w, i) { return A(w, [{ opacity: 0, transform: 'translateY(-10px)' }, { opacity: 1, transform: 'none' }], 320, 1250 + i * 110); }));
-        list = list.concat($$('.mk', svg).map(function (m, i) { return A(m, [{ opacity: 0 }, { opacity: 1 }], 300, 1300 + i * 70); }));
-        var kp = $('.kp', svg); if (kp) list.push(A(kp, [{ opacity: 0 }, { opacity: 1 }], 400, 1100));
-        var tz = $('.tz', svg); if (tz) list.push(A(tz, [{ opacity: 0 }, { opacity: 1 }], 420, 1500));
-        var tr = $('.traj', svg);
-        if (tr) {
-          var len = 0; try { len = tr.getTotalLength(); var m = tr.getScreenCTM(); len *= m ? Math.sqrt(m.a * m.a + m.b * m.b) / (O.scale || 1) : 1; } catch (e) { len = 400; }
-          tr.style.strokeDasharray = (len + 4) + ' ' + (len + 4);
-          list.push(A(tr, [{ strokeDashoffset: len + 4 }, { strokeDashoffset: 0 }], 820, 1550, EASE.io));
-        }
+        if (L('wl')) list.push(A(L('wl'), [{ opacity: 0, transform: 'translateY(-10px)' }, { opacity: 1, transform: 'none' }], 420, 1250));
+        if (L('mk')) list.push(A(L('mk'), [{ opacity: 0 }, { opacity: 1 }], 420, 1300));
+        if (L('tz')) list.push(A(L('tz'), [{ opacity: 0 }, { opacity: 1 }], 420, 1500));
+        var td = self.trajDir;
+        if (td) list = list.concat(wipe($('.lyw-traj', el), td.d, true, 820, 1550, EASE.io, td.axis));
       }
       var dec = $('.hb-dec', el); if (dec) list = list.concat($$('*', dec).map(function (x, i) { return A(x, fadeUp(18), 480, 760 + i * 120); }));
       var hv = $('.hb-var', el); if (hv) list.push(A(hv, [{ opacity: 0, transform: 'translateX(-18px)' }, { opacity: 1, transform: 'none' }], 480, 1050));
       var card = $('.hb-card', el); if (card) list.push(A(card, [{ opacity: 0, transform: 'perspective(600px) rotateY(-90deg) translateY(12px)' }, { opacity: 1, transform: 'perspective(600px) rotateY(0deg)' }], 700, 1150, EASE.out));
       $$('.pk-side.right > div', el).forEach(function (x) { list.push(A(x, [{ opacity: 0, transform: 'translateX(30px)' }, { opacity: 1, transform: 'none' }], 560, 900)); });
-      list.push(A($('.sp-tt', el), [{ letterSpacing: '.2em' }, { letterSpacing: '.06em' }], 900, 320, EASE.out));
       var st = $('.pk-stamp b', el); if (st) list.push(A(st, [{ opacity: 0, transform: 'scale(1.3)' }, { opacity: 1, transform: 'none' }], 520, 1700, EASE.out));
       return done(list);
     };
     this.exit = function () {
       if (media) media.control({ state: 'pause', nonce: 0 });
+      var span = W + 120;
       var out = [
-        X($('.board', el), [{ opacity: 1 }, { opacity: 0, transform: 'translateY(12px)' }], 300, 0),
+        X($('.boardw', el), [{ opacity: 1 }, { opacity: 0, transform: 'translateY(12px)' }], 300, 0),
         X($('.sp-who', el), [{ opacity: 1 }, { opacity: 0, transform: 'translateX(-20px)' }], 300, 40),
         X($('.hb-dec', el), [{ opacity: 1 }, { opacity: 0 }], 260, 40), X($('.hb-var', el), [{ opacity: 1 }, { opacity: 0 }], 260, 40), X($('.hb-card', el), [{ opacity: 1 }, { opacity: 0 }], 260, 40),
         X($('.pk-side.right', el), [{ opacity: 1 }, { opacity: 0, transform: 'translateX(20px)' }], 300, 40), X($('.pk-stamp', el), [{ opacity: 1 }, { opacity: 0 }], 240, 0),
         X($('.sp-title', el), [{ opacity: 1 }, { opacity: 0 }], 260, 100), X($('.sp-time', el), [{ opacity: 1 }, { opacity: 0 }], 200, 60),
-        X($('.sp-bg', el), [{ clipPath: 'inset(0 0% 0 0 round 24px)' }, { clipPath: 'inset(0 100% 0 0 round 24px)' }], 460, 220, EASE.io)
+        X($('.sp-bgw', el), [{ transform: 'none' }, { transform: T(-span, 0) }], 460, 220, EASE.io), X($('.sp-bg', el), [{ transform: 'none' }, { transform: T(span, 0) }], 460, 220, EASE.io)
       ];
       return settled(out);
     };
@@ -1412,7 +1710,132 @@ body.preview #fit:before{content:'';position:absolute;left:0;top:0;width:100%;he
     };
     this.refresh = function () { render(); return Promise.resolve(); };
     this.media = function () { return media ? { state: media.state, playerId: media.playerId } : null; };
+    this.logos = function () { fixTeamFlags(el); };
     this.destroy = function () { if (media) media.destroy(); if (self.km) self.km.destroy(); if (el.parentNode) el.parentNode.removeChild(el); };
+  }
+
+  /* ================================================================ THE MATCH INTRODUCTION
+     Full screen (transparent outside it), broadcast-safe: the home team on
+     the left, the away team on the right, the competition, VS and the
+     kick-off in the middle, the venue (and the operator's note) below. It
+     comes in in stages — the panel, the competition, home, away, VS, the
+     details — then holds. Everything it shows comes from the match data; it
+     shows the score and the clock nowhere and never changes them. */
+  var MONTHS = ['JAN', 'FEB', 'MAR', 'APR', 'MAY', 'JUN', 'JUL', 'AUG', 'SEP', 'OCT', 'NOV', 'DEC'];
+  var DAYS = ['SUN', 'MON', 'TUE', 'WED', 'THU', 'FRI', 'SAT'];
+  function dateLabel(d) {
+    var m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(d || '');
+    if (!m) return '';
+    var dt = new Date(Date.UTC(+m[1], +m[2] - 1, +m[3]));
+    return DAYS[dt.getUTCDay()] + ' ' + (+m[3]) + ' ' + MONTHS[+m[2] - 1] + ' ' + m[1];
+  }
+  function rgba(hex, a) { var c = G.mix(hex, hex, 0).slice(1); return 'rgba(' + parseInt(c.slice(0, 2), 16) + ',' + parseInt(c.slice(2, 4), 16) + ',' + parseInt(c.slice(4, 6), 16) + ',' + a + ')'; }
+  var Aa = A, growA = grow, wipeA = wipe;   // the shared motion helpers, for a scene that paces them itself
+  function IntroScene(g) {
+    var self = this;
+    this.d = g.data;
+    var el = document.createElement('div');
+    el.className = 'scene ix';
+    this.el = el;
+    var EW = 0;
+    function render() {
+      var v = O.view || {}, a = teamOf('A'), b = teamOf('B'), c = v.competition || {}, ko = v.kickoff || {};
+      el.setAttribute('style', '--ha:' + a.color + ';--hb:' + b.color + ';--haA:' + rgba(a.color, 0.42) + ';--hbA:' + rgba(b.color, 0.42) + ';');
+      var date = dateLabel(ko.date), info = [v.venue, v.note].filter(Boolean);
+      var sp = logoSpec('comp');
+      var ea = Math.max(1, Math.min(1.75, (sp.meta ? sp.meta.ar : 1) * 0.85));
+      EW = Math.round(176 * ea);
+      el.innerHTML =
+        '<div class="ix-bg"></div><i class="ix-sweep"></i>' +
+        '<div class="ix-emb logo" style="left:' + (960 - EW / 2) + 'px;width:' + EW + 'px"></div>' +
+        (c.name ? '<div class="ix-comp"><span class="ix-pill">' + esc(c.name) + '</span></div>' : '') +
+        ['A', 'B'].map(function (s) {
+          var t = s === 'A' ? a : b;
+          return '<div class="ix-team ix-' + s + '"><div class="ix-logo logo"></div>' +
+            '<div class="ix-nm"><div class="nmi"><span>' + esc(t.name) + '</span></div></div><i class="ix-bar"></i></div>';
+        }).join('') +
+        '<div class="ix-vs"><span>V</span><span>S</span></div>' +
+        '<div class="ix-when">' + (date ? '<div class="ix-date">' + esc(date) + '</div>' : '') +
+          (ko.time ? '<div class="ix-time">KICK-OFF <b class="num">' + esc(ko.time) + '</b></div>' : '') + '</div>' +
+        (info.length ? '<div class="ix-info"><span class="ix-pill"><i class="ix-pin"></i>' + info.map(esc).join('<em>·</em>') + '</span></div>' : '');
+      logos();
+      // a long club name gets a second line before it gets small
+      $$('.ix-nm span', el).forEach(function (n) {
+        fitText(n, 64, 46);
+        if (n.scrollWidth > n.parentElement.clientWidth + 1) { n.classList.add('two'); fitText(n, 42, 32); }
+      });
+    }
+    function logos() {
+      var sp = logoSpec('comp'), ea = Math.max(1, Math.min(1.75, (sp.meta ? sp.meta.ar : 1) * 0.85));
+      var em = $('.ix-emb', el);
+      if (em) {
+        var ew = Math.round(176 * ea);
+        if (ew !== EW) { EW = ew; em.style.left = (960 - ew / 2) + 'px'; em.style.width = ew + 'px'; }
+        paintLogo(em, sp, ea, 0.62, 0);
+      }
+      paintLogo($('.ix-A .ix-logo', el), logoSpec('A'), 1, 0.7, 92);
+      paintLogo($('.ix-B .ix-logo', el), logoSpec('B'), 1, 0.7, 92);
+    }
+    this.logos = logos;
+    this.mount = function () { el.style.visibility = 'hidden'; $('#gfx').appendChild(el); render(); shown = contentKey(); };
+    this.enter = function () {
+      el.style.visibility = '';
+      var q = function (s) { return $(s, el); };
+      var em = { x: 960 - EW / 2, y: 196, w: EW, h: 176 };
+      // its pace (quick, standard, slow) stretches the whole staged entrance alike
+      var k = G.INTRO_PACE[self.d && self.d.pace] || 1;
+      var A = function (e, kf, dur, delay, ease, fill) { return Aa(e, kf, dur * k, (delay || 0) * k, ease, fill); };
+      var grow = function (e, fr, show, dur, delay, w) { return growA(e, fr, show, dur * k, delay * k, w); };
+      var wipe = function (b, dir, show, dur, delay, ease, axis) { return wipeA(b, dir, show, dur * k, delay * k, ease, axis); };
+      var list = [
+        A(q('.ix-bg'), [{ opacity: 0, transform: 'translateY(26px) scale(.965)' }, { opacity: 1, transform: 'none' }], 700, 0, EASE.out),
+        A(q('.ix-sweep'), [{ opacity: 0, transform: 'translateX(0)' }, { opacity: 1, transform: 'translateX(560px)', offset: 0.45 }, { opacity: 0, transform: 'translateX(1180px)' }], 1300, 240, EASE.io),
+        A(q('.ix-emb'), [{ opacity: 0, transform: about(em, 0.5, 0, -18) }, { opacity: 1, transform: 'none' }], 700, 340, EASE.snap),
+        A(q('.ix-comp .ix-pill'), fadeUp(14), 520, 640),
+        A(q('.ix-A .ix-logo'), [{ opacity: 0, transform: 'translateX(-150px) scale(.88)' }, { opacity: 1, transform: 'none' }], 760, 860, EASE.out),
+        A(q('.ix-B .ix-logo'), [{ opacity: 0, transform: 'translateX(150px) scale(.88)' }, { opacity: 1, transform: 'none' }], 760, 1020, EASE.out),
+        grow(q('.ix-A .ix-bar'), false, true, 520, 1300, 180), grow(q('.ix-B .ix-bar'), true, true, 520, 1460, 180),
+        A(q('.ix-vs'), [{ opacity: 0, transform: 'scale(1.6)' }, { opacity: 1, transform: 'none' }], 560, 1640, EASE.snap),
+        A(q('.ix-date'), fadeUp(16), 480, 1900), A(q('.ix-time'), fadeUp(16), 480, 2000),
+        A(q('.ix-info .ix-pill'), [{ opacity: 0, transform: 'translateY(30px)' }, { opacity: 1, transform: 'none' }], 600, 2150, EASE.out)
+      ].concat(wipe(q('.ix-A .ix-nm'), 1, true, 640, 1080, EASE.out), wipe(q('.ix-B .ix-nm'), -1, true, 640, 1240, EASE.out));
+      return done(list);
+    };
+    this.exit = function () {
+      var q = function (s) { return $(s, el); };
+      var em = { x: 960 - EW / 2, y: 196, w: EW, h: 176 };
+      var out = [
+        X(q('.ix-info .ix-pill'), [{ opacity: 1, transform: 'none' }, { opacity: 0, transform: 'translateY(24px)' }], 300, 0),
+        X(q('.ix-when'), [{ opacity: 1 }, { opacity: 0 }], 260, 0),
+        X(q('.ix-vs'), [{ opacity: 1, transform: 'none' }, { opacity: 0, transform: 'scale(.8)' }], 300, 60),
+        X(q('.ix-A .ix-logo'), [{ opacity: 1, transform: 'none' }, { opacity: 0, transform: 'translateX(-110px)' }], 420, 150),
+        X(q('.ix-B .ix-logo'), [{ opacity: 1, transform: 'none' }, { opacity: 0, transform: 'translateX(110px)' }], 420, 150),
+        X(q('.ix-A .ix-bar'), [{ opacity: 1 }, { opacity: 0 }], 260, 100), X(q('.ix-B .ix-bar'), [{ opacity: 1 }, { opacity: 0 }], 260, 100),
+        X(q('.ix-comp .ix-pill'), [{ opacity: 1 }, { opacity: 0 }], 260, 200),
+        X(q('.ix-emb'), [{ opacity: 1, transform: 'none' }, { opacity: 0, transform: about(em, 0.7) }], 380, 220),
+        X(q('.ix-bg'), [{ opacity: 1, transform: 'none' }, { opacity: 0, transform: 'translateY(20px) scale(.97)' }], 460, 380, EASE.in)
+      ].concat(wipe(q('.ix-A .ix-nm'), 1, false, 360, 120, EASE.in), wipe(q('.ix-B .ix-nm'), -1, false, 360, 120, EASE.in));
+      return settled(out);
+    };
+    // the operator's choice of what follows changes nothing on screen; new match details: a quick dissolve to them
+    this.update = function (g2) { self.d = g2.data; return Promise.resolve(); };
+    var shown = '';
+    function contentKey() {
+      var v = O.view || {}, a = teamOf('A'), b = teamOf('B'), c = v.competition || {};
+      return JSON.stringify([a.name, a.color, b.name, b.color, c.name, v.kickoff, v.venue, v.note]);
+    }
+    this.refresh = function () {
+      var k = contentKey();
+      if (k === shown) { logos(); return Promise.resolve(); }
+      shown = k;
+      return settled([X(el, [{ opacity: 1 }, { opacity: 0 }], 200, 0, EASE.in)]).then(function () {
+        render();
+        (el.getAnimations ? el.getAnimations() : []).forEach(function (x) { try { x.cancel(); } catch (e) { /* gone */ } });
+        return done([A(el, [{ opacity: 0 }, { opacity: 1 }], 320, 0, EASE.out)]);
+      });
+    };
+    this.media = function () { return null; };
+    this.destroy = function () { if (el.parentNode) el.parentNode.removeChild(el); };
   }
 
   /* ================================================================ THE DIRECTOR
@@ -1468,7 +1891,7 @@ body.preview #fit:before{content:'';position:absolute;left:0;top:0;width:100%;he
   function gfxIn(g) {
     var ctrl;
     try {
-      ctrl = g.scene === 'lineup' ? new LineupScene(g) : new SetPiece(g);
+      ctrl = g.scene === 'lineup' ? new LineupScene(g) : g.scene === 'intro' ? new IntroScene(g) : new SetPiece(g);
       ctrl.mount();
     } catch (e) {
       console.error(e);
@@ -1492,7 +1915,6 @@ body.preview #fit:before{content:'';position:absolute;left:0;top:0;width:100%;he
   /* ================================================================ THE CONNECTION */
   function setAir(a, fromJoin) {
     if (!a || typeof a.seq !== 'number') return;
-    if (a.serverNow) adoptOffset(a.serverNow - Date.now(), 500);
     if (a.seq < O.air.seq || (a.seq === O.air.seq && !fromJoin)) return;
     O.air = G.cleanAir(a);
     request();
@@ -1502,26 +1924,12 @@ body.preview #fit:before{content:'';position:absolute;left:0;top:0;width:100%;he
     O.view = v;
     applyStyle();
     paintBoard();
+    paintClock(true);
     if (!first && S.gfx && S.gfx.ctrl && S.gfx.ctrl.refresh && S.gfxState === 'VISIBLE') S.gfx.ctrl.refresh();
     var urls = [];
     ['A', 'B'].forEach(function (s) { var t = v.teams && v.teams[s]; if (t && t.logo) urls.push(t.logo); });
     if (v.competition && v.competition.logo) urls.push(v.competition.logo);
     urls.forEach(function (u) { preloadImg(u).then(function (ok) { if (!ok) paintBoard(); }); });
-  }
-  function adoptOffset(off, rtt) {
-    if (O.offsetBest == null || rtt <= O.offsetBest || Math.abs(off - O.offset) > 1500) { O.offset = off; O.offsetBest = rtt; }
-  }
-  function syncTime() {
-    var best = null, i = 0;
-    var one = function () {
-      var t0 = Date.now();
-      return fetch('/api/football/time', { cache: 'no-store' }).then(function (r) { return r.json(); }).then(function (j) {
-        var rtt = Date.now() - t0;
-        if (!best || rtt < best.rtt) best = { rtt: rtt, off: j.now - (t0 + rtt / 2) };
-      }).catch(function () {});
-    };
-    var go = function () { return one().then(function () { if (++i < 4) return go(); }); };
-    return go().then(function () { if (best) { O.offset = best.off; O.offsetBest = best.rtt; } });
   }
   var lastReport = '';
   function report(force) {
@@ -1530,7 +1938,8 @@ body.preview #fit:before{content:'';position:absolute;left:0;top:0;width:100%;he
     var o = {
       matchId: O.matchId, outputId: O.outputId, monitor: O.monitor,
       sb: S.sb, sbState: S.sbState, gfxId: S.gfx ? S.gfx.id : null, scene: S.gfx ? S.gfx.scene : null, gfxState: S.gfxState,
-      playerId: m ? m.playerId : null, video: m ? m.state : null, failed: O.failed, airSeq: O.air.seq, w: window.innerWidth, h: window.innerHeight
+      playerId: m ? m.playerId : null, video: m ? m.state : null, failed: O.failed, airSeq: O.air.seq, w: window.innerWidth, h: window.innerHeight,
+      diag: O.diag
     };
     var k = JSON.stringify(o);
     if (!force && k === lastReport) return;
@@ -1546,7 +1955,9 @@ body.preview #fit:before{content:'';position:absolute;left:0;top:0;width:100%;he
     var s = io('/football-graphics', { transports: ['websocket', 'polling'], reconnectionDelay: 500, reconnectionDelayMax: 4000 });
     O.socket = s;
     var join = function () {
+      var t0 = G.monoNow();
       s.emit('fg:join', { matchId: O.matchId, key: O.key }, function (r) {
+        var t1 = G.monoNow();
         if (!r || !r.ok) {
           O.joined = false;
           diag(r && r.error === 'not-authorised' ? 'This overlay link has the wrong key' : r && r.error === 'not-found' ? 'No such match' : 'Could not join — retrying');
@@ -1555,12 +1966,14 @@ body.preview #fit:before{content:'';position:absolute;left:0;top:0;width:100%;he
         }
         O.joined = true;
         diag('live');
-        if (r.now) adoptOffset(r.now - Date.now(), 800);
+        ST.add(t0, t1, r.now);   // the join is a round trip too
         setView(r.view);
-        O.score = G.cleanScore(r.score); lastScore = { A: null, B: null }; paintScore(false);
-        O.clock = G.cleanClock(r.clock); paintClock(true);
+        // joining again: the score rolls only if it changed while this page was away (never on the first join)
+        O.score = G.cleanScore(r.score); paintScore(shownScore != null);
+        O.clock = G.cleanClock(r.clock); clockChanged();
         if (!O.preview) setAir(r.air, true);
         report(true);
+        syncBurst(5);
       });
     };
     s.on('connect', join);
@@ -1568,7 +1981,8 @@ body.preview #fit:before{content:'';position:absolute;left:0;top:0;width:100%;he
     s.on('fg:air', function (d) { if (d && d.matchId === O.matchId && !O.preview) setAir(d.air, false); });
     s.on('fg:view', function (d) { if (d && d.matchId === O.matchId) setView(d.view); });
     s.on('fg:score', function (d) { if (d && d.matchId === O.matchId) { O.score = G.cleanScore(d.score); paintScore(true); } });
-    s.on('fg:clock', function (d) { if (d && d.matchId === O.matchId) { if (d.now) adoptOffset(d.now - Date.now(), 900); O.clock = G.cleanClock(d.clock); paintClock(true); } });
+    s.on('fg:clock', function (d) { if (d && d.matchId === O.matchId) { O.clock = G.cleanClock(d.clock); clockChanged(); } });
+    s.on('fg:diag', function (d) { if (d && d.matchId === O.matchId && !O.preview) DIAG.measure(d.sec); });
     s.on('fg:gone', function (d) { if (d && d.matchId === O.matchId) { O.air = G.cleanAir({ seq: O.air.seq + 1 }); request(); diag('This match was removed'); } });
   }
 
@@ -1580,23 +1994,133 @@ body.preview #fit:before{content:'';position:absolute;left:0;top:0;width:100%;he
       if (!m || m.type !== 'fg-preview') return;
       if (m.view) setView(m.view);
       if (m.score) { O.score = G.cleanScore(m.score); paintScore(true); }
-      if (m.clock) { O.clock = G.cleanClock(m.clock); paintClock(true); }
+      if (m.clock) { O.clock = G.cleanClock(m.clock); clockChanged(); }
       if (m.air) { var a = G.cleanAir(m.air); a.seq = O.air.seq + 1; O.air = a; request(); }
     });
     if (window.parent !== window) window.parent.postMessage({ type: 'fg-preview-ready' }, location.origin);
   }
+
+  /* ================================================================ DIAGNOSTICS (engineering only — never on air)
+     Measured, never estimated or simulated:
+       · frames — the intervals between requestAnimationFrame callbacks: the
+         rate this browser (vMix's, OBS's) really runs the page at, its
+         cadence (hz) and the slow frames (over 1.5× the usual interval);
+       · long tasks — the browser's own PerformanceObserver ('longtask', and
+         'long-animation-frame' where the browser has it);
+       · memory — performance.memory (Chromium);
+       · the renderer — WebGL's renderer string: SwiftShader, llvmpipe or
+         Microsoft Basic Render mean the CPU draws (no GPU);
+       · the clock — the error bound of the server's time here, and how late
+         each second of the match clock was drawn.
+     ?diag=1 shows them live in a corner. The panel's Measure asks every
+     output for a timed measurement and lists what each one reports. */
+  var DIAG = (function () {
+    var errors = [], lt = { n: 0, ms: 0, ok: false }, loaf = { n: 0, ok: false };
+    window.addEventListener('error', function (e) { errors.push(String((e && e.message) || 'error').slice(0, 160)); if (errors.length > 3) errors.shift(); });
+    var types = (window.PerformanceObserver && PerformanceObserver.supportedEntryTypes) || [];
+    try { if (window.PerformanceObserver) { new PerformanceObserver(function (l) { l.getEntries().forEach(function (e) { lt.n++; lt.ms += e.duration; }); }).observe({ entryTypes: ['longtask'] }); lt.ok = true; } } catch (e) { /* not in this browser */ }
+    try { if (types.indexOf('long-animation-frame') >= 0) { new PerformanceObserver(function (l) { loaf.n += l.getEntries().length; }).observe({ type: 'long-animation-frame' }); loaf.ok = true; } } catch (e) { /* not in this browser */ }
+    var gpu = null;
+    function renderer() {
+      if (gpu) return gpu;
+      gpu = { name: 'unknown', software: null };
+      try {
+        var c = document.createElement('canvas'), gl = c.getContext('webgl') || c.getContext('experimental-webgl');
+        if (!gl) { gpu = { name: 'WebGL unavailable here', software: null }; return gpu; }
+        var ext = gl.getExtension('WEBGL_debug_renderer_info');
+        var name = String((ext ? gl.getParameter(ext.UNMASKED_RENDERER_WEBGL) : gl.getParameter(gl.RENDERER)) || '');
+        gpu = { name: name.slice(0, 140), software: /swiftshader|llvmpipe|softpipe|basic render|software/i.test(name) };
+        var lose = gl.getExtension('WEBGL_lose_context'); if (lose) lose.loseContext();
+      } catch (e) { /* keep unknown */ }
+      return gpu;
+    }
+    function q(a, p) { if (!a.length) return null; var s = a.slice().sort(function (x, y) { return x - y; }); return s[Math.min(s.length - 1, Math.round(p * (s.length - 1)))]; }
+    function max(a) { var m = null; for (var i = 0; i < a.length; i++) if (m == null || a[i] > m) m = a[i]; return m; }
+    function min(a) { var m = null; for (var i = 0; i < a.length; i++) if (m == null || a[i] < m) m = a[i]; return m; }
+    var chrome = (/(?:Chrome|Chromium)\/(\d+(?:\.\d+)*)/.exec(navigator.userAgent) || [])[1] || '';
+    function env(r) {
+      var g = renderer(), si = ST.info(), mem = performance.memory;
+      r.chrome = chrome; r.gpu = g.name; r.software = g.software;
+      r.memMb = mem && mem.usedJSHeapSize ? mem.usedJSHeapSize / 1048576 : null;
+      r.w = window.innerWidth; r.h = window.innerHeight; r.dpr = window.devicePixelRatio || 1; r.cores = navigator.hardwareConcurrency || null;
+      r.hidden = !!document.hidden;
+      r.clock = { errMs: si.errMs, rttMs: si.rttMs, lateP95: q(tick.late, 0.95), lateMax: max(tick.late) };
+      r.errors = errors.slice();
+      return r;
+    }
+    // frames for `sec` seconds → the report
+    function frames(sec, cb) {
+      var iv = [], last = 0, first = 0, win = [], wStart = 0, wN = 0, over = false;
+      var lt0 = lt.n, ltm0 = lt.ms, lf0 = loaf.n, end = G.monoNow() + sec * 1000;
+      function finish() {
+        if (over) return; over = true;
+        var span = last && first ? (last - first) / 1000 : 0, p50 = q(iv, 0.5);
+        cb(env({
+          state: 'done', sec: sec, frames: iv.length + (first ? 1 : 0), fps: span > 0 ? iv.length / span : 0, fpsMin: min(win),
+          hz: p50 ? 1000 / p50 : null, p50: p50, p95: q(iv, 0.95), p99: q(iv, 0.99), maxMs: max(iv),
+          janks: p50 ? iv.filter(function (x) { return x > p50 * 1.5; }).length : null,
+          longTasks: lt.ok ? lt.n - lt0 : null, longTaskMs: lt.ok ? lt.ms - ltm0 : null, loafs: loaf.ok ? loaf.n - lf0 : null
+        }));
+      }
+      function frame(t) {
+        if (over) return;
+        if (!first) { first = t; wStart = t; } else iv.push(t - last);
+        last = t; wN++;
+        if (t - wStart >= 1000) { win.push((wN - 1) * 1000 / (t - wStart)); wStart = t; wN = 1; }
+        if (G.monoNow() < end) requestAnimationFrame(frame); else finish();
+      }
+      requestAnimationFrame(frame);
+      setTimeout(finish, sec * 1000 + 3000);   // a hidden page draws no frames: it says so (frames 0, hidden)
+    }
+    var hudEl = null;
+    function hud() {
+      hudEl = document.createElement('div'); hudEl.id = 'dhud'; document.body.appendChild(hudEl);
+      var iv = [], last = 0, n0 = lt.n;
+      (function loop(t) {
+        if (last) { iv.push(t - last); if (iv.length > 240) iv.shift(); }
+        last = t;
+        requestAnimationFrame(loop);
+      })(0);
+      setInterval(function () {
+        var p50 = q(iv, 0.5), recent = iv.slice(-60), sum = 0;
+        recent.forEach(function (x) { sum += x; });
+        var g = renderer(), si = ST.info(), mem = performance.memory;
+        hudEl.textContent = 'DIAGNOSTICS · not for air\n' +
+          'fps ' + (sum ? (recent.length * 1000 / sum).toFixed(1) : '–') + '   cadence ' + (p50 ? (1000 / p50).toFixed(1) + ' Hz' : '–') + '\n' +
+          'frame p95 ' + (q(iv, 0.95) || 0).toFixed(1) + ' ms   max ' + (max(iv) || 0).toFixed(1) + ' ms\n' +
+          'slow frames ' + (p50 ? iv.filter(function (x) { return x > p50 * 1.5; }).length : 0) + '/' + iv.length + '   long tasks ' + (lt.ok ? lt.n - n0 : 'n/a') + '\n' +
+          'memory ' + (mem ? (mem.usedJSHeapSize / 1048576).toFixed(0) + ' MB' : 'n/a') + '   Chrome ' + (chrome || '?') + '\n' +
+          'renderer ' + g.name + (g.software ? '  (CPU — no GPU)' : '') + '\n' +
+          'server time ±' + (si.errMs == null ? '?' : si.errMs) + ' ms (rtt ' + (si.rttMs == null ? '?' : si.rttMs) + ')   second drawn late p95 ' + (q(tick.late, 0.95) || 0).toFixed(0) + ' ms';
+      }, 1000);
+    }
+    if (qs.get('diag') === '1') hud();
+    return {
+      measure: function (sec) {
+        sec = Math.max(5, Math.min(60, Math.round(+sec || 15)));
+        O.diag = { state: 'measuring', sec: sec };
+        report(true);
+        frames(sec, function (r) { O.diag = r; report(true); });
+      },
+      now: function () { return env({ state: 'live' }); }
+    };
+  })();
 
   // test and diagnostics hook (read-only)
   window.__fg = {
     state: function () { var m = S.gfx && S.gfx.ctrl && S.gfx.ctrl.media ? S.gfx.ctrl.media() : null; return { sb: S.sb, sbState: S.sbState, gfxId: S.gfx ? S.gfx.id : null, scene: S.gfx ? S.gfx.scene : null, gfxState: S.gfxState, airSeq: O.air.seq, joined: O.joined, media: m, busy: busy }; },
     counts: function () { return Object.assign({}, counts); },
     clock: function () { return $('#time').textContent; },
-    offset: function () { return O.offset; }
+    offset: function () { return serverNow() - Date.now(); },
+    sync: function () { return ST.info(); },
+    late: function () { return tick.late.slice(); },
+    score: function () { return [rolls.A.val, rolls.B.val]; },
+    diag: function () { return DIAG.now(); }
   };
 
   // names are fitted to their boxes in the broadcast font: fit them again once it has loaded
-  if (document.fonts && document.fonts.ready) document.fonts.ready.then(function () { O.fontsReady = true; if (O.view) paintBoard(); });
-  syncTime().then(function () { paintClock(true); });
+  if (document.fonts && document.fonts.ready) document.fonts.ready.then(function () { O.fontsReady = true; if (O.view) { paintBoard(); paintClock(true); } });
+  pingHttp();
   connect();
 })();
 </script>

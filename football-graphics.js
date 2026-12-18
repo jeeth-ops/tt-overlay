@@ -38,13 +38,24 @@
   // screen when nobody says (null = until hidden). enterMs: how long its
   // entrance takes — the overlay's choreography fits inside it.
   var SCENES = {
+    intro: { label: 'Match introduction', cover: 'full', enterMs: 3400, exitMs: 1100, def: 15 },
     lineup: { label: 'Team line-up', cover: 'full', enterMs: 2200, exitMs: 1400, def: null },
     corner: { label: 'Corner kick', cover: 'lower', enterMs: 1700, exitMs: 750, def: 10 },
     freekick: { label: 'Free kick', cover: 'lower', enterMs: 1900, exitMs: 750, def: 12 },
     handball: { label: 'Handball', cover: 'lower', enterMs: 1600, exitMs: 750, def: 10 },
     penalty: { label: 'Penalty kick', cover: 'lower', enterMs: 2000, exitMs: 850, def: null }
   };
-  var ORDER = ['lineup', 'corner', 'freekick', 'handball', 'penalty'];
+  var ORDER = ['intro', 'lineup', 'corner', 'freekick', 'handball', 'penalty'];
+  // what the match introduction hands over to when it ends
+  var INTRO_THEN = { none: 'Nothing', large: 'The large scoreboard', compact: 'The corner scorebug' };
+  // how long its staged entrance takes: a share of its standard length
+  var INTRO_PACE = { quick: 0.7, standard: 1, slow: 1.35 };
+  // how long a graphic's entrance takes with this data (ms)
+  function enterMsOf(scene, data) {
+    var s = SCENES[scene];
+    if (!s) return 0;
+    return scene === 'intro' ? Math.round(s.enterMs * (INTRO_PACE[data && data.pace] || 1)) : s.enterMs;
+  }
   var LAYOUTS = { large: 'Large scoreboard', compact: 'Corner scorebug' };
 
   /* ---------------------------------------------------------- helpers */
@@ -285,6 +296,68 @@
         return { ok: false, error: 'Unknown clock command' };
     }
   }
+  // the period as the graphics print it, and the short code a stopped clock shows instead of its time
+  var PERIOD_LABELS = { pre: 'KICK-OFF', '1H': '1ST HALF', HT: 'HALF-TIME', '2H': '2ND HALF', ETB: 'EXTRA TIME', ET1: 'EXTRA TIME 1', ETHT: 'ET HALF-TIME', ET2: 'EXTRA TIME 2', PEN: 'PENALTIES', FT: 'FULL-TIME' };
+  var BREAK_CODES = { HT: 'HT', ETHT: 'HT', ETB: 'ET', PEN: 'PENS', FT: 'FT' };
+  // ms until what a clock shows next changes (its next whole second), or null when it is stopped
+  function clockNextChange(c, now) {
+    c = cleanClock(c);
+    if (!c.running) return null;
+    var ms = clockMs(c, now);
+    return 1000 - (ms % 1000);
+  }
+
+  /* ---------------------------------------------------------- the server's time, on this device
+     Every screen draws the match clock from the server's clock state, so each
+     needs the server's time. This device's wall clock (Date.now) cannot give
+     it: it can be seconds or minutes out, and it can be STEPPED under a page
+     that is running (Windows time sync, somebody setting the PC's time) — the
+     match clock would jump with it. A time stamped on a pushed message says
+     little too: its one-way delay is unknown (after a network stall, seconds).
+     So the server's time is read from ROUND TRIPS only — this device's
+     monotonic clock when the question left (t0) and when the answer came (t1),
+     the server's time in between. The round trip with the least delay wins:
+     its error is at most half of it (plus a small allowance for the two
+     clocks drifting apart as it ages). The estimate lives on the monotonic
+     clock (performance.now), so it never moves when the wall clock is changed
+     and the match clock runs at this device's true rate — never faster, never
+     slower, however often or seldom the page gets to draw.
+       var st = new ServerTime();  st.add(t0, t1, serverMs);  st.now() → server ms */
+  var SYNC_KEEP_MS = 15 * 60000, SYNC_KEEP_N = 24, SYNC_DRIFT = 1e-4;
+  var monoNow = (typeof performance !== 'undefined' && performance && typeof performance.now === 'function')
+    ? function () { return performance.now(); } : function () { return Date.now(); };
+  function ServerTime(mono) {
+    this.mono = mono || monoNow;
+    this.samples = [];
+    this.off = null;     // server ms − monotonic ms
+    this.err = null;     // the error bound of the estimate in use (ms)
+    this.rtt = null;
+    this.n = 0;
+  }
+  // a round trip: t0, t1 on this.mono(); server = the server's Date.now() in between → true when the estimate moved
+  ServerTime.prototype.add = function (t0, t1, server) {
+    var rtt = t1 - t0, s = Number(server);
+    if (!(rtt >= 0) || rtt > 60000 || !isFinite(s) || s <= 0) return false;
+    this.n++;
+    this.samples.push({ off: s - (t0 + rtt / 2), rtt: rtt, at: t1 });
+    var from = t1 - SYNC_KEEP_MS;
+    this.samples = this.samples.filter(function (x) { return x.at >= from; }).slice(-SYNC_KEEP_N);
+    return this.choose(t1);
+  };
+  ServerTime.prototype.choose = function (now) {
+    var best = null, bestErr = Infinity;
+    this.samples.forEach(function (x) { var e = x.rtt / 2 + Math.max(0, now - x.at) * SYNC_DRIFT; if (e < bestErr) { bestErr = e; best = x; } });
+    if (!best) return false;
+    var moved = this.off == null || Math.abs(best.off - this.off) >= 1;
+    this.off = best.off; this.err = Math.round(bestErr); this.rtt = Math.round(best.rtt);
+    return moved;
+  };
+  // forget the round trips taken so far (this device slept, or its clock was set): the next one decides
+  ServerTime.prototype.forget = function () { this.samples = []; };
+  ServerTime.prototype.ready = function () { return this.off != null; };
+  // the server's time now (ms since 1970), or NaN before the first round trip
+  ServerTime.prototype.now = function () { return this.off == null ? NaN : this.mono() + this.off; };
+  ServerTime.prototype.info = function () { return { ready: this.off != null, errMs: this.err, rttMs: this.rtt, samples: this.n }; };
 
   /* ---------------------------------------------------------- the score */
   function cleanScore(s) {
@@ -324,6 +397,126 @@
       return { ok: true, score: n };
     }
     return { ok: false, error: 'Unknown score command' };
+  }
+
+  /* ---------------------------------------------------------- team colours
+     A team's colour on every graphic is the one read from its logo ('auto' —
+     the panel reads it from the logo's own pixels when the logo goes up) or the
+     one the operator picked ('manual'), which always wins. A team saved before
+     colour modes existed keeps the colour it was given (manual). */
+  function rgbOf(h) { h = hex(h, '#000000').slice(1); return [parseInt(h.slice(0, 2), 16), parseInt(h.slice(2, 4), 16), parseInt(h.slice(4, 6), 16)]; }
+  function toHex(c) { return '#' + c.map(function (v) { var x = clamp(Math.round(v), 0, 255).toString(16); return x.length < 2 ? '0' + x : x; }).join(''); }
+  function relLum(h) {
+    var c = rgbOf(h).map(function (v) { v /= 255; return v <= 0.03928 ? v / 12.92 : Math.pow((v + 0.055) / 1.055, 2.4); });
+    return 0.2126 * c[0] + 0.7152 * c[1] + 0.0722 * c[2];
+  }
+  function contrast(a, b) { var x = relLum(a), y = relLum(b); return (Math.max(x, y) + 0.05) / (Math.min(x, y) + 0.05); }
+  var INK_DARK = '#0b1017';
+  // the readable ink on a colour: white or near-black, whichever contrasts more (WCAG)
+  function inkFor(bg) { return contrast(bg, '#ffffff') >= contrast(bg, INK_DARK) ? '#ffffff' : INK_DARK; }
+  function mix(a, b, t) { var x = rgbOf(a), y = rgbOf(b); return toHex([0, 1, 2].map(function (i) { return x[i] + (y[i] - x[i]) * t; })); }
+  // a team's colours as stored → { primary (the one in use), manual, auto, mode, secondary, text, palette }
+  function teamColors(c) {
+    c = c && typeof c === 'object' ? c : {};
+    var manual = hex(c.primary, '#1d4ed8');
+    var auto = hex(c.auto, null);
+    var mode = c.mode === 'auto' ? 'auto' : 'manual';
+    var palette = (Array.isArray(c.palette) ? c.palette : []).map(function (x) { return hex(x, null); }).filter(Boolean).slice(0, 6);
+    return { primary: mode === 'auto' && auto ? auto : manual, manual: manual, auto: auto, mode: mode, palette: palette,
+      secondary: hex(c.secondary, '#ffffff'), text: hex(c.text, '#ffffff') };
+  }
+  // a logo's box: a colour ('#rrggbb', white by default) or 'none' (see-through)
+  function logoBg(v) { return v === 'none' ? 'none' : hex(v, '#ffffff'); }
+
+  /* ---------------------------------------------------------- a logo's own pixels
+     analyseLogo(px, w, h): the logo drawn small (RGBA bytes, row by row) →
+       { trim: [x, y, w, h]  where the picture really is, as fractions — its
+                             see-through margin cut away, or a plain light
+                             margin that frames it all round (a crest on a
+                             white JPEG; a flag's colour that runs to its
+                             edges is the flag, and is kept),
+         bg: '#rrggbb'|null  that plain colour (the picture's own background),
+         alpha: true         when the picture has see-through parts,
+         palette: [hex…]     its colours, the strongest brand colour first —
+                             never the see-through parts or the plain
+                             background; white, black and greys only when the
+                             logo has nothing else,
+         auto: hex|null      the colour for the team (palette[0]) }
+     Only the margin is cut: the picture's own pixels are never changed. */
+  function analyseLogo(px, w, h) {
+    var n = w * h, i, k;
+    if (!px || !w || !h || px.length < n * 4) return null;
+    var at = function (x, y) { var o = (y * w + x) * 4; return [px[o], px[o + 1], px[o + 2], px[o + 3]]; };
+    var corners = [at(0, 0), at(w - 1, 0), at(0, h - 1), at(w - 1, h - 1)];
+    var near = function (a, b, tol) { return Math.abs(a[0] - b[0]) + Math.abs(a[1] - b[1]) + Math.abs(a[2] - b[2]) <= tol; };
+    // a plain light background (a logo saved as a JPEG on white) is trimmed like
+    // transparency — but only when it frames the whole picture: a flag or a badge
+    // whose colour runs to the edges is the design itself, and stays whole
+    var bg = null, c0 = corners[0];
+    var light = c0[3] > 240 && Math.min(c0[0], c0[1], c0[2]) >= 222 && Math.max(c0[0], c0[1], c0[2]) - Math.min(c0[0], c0[1], c0[2]) <= 24;
+    if (light && corners.every(function (c) { return c[3] > 240 && near(c, c0, 30); })) {
+      var edge = 0, same = 0, xi, yi;
+      var look = function (x, y) { var p = at(x, y); edge++; if (p[3] > 240 && near(p, c0, 42)) same++; };
+      for (xi = 0; xi < w; xi++) { look(xi, 0); look(xi, h - 1); }
+      for (yi = 1; yi < h - 1; yi++) { look(0, yi); look(w - 1, yi); }
+      if (same >= edge * 0.96) bg = c0;
+    }
+    var alpha = false, x0 = w, y0 = h, x1 = -1, y1 = -1;
+    var buckets = {};
+    for (i = 0; i < n; i++) {
+      var o = i * 4, a = px[o + 3];
+      if (a < 250) alpha = true;
+      if (a <= 24) continue;
+      var r = px[o], g = px[o + 1], b = px[o + 2];
+      if (bg && a > 240 && Math.abs(r - bg[0]) + Math.abs(g - bg[1]) + Math.abs(b - bg[2]) <= 42) continue;
+      var x = i % w, y = (i - x) / w;
+      if (x < x0) x0 = x; if (x > x1) x1 = x; if (y < y0) y0 = y; if (y > y1) y1 = y;
+      k = (r >> 4) + ',' + (g >> 4) + ',' + (b >> 4);
+      var bk = buckets[k] || (buckets[k] = { r: 0, g: 0, b: 0, w: 0 });
+      var wt = a / 255;
+      bk.r += r * wt; bk.g += g * wt; bk.b += b * wt; bk.w += wt;
+    }
+    if (x1 < 0) return { trim: [0, 0, 1, 1], bg: bg ? toHex(bg.slice(0, 3)) : null, alpha: alpha, palette: [], auto: null };
+    var pad = 1;
+    x0 = Math.max(0, x0 - pad); y0 = Math.max(0, y0 - pad); x1 = Math.min(w - 1, x1 + pad); y1 = Math.min(h - 1, y1 + pad);
+    var cand = Object.keys(buckets).map(function (key) {
+      var bk = buckets[key], c = [bk.r / bk.w, bk.g / bk.w, bk.b / bk.w];
+      var mx = Math.max(c[0], c[1], c[2]) / 255, mn = Math.min(c[0], c[1], c[2]) / 255, l = (mx + mn) / 2;
+      var s = mx === mn ? 0 : (mx - mn) / (1 - Math.abs(2 * l - 1));
+      var plain = s < 0.18 || l > 0.93 || l < 0.07;
+      return { c: c, n: bk.w, plain: plain, score: bk.w * (plain ? 0.12 : 0.3 + s) };
+    }).sort(function (p, q) { return q.score - p.score; });
+    var total = cand.reduce(function (t, p) { return t + p.n; }, 0);
+    var pal = [];
+    cand.forEach(function (p) {
+      if (pal.length >= 5 || p.n < total * 0.004) return;
+      var dup = pal.some(function (q) { return Math.abs(q.c[0] - p.c[0]) + Math.abs(q.c[1] - p.c[1]) + Math.abs(q.c[2] - p.c[2]) < 72; });
+      if (!dup) pal.push(p);
+    });
+    // brand colours first (the strongest), the plain ones after them
+    pal.sort(function (p, q) { return (p.plain - q.plain) || (q.score - p.score); });
+    var palette = pal.map(function (p) { return toHex(p.c); });
+    return { trim: [x0 / w, y0 / h, (x1 - x0 + 1) / w, (y1 - y0 + 1) / h], bg: bg ? toHex(bg.slice(0, 3)) : null, alpha: alpha, palette: palette, auto: palette[0] || null };
+  }
+  function cleanLogoMeta(m) {
+    if (!m || typeof m !== 'object') return null;
+    var t = Array.isArray(m.trim) ? m.trim.map(function (v) { return clamp(num(v, 0), 0, 1); }) : [0, 0, 1, 1];
+    if (t.length !== 4 || t[2] <= 0.02 || t[3] <= 0.02) t = [0, 0, 1, 1];
+    var w = Math.round(num(m.w, 0)), h = Math.round(num(m.h, 0));
+    return { w: clamp(w, 0, 10000), h: clamp(h, 0, 10000), trim: t.map(function (v) { return Math.round(v * 10000) / 10000; }), bg: hex(m.bg, null), alpha: !!m.alpha };
+  }
+  /* The size a logo is drawn at in a box (px): every logo gets the same
+     visual weight, whatever its shape — a share `k` of the box's area, kept
+     inside the box. A square crest fills most of a square box, a wide flag
+     its width, a tall shield its height; never stretched (its own shape,
+     `ar` = width / height), never cropped. */
+  function logoFit(boxW, boxH, ar, k) {
+    ar = ar > 0 && isFinite(ar) ? ar : 1;
+    k = k || 0.66;
+    var w = Math.sqrt(k * boxW * boxH * ar), h = w / ar;
+    if (w > boxW) { w = boxW; h = w / ar; }
+    if (h > boxH) { h = boxH; w = h * ar; }
+    return { w: Math.round(w * 10) / 10, h: Math.round(h * 10) / 10 };
   }
 
   /* ---------------------------------------------------------- what each graphic may show */
@@ -384,6 +577,11 @@
     if (scene === 'penalty') {
       return { team: t, takerId: pid(d.takerId), keeperId: pid(d.keeperId), time: timeLabel(d.time),
         outcome: OUTCOMES[d.outcome] ? d.outcome : null, media: MEDIA[d.media] ? d.media : 'auto' };
+    }
+    if (scene === 'intro') {
+      // what it shows (teams, competition, venue, date, kick-off) is the match's own
+      // data, read when it is drawn; here only what happens when it ends
+      return { then: INTRO_THEN[d.then] ? d.then : 'none', pace: INTRO_PACE[d.pace] ? d.pace : 'standard' };
     }
     return {};
   }
@@ -488,12 +686,16 @@
       var sbOut = cur.sb.layout && covers(cmd.scene, cur.sb.layout) && !(on && covers(on.scene, cur.sb.layout));
       var g = {
         id: 'g' + s.toString(36), scene: cmd.scene, data: data, rev: 1, replay: 0, startedAt: now,
-        readyAt: now + (on ? outMs(on.scene) : 0) + (sbOut ? SB_OUT_MS : 0) + def.enterMs,
+        readyAt: now + (on ? outMs(on.scene) : 0) + (sbOut ? SB_OUT_MS : 0) + enterMsOf(cmd.scene, data),
         durationSec: dur, expiresAt: null, reqId: reqId
       };
       if (dur != null) g.expiresAt = g.readyAt + dur * 1000;
       if (cmd.scene === 'lineup' && g.data.auto.on) g.data.auto.at = g.readyAt;
-      return { ok: true, next: Object.assign({}, cur, { seq: s, at: now, gfx: g, reason: 'take', endedId: on ? on.id : null }) };
+      var nx = Object.assign({}, cur, { seq: s, at: now, gfx: g, reason: 'take', endedId: on ? on.id : null });
+      // the match introduction can hand over to the scoreboard: it is set now and
+      // stays behind the introduction (which covers it) until that ends
+      if (cmd.scene === 'intro' && g.data.then !== 'none') nx.sb = { layout: g.data.then, replay: cur.sb.replay };
+      return { ok: true, next: nx };
     }
     if (a === 'update') {
       if (!aimed()) return { ok: false, next: null, stale: true, error: 'That graphic is not on air' };
@@ -520,8 +722,7 @@
     }
     if (a === 'replay') {
       if (!aimed()) return { ok: false, next: null, stale: true, error: 'That graphic is not on air' };
-      var def2 = SCENES[on.scene];
-      var g2 = Object.assign({}, on, { replay: (on.replay || 0) + 1, readyAt: now + outMs(on.scene) + def2.enterMs });
+      var g2 = Object.assign({}, on, { replay: (on.replay || 0) + 1, readyAt: now + outMs(on.scene) + enterMsOf(on.scene, on.data) });
       if (g2.durationSec != null) g2.expiresAt = g2.readyAt + g2.durationSec * 1000;
       return { ok: true, next: withSeq({ gfx: g2 }, 'replay') };
     }
@@ -642,7 +843,10 @@
     str: str, hex: hex, idOk: idOk, other: other, parseDuration: parseDuration,
     slotsOf: slotsOf, positionsOf: positionsOf, formationLabel: formationLabel, cleanLineup: cleanLineup, orderOf: orderOf,
     cleanClock: cleanClock, clockMs: clockMs, clockView: clockView, applyClock: applyClock, periodSpan: periodSpan, fmt: fmt,
+    PERIOD_LABELS: PERIOD_LABELS, BREAK_CODES: BREAK_CODES, clockNextChange: clockNextChange, ServerTime: ServerTime, monoNow: monoNow,
     cleanScore: cleanScore, applyScore: applyScore,
+    INTRO_THEN: INTRO_THEN, INTRO_PACE: INTRO_PACE, enterMsOf: enterMsOf, teamColors: teamColors, inkFor: inkFor, contrast: contrast, mix: mix, logoBg: logoBg,
+    analyseLogo: analyseLogo, cleanLogoMeta: cleanLogoMeta, logoFit: logoFit,
     cleanData: cleanData, zoneSpot: zoneSpot, distanceToGoal: distanceToGoal,
     idle: idle, cleanAir: cleanAir, sbShown: sbShown, covers: covers, applyCommand: applyCommand, settle: settle, nextDueAt: nextDueAt, autoDueAt: autoDueAt,
     publicAir: publicAir, sceneCard: sceneCard, sbCard: sbCard, OUTPUT_FRESH_MS: OUTPUT_FRESH_MS
