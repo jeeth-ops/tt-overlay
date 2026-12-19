@@ -1018,7 +1018,7 @@ function republishCricketRoom(room) {
 // Every file a page really loads (the panels, scorecards, overlays, their
 // .js/.css, images, launcher zips) is untouched.
 const SERVER_ONLY_FILES = new Set([
-    'server.js', 'tennis-server.js', 'volleyball-server.js',
+    'server.js', 'tennis-server.js', 'volleyball-server.js', 'football-graphics-server.js',
     'clip-media.js', 'cricket-remote.js', 'highlight-edit.js', 'highlight-wheel.js',
     'player-helper.js', 'player-identity.js', 'scorecard-extract.js', 'scorecard-import.js',
     'tennis-draw.js', 'tennis-report.js', 'tournament-merge.js',
@@ -1063,6 +1063,11 @@ app.use('/api/scorecard-import', express.json({ limit: '2mb' }));
 app.use('/api/volleyball', express.json({ limit: '2mb' }));
 // 🎾 Tennis: a player's portrait or a tournament logo (see tennis-server.js).
 app.use('/api/tennis', express.json({ limit: '2mb' }));
+// ⚽ Football graphics: a team logo, a player photo or a competition emblem
+// (see football-graphics-server.js; player videos stream in raw, not as JSON).
+app.use('/api/football', express.json({ limit: '3mb' }));
+// 📸 Cricket: a player's photo (see PLAYER PHOTOS) — a picture, more than 100kb.
+app.use('/api/players/photo', express.json({ limit: '1mb' }));
 app.use(express.json());
 
 // 👥 Player Helper — phone picks player names for the operator (see player-helper.js).
@@ -7013,6 +7018,88 @@ app.post('/api/players/hand', requireAuthorizedCreator, async (req, res) => {
     res.json({ success: players.every(p => p.ok), players });
 });
 
+// 📸 PLAYER PHOTOS (cricket) — a player's photo belongs to their Player ID,
+// per owner account, in a collection of its own: never in the match state
+// (Firestore keeps at most 1 MiB a match, and every page is sent that state).
+// The Team Squads of Cricket Panel / Panel 3 put one on a player; the
+// Playing XI graphic shows it (its PHOTOS look), in this match and in every
+// later one that player plays. The picture is served at a path that names
+// neither the account nor the player (a hash of both), with its version, so
+// a vMix / OBS browser source keeps it cached until it is changed.
+const PLAYER_PHOTO_MAX_BYTES = 420 * 1024;
+const PLAYER_PHOTO_TYPES = { png: 'image/png', jpeg: 'image/jpeg', webp: 'image/webp' };
+function playerPhotosColl() { return mongoDb ? mongoDb.collection('playerPhotos') : null; }
+function playerPhotoKey(ownerUid, playerId) { return crypto.createHash('sha256').update(`${ownerUid}\u0000${playerId}`).digest('hex').slice(0, 32); }
+function playerPhotoUrl(doc) { return `/api/player-photo/${doc._id}?v=${doc.v || 1}`; }
+function playerPhotoId(v) { return typeof v === 'string' && v.trim() && v.trim().length <= 64 ? v.trim() : null; }
+// a data URL → { type, data (base64) }; null for none; undefined when it is not a picture we keep
+function cleanPlayerPhoto(v) {
+    if (v === null || v === '') return null;
+    const m = /^data:image\/(png|jpeg|webp);base64,([A-Za-z0-9+/=]+)$/.exec(String(v || ''));
+    if (!m) return undefined;
+    const bytes = Buffer.from(m[2], 'base64');
+    if (!bytes.length || bytes.length > PLAYER_PHOTO_MAX_BYTES) return undefined;
+    return { type: PLAYER_PHOTO_TYPES[m[1]], data: bytes.toString('base64') };
+}
+// POST /api/players/photos?uid=  { ids: [...] } → { photos: { id: url } } (only the ones that have one)
+app.post('/api/players/photos', requireAuthorizedCreator, async (req, res) => {
+    const c = playerPhotosColl();
+    if (!c) return res.status(503).json({ success: false, error: 'Database not configured' });
+    const ownerUid = ownerUidFrom(req);
+    const ids = [...new Set((Array.isArray(req.body && req.body.ids) ? req.body.ids : []).map(playerPhotoId).filter(Boolean))].slice(0, 200);
+    try {
+        const keys = new Map(ids.map(id => [playerPhotoKey(ownerUid, id), id]));
+        const docs = keys.size ? await c.find({ _id: { $in: [...keys.keys()] } }).project({ v: 1 }).toArray() : [];
+        const photos = {};
+        docs.forEach(d => { photos[keys.get(d._id)] = playerPhotoUrl(d); });
+        res.json({ success: true, photos });
+    } catch (err) {
+        console.log('Player photos lookup error:', err);
+        res.status(500).json({ success: false, error: 'Could not load the photos' });
+    }
+});
+// PUT /api/players/photo?uid=  { id, photo: data URL | null } → { url } (null: taken off)
+app.put('/api/players/photo', requireAuthorizedCreator, async (req, res) => {
+    const c = playerPhotosColl();
+    if (!c) return res.status(503).json({ success: false, error: 'Database not configured' });
+    const ownerUid = ownerUidFrom(req);
+    const id = playerPhotoId(req.body && req.body.id);
+    if (!id) return res.status(400).json({ success: false, error: 'Which player? (Player ID missing)' });
+    const photo = cleanPlayerPhoto(req.body && req.body.photo);
+    if (photo === undefined) return res.status(400).json({ success: false, error: 'The photo must be a PNG, JPEG or WebP under 420 KB' });
+    const _id = playerPhotoKey(ownerUid, id);
+    try {
+        if (!photo) {
+            await c.deleteOne({ _id });
+            return res.json({ success: true, url: null });
+        }
+        await c.updateOne({ _id },
+            { $set: { ownerUid, playerId: id, type: photo.type, data: photo.data, updatedAt: new Date() }, $inc: { v: 1 } },
+            { upsert: true });
+        const saved = await c.findOne({ _id }, { projection: { v: 1 } });
+        res.json({ success: true, url: playerPhotoUrl(saved || { _id, v: 1 }) });
+    } catch (err) {
+        console.log('Player photo save error:', err);
+        res.status(500).json({ success: false, error: 'Could not save the photo' });
+    }
+});
+// GET /api/player-photo/:key — the picture itself (public: the overlay shows it)
+app.get('/api/player-photo/:key', async (req, res) => {
+    const c = playerPhotosColl();
+    const key = String(req.params.key || '');
+    if (!c || !/^[0-9a-f]{32}$/.test(key)) return res.status(404).end();
+    try {
+        const doc = await c.findOne({ _id: key }, { projection: { type: 1, data: 1, v: 1 } });
+        if (!doc || !doc.data) return res.status(404).end();
+        res.set('Content-Type', doc.type || 'image/jpeg');
+        res.set('Cache-Control', req.query.v ? 'public, max-age=31536000, immutable' : 'no-cache');
+        res.set('Access-Control-Allow-Origin', '*');
+        res.send(Buffer.from(doc.data, 'base64'));
+    } catch (err) {
+        res.status(500).end();
+    }
+});
+
 // POST /api/players/bowling?uid=  { players: [{ id?, name?, profile }] }
 // — the scorer set up (or changed) a bowler's profile: arm, type, variations
 // (see BOWLER PROFILE above). Stored on that player's profile, so every later
@@ -12840,7 +12927,9 @@ const BCG_TIMED = { toss: { key: 'toss', enter: 'tossEnterMs', def: 10 }, matchI
 const BCG_TOSS_MAX_SEC = 3600;
 // the operator's choices, shared by every panel of the match: which innings
 // a manual scorecard shows (null = the live one) and how long each graphic stays
-const BCG_PREF_DEFAULTS = Object.freeze({ innings: null, xiMode: 'auto', tossDur: 10, introDur: null, cardDur: null, rotateDur: 13 });
+// xiLook: the Playing XI as NAMES (the numbered bars) or PHOTOS (a tile per
+// player); null = PHOTOS when a player of the XI has a photo, else NAMES
+const BCG_PREF_DEFAULTS = Object.freeze({ innings: null, xiMode: 'auto', xiLook: null, tossDur: 10, introDur: null, cardDur: null, rotateDur: 13 });
 // 🔁 ALL INNINGS · NON-STOP: every innings' batting card, then its bowling
 // card, one after another and round again until hidden — each card on air
 // this long (seconds), counted from the moment it comes up.
@@ -12967,7 +13056,8 @@ function bcgCleanData(mode, d) {
         if (teams.length !== 2 || teams.some(t => !t.name)) return { error: 'Both teams need a name' };
         const empty = teams.find(t => !t.players.length);
         if (empty) return { error: `${empty.name} has no Playing XI` };
-        return { teams, info };
+        // PHOTOS: a tile per player (their photo, or a silhouette); else the numbered bars
+        return { teams, info, look: d.look === 'photos' ? 'photos' : 'names' };
     }
     if (mode === 'scorecard') return bcgCleanScorecard(d, info);
     const teamA = bcgTeam(d.teamA), teamB = d.teamB ? bcgTeam(d.teamB) : null;
@@ -13105,6 +13195,10 @@ function bcgApplyPrefs(prefs, cur, p, now) {
     if ('xiMode' in p) {
         if (p.xiMode !== 'auto' && p.xiMode !== 'hold') return { error: 'Playing XI is AUTO or HOLD' };
         out.xiMode = p.xiMode;
+    }
+    if ('xiLook' in p) {
+        if (p.xiLook !== null && p.xiLook !== 'names' && p.xiLook !== 'photos') return { error: 'Playing XI is NAMES or PHOTOS' };
+        out.xiLook = p.xiLook;
     }
     if ('rotateDur' in p) {
         const d = bcgRotateSec(p.rotateDur);
@@ -15531,6 +15625,33 @@ const tennis = require('./tennis-server')({
         ? { client: r2Client, bucket: R2_BUCKET_NAME, publicUrl: R2_PUBLIC_URL, PutObjectCommand, GetObjectCommand, DeleteObjectCommand }
         : null),
     drive: () => driveClient,
+    clipMedia,
+    ffmpegPath: ffmpegInstallerPath,
+    clipsDir: CLIPS_DIR,
+    rootDir: __dirname,
+    sendHtmlNoCache,
+});
+
+// ================================================================
+// ⚽ FOOTBALL BROADCAST GRAPHICS — scoreboard (large ⇄ corner), line-ups
+// with player videos, tactical formation and set-piece graphics. Its own
+// collections (fg*), Socket.IO namespace (/football-graphics), routes and
+// pages (see football-graphics-server.js). The classic football scoreboard
+// (football-panel.html / football-overlay.html) is not touched.
+// ================================================================
+const footballGraphics = require('./football-graphics-server')({
+    app, io,
+    getDb: () => mongoDb,
+    whenMongoReady: () => whenMongoReady(),
+    auth: {
+        extractIdToken,
+        verifyIdTokenFull,
+        ownerEmail: () => OWNER_EMAIL,
+        isCreatorEmail: (email) => isAuthorizedCreatorEmail(email),
+    },
+    r2: () => (r2Client && R2_BUCKET_NAME
+        ? { client: r2Client, bucket: R2_BUCKET_NAME, publicUrl: R2_PUBLIC_URL, PutObjectCommand, GetObjectCommand, DeleteObjectCommand }
+        : null),
     clipMedia,
     ffmpegPath: ffmpegInstallerPath,
     clipsDir: CLIPS_DIR,

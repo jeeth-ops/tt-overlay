@@ -1,0 +1,465 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#0b0d12">
+<title>AllSportsLive · Football Graphics</title>
+<!--
+  ⚽ AllSportsLive football graphics — the operator's panel.
+
+    /football-graphics                 your matches and teams
+    /football-graphics?match=<id>      one match: scoreboard, line-ups, player
+                                       videos, formation, corner, free kick,
+                                       handball and penalty graphics
+
+  The overlay for vMix / OBS is /football-graphics-overlay (its link is under
+  Setup). This page only sends commands; what is on air is the server's word,
+  and ON AIR shows only when a programme output really draws it.
+  Logic: football-graphics-panel.js · shared rules: football-graphics.js
+-->
+<script>(function () { var d = true; try { var m = JSON.parse(localStorage.getItem('fg_theme') || '"auto"'); d = m === 'dark' || (m !== 'light' && window.matchMedia && matchMedia('(prefers-color-scheme: dark)').matches); } catch (e) { /* default */ } document.documentElement.setAttribute('data-theme', d ? 'dark' : 'light'); })();</script>
+<script src="https://www.gstatic.com/firebasejs/10.8.0/firebase-app-compat.js"></script>
+<script src="https://www.gstatic.com/firebasejs/10.8.0/firebase-auth-compat.js"></script>
+<style>
+:root{
+  --bg:#f2f2f7;--bg2:#e9e9ef;--card:#ffffff;--card2:#f7f7fa;--fill:rgba(118,118,128,.12);--fill2:rgba(118,118,128,.2);
+  --text:#1d1d1f;--text2:#6e6e73;--text3:#a1a1a6;--sep:rgba(60,60,67,.13);--sep2:rgba(60,60,67,.22);
+  --blue:#007aff;--blueSoft:rgba(0,122,255,.12);--green:#1fa855;--greenSoft:rgba(52,199,89,.15);--red:#ff3b30;--redSoft:rgba(255,59,48,.12);
+  --orange:#ff9500;--orangeSoft:rgba(255,149,0,.14);--brand:#14b88f;--brandSoft:rgba(20,184,143,.14);
+  --glass:rgba(250,250,252,.78);--shadow:0 1px 1px rgba(0,0,0,.04),0 6px 22px rgba(0,0,0,.06);--shadow2:0 18px 60px rgba(0,0,0,.22);
+  --r:14px;--r2:20px;--font:-apple-system,BlinkMacSystemFont,"SF Pro Text","SF Pro Display","Inter","Segoe UI",Roboto,"Helvetica Neue",Arial,sans-serif;
+  --mono:"SF Mono",ui-monospace,Menlo,Consolas,monospace;
+  color-scheme:light;
+}
+[data-theme="dark"]{
+  --bg:#0b0d12;--bg2:#12151c;--card:#171a21;--card2:#1e222b;--fill:rgba(118,118,128,.2);--fill2:rgba(118,118,128,.32);
+  --text:#f5f5f7;--text2:#a0a3ab;--text3:#6c707a;--sep:rgba(255,255,255,.08);--sep2:rgba(255,255,255,.14);
+  --blue:#0a84ff;--blueSoft:rgba(10,132,255,.18);--green:#30d158;--greenSoft:rgba(48,209,88,.16);--red:#ff453a;--redSoft:rgba(255,69,58,.16);
+  --orange:#ff9f0a;--orangeSoft:rgba(255,159,10,.16);--brand:#22d3a6;--brandSoft:rgba(34,211,166,.15);
+  --glass:rgba(18,21,28,.74);--shadow:0 1px 1px rgba(0,0,0,.3),0 8px 26px rgba(0,0,0,.28);--shadow2:0 24px 70px rgba(0,0,0,.6);
+  color-scheme:dark;
+}
+*{box-sizing:border-box}
+html,body{margin:0;background:var(--bg);color:var(--text);font-family:var(--font);font-size:15px;line-height:1.35;-webkit-font-smoothing:antialiased;-webkit-text-size-adjust:100%}
+body{min-height:100vh;padding-bottom:env(safe-area-inset-bottom)}
+button,input,select,textarea{font:inherit;color:inherit}
+button{cursor:pointer}
+[hidden]{display:none!important}
+a{color:var(--blue);text-decoration:none}
+h1,h2,h3,h4{margin:0;letter-spacing:-.01em}
+.num{font-variant-numeric:tabular-nums}
+.muted{color:var(--text2)}
+.tiny{font-size:12px;color:var(--text2)}
+.glass{background:var(--glass);-webkit-backdrop-filter:saturate(180%) blur(20px);backdrop-filter:saturate(180%) blur(20px)}
+
+/* ------------------------------------------------------------ top bar */
+.top{position:sticky;top:0;z-index:40;display:flex;align-items:center;gap:12px;height:56px;padding:0 18px;padding-left:max(18px,env(safe-area-inset-left));padding-right:max(18px,env(safe-area-inset-right));border-bottom:1px solid var(--sep)}
+.brand{display:flex;align-items:center;gap:10px;color:var(--text);min-width:0}
+.brand .mark{width:30px;height:30px;border-radius:9px;background:linear-gradient(145deg,#22d3a6,#0e8f70);display:grid;place-items:center;box-shadow:inset 0 0 0 1px rgba(255,255,255,.18)}
+.brand .mark svg{width:18px;height:18px}
+.brand b{font-size:16px;font-weight:650;white-space:nowrap}
+.brand small{display:block;font-size:11px;color:var(--text2);font-weight:500;margin-top:-2px}
+.crumb{display:flex;align-items:center;gap:8px;min-width:0;color:var(--text2);font-size:14px}
+.crumb b{color:var(--text);font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.spacer{flex:1}
+.pill{display:inline-flex;align-items:center;gap:6px;height:26px;padding:0 10px;border-radius:13px;font-size:12px;font-weight:600;background:var(--fill);color:var(--text2);white-space:nowrap}
+.pill i{width:7px;height:7px;border-radius:50%;background:currentColor}
+.pill.ok{background:var(--greenSoft);color:var(--green)}
+.pill.warn{background:var(--orangeSoft);color:var(--orange)}
+.pill.bad{background:var(--redSoft);color:var(--red)}
+.icon-btn{width:34px;height:34px;border-radius:17px;border:0;background:var(--fill);display:grid;place-items:center;color:var(--text)}
+.icon-btn:hover{background:var(--fill2)}
+.icon-btn svg{width:18px;height:18px}
+.acct{display:flex;align-items:center;gap:8px;font-size:13px;color:var(--text2)}
+.acct .who{max-width:180px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.banner{position:sticky;top:56px;z-index:39;padding:9px 18px;background:var(--orangeSoft);color:var(--orange);font-weight:600;font-size:13px;text-align:center;border-bottom:1px solid var(--sep)}
+
+/* ------------------------------------------------------------ buttons and controls */
+.btn{display:inline-flex;align-items:center;justify-content:center;gap:7px;min-height:36px;padding:0 15px;border-radius:10px;border:0;background:var(--fill);color:var(--text);font-weight:600;font-size:14px;white-space:nowrap;transition:background .15s,transform .1s,opacity .15s;user-select:none;-webkit-user-select:none}
+.btn:hover{background:var(--fill2)}
+.btn:active{transform:scale(.97)}
+.btn:disabled,.btn.dis{opacity:.42;pointer-events:none}
+.btn.primary{background:var(--blue);color:#fff}
+.btn.primary:hover{filter:brightness(1.08)}
+.btn.live{background:var(--red);color:#fff;box-shadow:0 2px 10px rgba(255,59,48,.28)}
+.btn.live:hover{filter:brightness(1.07)}
+.btn.pvw{background:var(--greenSoft);color:var(--green)}
+.btn.tint{background:var(--blueSoft);color:var(--blue)}
+.btn.danger{background:var(--redSoft);color:var(--red)}
+.btn.plain{background:transparent;color:var(--blue);padding:0 8px}
+.btn.plain:hover{background:var(--blueSoft)}
+.btn.sm{min-height:30px;padding:0 11px;font-size:13px;border-radius:8px}
+.btn.lg{min-height:46px;font-size:15px;border-radius:12px;padding:0 20px}
+.btn.full{width:100%}
+.btn.busy{opacity:.6;pointer-events:none}
+.btn svg{width:16px;height:16px;flex:none}
+.link{border:0;background:none;color:var(--blue);font-weight:600;font-size:13px;padding:4px 6px;border-radius:6px}
+.link:hover{background:var(--blueSoft)}
+.seg{display:inline-flex;padding:2px;border-radius:10px;background:var(--fill);gap:2px;max-width:100%;overflow-x:auto;scrollbar-width:none}
+.seg::-webkit-scrollbar{display:none}
+.seg button{flex:1 0 auto;min-height:30px;padding:0 13px;border:0;border-radius:8px;background:transparent;font-size:13px;font-weight:600;color:var(--text);white-space:nowrap;transition:background .15s,box-shadow .15s}
+.seg button.on{background:var(--card);box-shadow:0 1px 3px rgba(0,0,0,.14),0 0 0 .5px rgba(0,0,0,.04)}
+[data-theme="dark"] .seg button.on{background:#3a3d46}
+.seg.wide{display:flex;width:100%}
+.seg.wide button{flex:1 1 0;min-width:0;overflow:hidden;text-overflow:ellipsis}
+input[type=text],input[type=number],input[type=search],input:not([type]),select,textarea{width:100%;min-height:38px;padding:8px 11px;border-radius:10px;border:1px solid var(--sep2);background:var(--card);outline:none;font-size:15px;transition:border-color .15s,box-shadow .15s}
+textarea{min-height:110px;resize:vertical;line-height:1.45}
+input:focus,select:focus,textarea:focus{border-color:var(--blue);box-shadow:0 0 0 3px var(--blueSoft)}
+select{appearance:none;-webkit-appearance:none;padding-right:30px;background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='8' viewBox='0 0 12 8'%3E%3Cpath d='M1 1.5l5 5 5-5' fill='none' stroke='%238e8e93' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E");background-repeat:no-repeat;background-position:right 11px center}
+input[type=color]{width:44px;height:34px;padding:2px;border-radius:9px;border:1px solid var(--sep2);background:var(--card)}
+.switch{position:relative;display:inline-block;width:46px;height:28px;flex:none}
+.switch input{position:absolute;opacity:0;width:100%;height:100%;margin:0;cursor:pointer;z-index:1}
+.switch span{position:absolute;inset:0;border-radius:14px;background:var(--fill2);transition:background .2s}
+.switch span::after{content:"";position:absolute;left:2px;top:2px;width:24px;height:24px;border-radius:50%;background:#fff;box-shadow:0 2px 5px rgba(0,0,0,.25);transition:transform .2s}
+.switch input:checked+span{background:var(--green)}
+.switch input:checked+span::after{transform:translateX(18px)}
+.stepper{display:inline-flex;align-items:center;border-radius:10px;background:var(--fill);overflow:hidden}
+.stepper button{width:36px;height:34px;border:0;background:transparent;font-size:18px;font-weight:600}
+.stepper button:hover{background:var(--fill2)}
+.stepper b{min-width:34px;text-align:center;font-size:15px}
+
+/* ------------------------------------------------------------ cards and grouped lists */
+.card{background:var(--card);border-radius:var(--r2);box-shadow:var(--shadow);padding:18px}
+.group{background:var(--card);border-radius:var(--r);box-shadow:var(--shadow);overflow:hidden}
+.group+.group,.card+.card,.group+.card,.card+.group{margin-top:14px}
+.gh{display:flex;align-items:center;gap:10px;padding:14px 16px 4px}
+.gh h3{font-size:13px;font-weight:600;text-transform:uppercase;letter-spacing:.04em;color:var(--text2)}
+.gh .spacer{flex:1}
+.row{display:flex;align-items:center;gap:12px;min-height:50px;padding:8px 16px;position:relative}
+.row+.row::before{content:"";position:absolute;left:16px;right:0;top:0;height:1px;background:var(--sep)}
+.row>label,.row>.lbl{flex:0 0 150px;font-weight:500;font-size:14px}
+.row>.ctl{flex:1;min-width:0;display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.row .hint{font-size:12px;color:var(--text2)}
+.row.stack{flex-direction:column;align-items:stretch}
+.row.stack>label{flex:none}
+.note{display:flex;gap:10px;align-items:flex-start;padding:11px 14px;border-radius:12px;background:var(--blueSoft);color:var(--text);font-size:13px;line-height:1.45;margin-top:12px}
+.note.warn{background:var(--orangeSoft)}
+.note b{font-weight:650}
+.empty{padding:28px 16px;text-align:center;color:var(--text2);font-size:14px}
+
+/* ------------------------------------------------------------ home */
+.page{max-width:1180px;margin:0 auto;padding:26px 20px 60px}
+.hero{padding:10px 0 22px}
+.hero h1{font-size:32px;font-weight:700;letter-spacing:-.02em}
+.hero p{margin:8px 0 0;color:var(--text2);font-size:16px;max-width:760px}
+.sec-h{display:flex;align-items:center;gap:12px;margin:26px 0 12px}
+.sec-h h2{font-size:21px;font-weight:700;flex:1}
+.grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(280px,1fr));gap:14px}
+.tile{display:block;text-align:left;width:100%;border:0;background:var(--card);border-radius:var(--r2);box-shadow:var(--shadow);padding:16px;color:var(--text);transition:transform .15s,box-shadow .15s}
+.tile:hover{transform:translateY(-2px);box-shadow:var(--shadow),0 10px 30px rgba(0,0,0,.08)}
+.tile .t1{font-weight:650;font-size:16px;margin-bottom:8px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.tile .vs{display:flex;align-items:center;gap:10px;font-size:14px}
+.tile .vs .sc{margin-left:auto;font-weight:700;font-size:20px;font-variant-numeric:tabular-nums}
+.tile .meta{margin-top:10px;font-size:12px;color:var(--text2);display:flex;gap:8px;flex-wrap:wrap}
+.crest{width:30px;height:30px;border-radius:8px;flex:none;display:grid;place-items:center;font-size:11px;font-weight:800;overflow:hidden;background:var(--fill)}
+.crest img{width:100%;height:100%;object-fit:contain}
+.crest.big{width:52px;height:52px;border-radius:12px;font-size:15px}
+/* a logo as the graphics draw it (its box, its background, its fitted picture) — on a board-dark stage */
+.lgstage{display:inline-flex;align-items:center;justify-content:center;padding:8px;border-radius:16px;background:#0b1017;flex:none}
+.lgp{position:relative;display:grid;place-items:center;flex:none;overflow:hidden;font-weight:800;letter-spacing:.02em}
+.lgp.see{background:transparent}
+.lgp.ol{background:#0b1017}
+.lgp.ol .lfit{overflow:visible}
+.lgp .lfit{position:absolute;overflow:hidden}
+.lgp .lfit img{position:absolute;max-width:none}
+.lgp img.ctn{object-fit:contain}
+.chips{display:inline-flex;gap:6px;flex-wrap:wrap}
+.chipc{width:26px;height:26px;border-radius:50%;border:0;box-shadow:inset 0 0 0 1px rgba(0,0,0,.18);padding:0}
+.chipc.on{box-shadow:0 0 0 2px var(--card),0 0 0 4px var(--blue)}
+.sbchip{display:inline-flex;align-items:center;gap:8px;height:40px;padding:0 12px 0 0;border-radius:10px;background:#0b1017;color:#fff;overflow:hidden;position:relative}
+.sbchip i{display:grid;place-items:center;width:40px;height:40px;font-style:normal;font-weight:800;font-size:22px;font-variant-numeric:tabular-nums}
+.sbchip b{font-weight:800;letter-spacing:.04em}
+.sbchip em{position:absolute;left:48px;right:12px;bottom:5px;height:3px;border-radius:2px}
+/* the match introduction: the two teams side by side */
+.ixteams{display:flex;align-items:center;gap:12px;width:100%;flex-wrap:wrap}
+.ixt{flex:1 1 260px;display:flex;align-items:center;gap:12px;min-width:0;padding:10px;border-radius:14px;background:var(--card2)}
+.ixt .lgp{box-shadow:inset 0 0 0 1px var(--sep2)}
+.ixn{flex:1;min-width:0;display:flex;flex-direction:column;gap:3px}
+.ixn b{font-size:16px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.ixvs{font-weight:800;font-style:italic;color:var(--text3);font-size:15px}
+.sw{display:inline-block;width:10px;height:10px;border-radius:3px;margin-right:5px;vertical-align:-1px;box-shadow:inset 0 0 0 1px rgba(0,0,0,.15)}
+/* the vMix check */
+.diag{display:flex;flex-direction:column;gap:10px;width:100%}
+.dg{display:flex;flex-direction:column;gap:5px;padding:12px 14px;border-radius:12px;background:var(--card2);border-left:3px solid var(--sep2)}
+.dg.ok{border-left-color:var(--green)}.dg.warn{border-left-color:var(--orange)}.dg.bad{border-left-color:var(--red)}
+.dgh{display:flex;align-items:center;gap:10px}.dgh b{flex:1}
+.dgn{display:flex;align-items:baseline;gap:8px;flex-wrap:wrap}
+.dgn .big{font-size:26px;font-weight:700}
+.dg .tips{margin:4px 0 0;padding-left:18px;font-size:13px;line-height:1.45}
+.dg .tips li+li{margin-top:3px}
+.signin{max-width:460px;margin:30px auto;text-align:center;padding:34px 26px}
+.signin h2{font-size:22px;margin-bottom:8px}
+.signin p{color:var(--text2);margin:0 0 20px}
+
+/* ------------------------------------------------------------ the match: monitors + work area */
+.split{display:grid;grid-template-columns:minmax(380px,520px) minmax(0,1fr);gap:20px;max-width:1720px;margin:0 auto;padding:18px 20px 80px;align-items:start}
+.monitors{position:sticky;top:74px;display:flex;flex-direction:column;gap:12px}
+.mon{border-radius:16px;overflow:hidden;background:#0d1117;box-shadow:var(--shadow);border:1px solid var(--sep)}
+.mon-h{display:flex;align-items:center;gap:8px;height:36px;padding:0 10px;background:#11151c;color:#d7dbe2;font-size:12px}
+.mon-l{flex:1;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;color:#9aa1ad}
+.tag{font-size:10.5px;font-weight:800;letter-spacing:.08em;padding:3px 7px;border-radius:5px}
+.tag.pvw{background:#1f8f4e;color:#fff}
+.tag.pgm{background:#c62828;color:#fff}
+.tag.pgm.on{background:#ff3b30;box-shadow:0 0 0 3px rgba(255,59,48,.25)}
+.mon-h .link{color:#8ab4ff}
+.screen{position:relative;aspect-ratio:16/9;background:#1b2430;background-image:linear-gradient(160deg,#24384a 0%,#1a2a22 55%,#13201a 100%)}
+.screen::before{content:"";position:absolute;inset:0;background-image:linear-gradient(45deg,rgba(255,255,255,.025) 25%,transparent 25%,transparent 75%,rgba(255,255,255,.025) 75%),linear-gradient(45deg,rgba(255,255,255,.025) 25%,transparent 25%,transparent 75%,rgba(255,255,255,.025) 75%);background-size:22px 22px;background-position:0 0,11px 11px}
+.screen iframe{position:absolute;inset:0;width:100%;height:100%;border:0;background:transparent;color-scheme:light}   /* the same scheme as the overlay page, so it stays see-through in the dark theme */
+.screen .hold{position:absolute;inset:0;display:grid;place-items:center;color:#7d8794;font-size:12px}
+.mon-switch{display:none}
+.airbar{padding:12px 14px}
+.air-row{display:flex;align-items:center;gap:10px;min-height:34px;font-size:13px}
+.air-row>span{width:84px;color:var(--text2);flex:none}
+.air-row>b{flex:1;min-width:0;font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.air-row b.on{color:var(--red)}
+.air-row b.warn{color:var(--orange)}
+.airbar .btn.full{margin-top:10px}
+.work{min-width:0}
+.tabs{position:sticky;top:56px;z-index:30;display:flex;gap:4px;padding:10px 0 12px;margin-bottom:6px;overflow-x:auto;scrollbar-width:none;background:linear-gradient(var(--bg) 78%,transparent)}
+.tabs::-webkit-scrollbar{display:none}
+.tabs button{flex:none;display:inline-flex;align-items:center;gap:7px;height:34px;padding:0 14px;border-radius:17px;border:0;background:var(--fill);font-size:13.5px;font-weight:600;color:var(--text)}
+.tabs button:hover{background:var(--fill2)}
+.tabs button.on{background:var(--text);color:var(--bg)}
+.tabs button .dot{width:7px;height:7px;border-radius:50%;background:var(--red);box-shadow:0 0 0 3px var(--redSoft)}
+.pane{display:none;animation:paneIn .22s ease}
+.pane.on{display:block}
+@keyframes paneIn{from{opacity:0;transform:translateY(6px)}to{opacity:1;transform:none}}
+.pane-h{display:flex;align-items:center;gap:12px;flex-wrap:wrap;margin:4px 0 14px}
+.pane-h h2{font-size:24px;font-weight:700;letter-spacing:-.02em}
+.pane-h .sub{width:100%;margin-top:-6px;color:var(--text2);font-size:14px}
+.status{display:inline-flex;align-items:center;gap:7px;height:28px;padding:0 12px;border-radius:14px;font-size:12.5px;font-weight:700;background:var(--fill);color:var(--text2);white-space:nowrap}
+.status.on{background:var(--red);color:#fff;box-shadow:0 0 0 4px var(--redSoft)}
+.status.taking,.status.move,.status.leaving{background:var(--orangeSoft);color:var(--orange)}
+.status.failed{background:var(--redSoft);color:var(--red)}
+.status.waiting{background:var(--blueSoft);color:var(--blue)}
+.status.warn::after{content:"!";display:inline-grid;place-items:center;width:16px;height:16px;border-radius:50%;background:#fff;color:var(--orange);font-size:11px}
+
+/* the action bar every graphic has */
+.actions{position:sticky;bottom:12px;z-index:20;display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin-top:16px;padding:10px;border-radius:16px;box-shadow:var(--shadow2);border:1px solid var(--sep)}
+.actions .grow{flex:1}
+.actions .dur{display:flex;align-items:center;gap:6px;font-size:12px;color:var(--text2)}
+.actions .dur select{width:auto;min-height:32px;padding:4px 28px 4px 10px;font-size:13px;background-position:right 9px center}
+
+/* ------------------------------------------------------------ scoreboard pane */
+.score-card{display:grid;grid-template-columns:1fr auto 1fr;gap:14px;align-items:center}
+.side{display:flex;flex-direction:column;align-items:center;gap:10px;text-align:center;min-width:0}
+.side .nm{font-weight:650;font-size:15px;max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.side .goals{font-size:64px;font-weight:700;line-height:1;font-variant-numeric:tabular-nums;letter-spacing:-.02em}
+.side .ctl{display:flex;gap:8px}
+.side .ctl .btn{min-width:54px;font-size:20px}
+.score-mid{display:flex;flex-direction:column;align-items:center;gap:8px}
+.clock{font-family:var(--font);font-size:44px;font-weight:700;font-variant-numeric:tabular-nums;letter-spacing:-.01em;line-height:1}
+.clock small{font-size:20px;color:var(--orange);margin-left:6px}
+.period{font-size:13px;font-weight:600;color:var(--text2);text-transform:uppercase;letter-spacing:.05em}
+.run{display:inline-block;width:8px;height:8px;border-radius:50%;background:var(--text3);margin-right:6px;vertical-align:1px}
+.run.on{background:var(--green);box-shadow:0 0 0 3px var(--greenSoft);animation:pulse 1.6s ease-in-out infinite}
+@keyframes pulse{50%{box-shadow:0 0 0 6px transparent}}
+.btngrid{display:grid;grid-template-columns:repeat(auto-fill,minmax(120px,1fr));gap:8px}
+.btngrid .btn.on{background:var(--blue);color:#fff}
+.sbbtns{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}
+.sbbtns .btn{min-height:54px;flex-direction:column;gap:2px;font-size:14px}
+.sbbtns .btn small{font-size:11.5px;font-weight:500;opacity:.8}
+.sbbtns .btn.on{box-shadow:inset 0 0 0 2px var(--red)}
+
+/* ------------------------------------------------------------ players */
+.plist{display:flex;flex-direction:column}
+.prow{display:flex;align-items:center;gap:12px;min-height:58px;padding:8px 16px;position:relative}
+.prow+.prow::before{content:"";position:absolute;left:68px;right:0;top:0;height:1px;background:var(--sep)}
+.face{width:42px;height:42px;border-radius:50%;flex:none;background:var(--fill);display:grid;place-items:center;font-weight:750;font-size:14px;overflow:hidden;position:relative}
+.face img{width:100%;height:100%;object-fit:cover}
+.pinfo{flex:1;min-width:0}
+.pname{font-weight:600;font-size:15px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.pname .no{display:inline-block;min-width:26px;color:var(--text2);font-variant-numeric:tabular-nums}
+.pmeta{font-size:12.5px;color:var(--text2);display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin-top:2px}
+.badge{display:inline-flex;align-items:center;gap:4px;height:20px;padding:0 7px;border-radius:6px;font-size:11px;font-weight:700;background:var(--fill);color:var(--text2)}
+.badge.vid{background:var(--greenSoft);color:var(--green)}
+.badge.pho{background:var(--blueSoft);color:var(--blue)}
+.badge.err{background:var(--redSoft);color:var(--red)}
+.badge.proc{background:var(--orangeSoft);color:var(--orange)}
+.badge.cap{background:var(--text);color:var(--bg)}
+.pacts{display:flex;gap:6px;flex-wrap:wrap;justify-content:flex-end}
+.prog{height:4px;border-radius:2px;background:var(--fill);overflow:hidden;margin-top:6px;width:min(260px,100%)}
+.prog i{display:block;height:100%;width:0;background:var(--blue);transition:width .2s}
+.pedit{display:grid;grid-template-columns:80px 1fr 150px auto;gap:8px;align-items:center;width:100%}
+
+/* the player picker of the line-up graphic */
+.picks{display:grid;grid-template-columns:repeat(auto-fill,minmax(200px,1fr));gap:8px;padding:12px}
+.pick{display:flex;align-items:center;gap:10px;min-height:52px;padding:7px 10px;border-radius:12px;border:0;background:var(--card2);text-align:left;transition:background .15s,box-shadow .15s}
+.pick:hover{background:var(--fill)}
+.pick.sel{background:var(--blueSoft);box-shadow:inset 0 0 0 2px var(--blue)}
+.pick.live{box-shadow:inset 0 0 0 2px var(--red);background:var(--redSoft)}
+.pick .face{width:36px;height:36px;font-size:13px}
+.pick .pn{flex:1;min-width:0}
+.pick .pn b{display:block;font-size:13.5px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.pick .pn small{display:block;font-size:11.5px;color:var(--text2);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.pick .pn small i{font-style:normal;font-weight:700}
+.pick .pn small i.vid{color:var(--green)}
+.pick .pn small i.pho{color:var(--blue)}
+.pick.live .pn small i.air{color:var(--red)}
+.vctl{display:flex;gap:8px;flex-wrap:wrap;align-items:center}
+
+/* line-up editor */
+.xi{display:grid;grid-template-columns:repeat(auto-fill,minmax(250px,1fr));gap:8px;padding:12px}
+.slot{display:flex;align-items:center;gap:8px;padding:6px 8px;border-radius:12px;background:var(--card2)}
+.slot .role{flex:none;width:44px;text-align:center;font-size:11.5px;font-weight:800;padding:5px 0;border-radius:7px;background:var(--fill);color:var(--text2)}
+.slot select{min-height:34px;font-size:14px;padding:5px 28px 5px 9px}
+.chips{display:flex;flex-wrap:wrap;gap:6px;padding:12px}
+.chip{display:inline-flex;align-items:center;gap:6px;min-height:32px;padding:0 12px;border-radius:16px;border:0;background:var(--fill);font-size:13px;font-weight:600}
+.chip.on{background:var(--blue);color:#fff}
+
+/* pitches (formation editor, set-piece placement) */
+.pitchwrap{padding:12px;display:flex;justify-content:center}
+.pitch{position:relative;width:100%;max-width:400px;border-radius:14px;overflow:hidden;background:linear-gradient(#1f7a46,#186b3c);box-shadow:inset 0 0 0 1px rgba(255,255,255,.08);touch-action:manipulation;user-select:none;-webkit-user-select:none}
+.pitch.full{aspect-ratio:68/105}
+.pitch.half{aspect-ratio:72/56.5;max-width:560px;cursor:crosshair}
+.pitch svg{position:absolute;inset:0;width:100%;height:100%}
+.pm{position:absolute;width:34px;height:34px;margin:-17px 0 0 -17px;border-radius:50%;display:grid;place-items:center;font-size:13px;font-weight:800;box-shadow:0 2px 6px rgba(0,0,0,.35),0 0 0 2px rgba(255,255,255,.85);cursor:grab;touch-action:none}
+.pm:active{cursor:grabbing}
+.pm small{position:absolute;top:36px;left:50%;transform:translateX(-50%);font-size:10px;font-weight:700;color:#fff;white-space:nowrap;text-shadow:0 1px 2px rgba(0,0,0,.7);pointer-events:none}
+.pm.custom{box-shadow:0 2px 6px rgba(0,0,0,.35),0 0 0 2px #ffd60a}
+.mk{position:absolute;width:22px;height:22px;margin:-11px 0 0 -11px;border-radius:50%;display:grid;place-items:center;font-size:10.5px;font-weight:800;box-shadow:0 0 0 2px #fff,0 2px 5px rgba(0,0,0,.35);pointer-events:auto;cursor:pointer}
+.mk.ball{width:16px;height:16px;margin:-8px 0 0 -8px;background:#fff;box-shadow:0 0 0 2px #111,0 2px 5px rgba(0,0,0,.4)}
+.mk.tgt{background:transparent;box-shadow:0 0 0 2px #ffd60a;width:26px;height:26px;margin:-13px 0 0 -13px;pointer-events:none}
+.place{display:flex;gap:8px;flex-wrap:wrap;align-items:center;padding:0 12px 12px}
+
+/* ------------------------------------------------------------ sheets, toasts */
+.scrim{position:fixed;inset:0;z-index:100;background:rgba(0,0,0,.36);display:flex;align-items:center;justify-content:center;padding:20px;opacity:0;transition:opacity .2s}
+.scrim.show{opacity:1}
+.sheet{width:min(680px,100%);max-height:calc(100vh - 40px);overflow:auto;background:var(--bg);border-radius:22px;box-shadow:var(--shadow2);transform:translateY(16px) scale(.98);transition:transform .25s cubic-bezier(.2,.9,.25,1)}
+.scrim.show .sheet{transform:none}
+.sheet.wide{width:min(980px,100%)}
+.sheet-h{position:sticky;top:0;z-index:2;display:flex;align-items:center;gap:10px;padding:14px 18px;border-bottom:1px solid var(--sep)}
+.sheet-h h3{flex:1;font-size:17px;font-weight:650;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.sheet-b{padding:18px}
+.sheet-f{display:flex;justify-content:flex-end;gap:10px;padding:0 18px 18px}
+#toasts{position:fixed;left:50%;bottom:24px;transform:translateX(-50%);z-index:200;display:flex;flex-direction:column;align-items:center;gap:8px;pointer-events:none;width:min(560px,calc(100% - 30px))}
+.toast{pointer-events:auto;padding:11px 18px;border-radius:14px;background:rgba(30,30,34,.92);color:#fff;font-size:14px;font-weight:550;box-shadow:var(--shadow2);-webkit-backdrop-filter:blur(16px);backdrop-filter:blur(16px);animation:toastIn .25s cubic-bezier(.2,.9,.25,1)}
+.toast.err{background:rgba(200,30,30,.95)}
+.toast.ok{background:rgba(22,130,70,.95)}
+@keyframes toastIn{from{opacity:0;transform:translateY(12px)}to{opacity:1;transform:none}}
+.linkbox{display:flex;gap:8px;align-items:center}
+.linkbox input{font-family:var(--mono);font-size:12.5px}
+video.pv{width:100%;border-radius:12px;background:#000;max-height:60vh}
+
+/* ------------------------------------------------------------ narrow screens */
+@media (max-width:1100px){
+  .split{grid-template-columns:minmax(0,1fr);padding-top:12px}
+  .monitors{position:relative;top:0;display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:10px}
+  .airbar{grid-column:1/-1}
+}
+@media (max-width:720px){
+  .top{gap:8px;padding:0 12px}
+  .brand small,.acct .who{display:none}
+  .crumb{display:none}
+  .page{padding:18px 14px 50px}
+  .hero h1{font-size:26px}
+  .split{padding:10px 12px 90px;gap:12px}
+  .monitors{grid-template-columns:minmax(0,1fr)}
+  .mon-switch{display:flex}
+  .monitors[data-show="pvw"] #monPgm,.monitors[data-show="pgm"] #monPvw{display:none}
+  .row{flex-wrap:wrap}
+  .row>label,.row>.lbl{flex:1 0 100%;font-size:13px;color:var(--text2)}
+  .side .goals{font-size:48px}
+  .clock{font-size:34px}
+  .score-card{gap:8px}
+  .pedit{grid-template-columns:64px 1fr}
+  .pacts{width:100%;justify-content:flex-start}
+  .prow{flex-wrap:wrap}
+  .actions{bottom:8px}
+  .actions .btn{flex:1 1 auto}
+  .sbbtns{grid-template-columns:1fr 1fr}
+}
+@media (prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}
+</style>
+</head>
+<body>
+<header class="top glass">
+  <a class="brand" href="/football-graphics" data-nav="home">
+    <span class="mark"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9.2" fill="none" stroke="#fff" stroke-width="1.8"/><path d="M12 7.2l4.1 3-1.6 4.8H9.5L7.9 10.2z" fill="#fff"/><path d="M12 2.8v4.4M16.1 10.2l4.3-1.3M14.5 15l2.6 3.7M9.5 15l-2.6 3.7M7.9 10.2L3.6 8.9" stroke="#fff" stroke-width="1.5"/></svg></span>
+    <span><b>Football Graphics</b><small>AllSportsLive</small></span>
+  </a>
+  <div class="crumb" id="crumb"></div>
+  <div class="spacer"></div>
+  <span class="pill" id="conn" hidden></span>
+  <button class="icon-btn" id="themeBtn" type="button" title="Appearance: automatic" aria-label="Appearance"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="8" fill="none" stroke="currentColor" stroke-width="2"/><path d="M12 4a8 8 0 0 1 0 16z" fill="currentColor"/></svg></button>
+  <div class="acct" id="acct"></div>
+</header>
+<div class="banner" id="offline" hidden>Reconnecting… the graphics on air stay as they are.</div>
+
+<main id="home" class="page" hidden>
+  <section class="hero">
+    <h1>Football broadcast graphics</h1>
+    <p>A live scoreboard that shrinks to the corner, line-ups with each player’s own video, the tactical formation, and corner kick, free kick, handball and penalty graphics — for vMix and OBS.</p>
+  </section>
+  <section class="card signin" id="signin" hidden>
+    <h2>Sign in to run your graphics</h2>
+    <p>Your teams, players, videos and matches belong to your account.</p>
+    <button class="btn primary lg" id="signInBtn" type="button">Sign in with Google</button>
+  </section>
+  <section id="lists" hidden>
+    <div class="sec-h"><h2>Matches</h2><button class="btn primary" id="newMatchBtn" type="button">New match</button></div>
+    <div class="grid" id="matchList"></div>
+    <div class="sec-h"><h2>Teams</h2><button class="btn" id="newTeamBtn" type="button">New team</button></div>
+    <div class="grid" id="teamList"></div>
+  </section>
+</main>
+
+<main id="match" hidden>
+  <div class="split">
+    <aside class="monitors" id="monitors" data-show="pvw">
+      <div class="seg wide mon-switch" id="monSwitch"><button type="button" data-mon="pvw" class="on">Preview</button><button type="button" data-mon="pgm">Program</button></div>
+      <div class="mon" id="monPvw">
+        <div class="mon-h"><span class="tag pvw">PREVIEW</span><span class="mon-l" id="pvwLabel">Nothing in preview</span><button class="link" id="pvwClear" type="button">Clear</button></div>
+        <div class="screen"><iframe id="pvw" title="Preview output" loading="eager"></iframe></div>
+      </div>
+      <div class="mon" id="monPgm">
+        <div class="mon-h"><span class="tag pgm" id="pgmTag">PROGRAM</span><span class="mon-l" id="pgmLabel">What the overlay shows on air</span></div>
+        <div class="screen"><iframe id="pgm" title="Program output" loading="eager"></iframe></div>
+      </div>
+      <div class="card airbar">
+        <div class="air-row"><span>Graphic</span><b id="airGfx">—</b><button class="btn sm" id="airHide" type="button" disabled>Hide</button></div>
+        <div class="air-row"><span>Scoreboard</span><b id="airSb">—</b><button class="btn sm" id="airSbHide" type="button" disabled>Hide</button></div>
+        <div class="air-row"><span>Outputs</span><b id="airOut">—</b></div>
+        <button class="btn danger full" id="clearAll" type="button">Clear all graphics</button>
+      </div>
+    </aside>
+    <section class="work">
+      <nav class="tabs" id="tabs" aria-label="Graphics">
+        <button type="button" data-pane="scoreboard">Scoreboard</button>
+        <button type="button" data-pane="intro">Match intro</button>
+        <button type="button" data-pane="lineup">Team line-up</button>
+        <button type="button" data-pane="videos">Player videos</button>
+        <button type="button" data-pane="formation">Formation</button>
+        <button type="button" data-pane="corner">Corner kick</button>
+        <button type="button" data-pane="freekick">Free kick</button>
+        <button type="button" data-pane="handball">Handball</button>
+        <button type="button" data-pane="penalty">Penalty</button>
+        <button type="button" data-pane="setup">Setup</button>
+      </nav>
+      <div id="panes">
+        <div class="pane" data-pane="scoreboard"></div>
+        <div class="pane" data-pane="intro"></div>
+        <div class="pane" data-pane="lineup"></div>
+        <div class="pane" data-pane="videos"></div>
+        <div class="pane" data-pane="formation"></div>
+        <div class="pane" data-pane="corner"></div>
+        <div class="pane" data-pane="freekick"></div>
+        <div class="pane" data-pane="handball"></div>
+        <div class="pane" data-pane="penalty"></div>
+        <div class="pane" data-pane="setup"></div>
+      </div>
+    </section>
+  </div>
+</main>
+
+<main id="msg" class="page" hidden>
+  <section class="card signin"><h2 id="msgTitle">Match not found</h2><p id="msgText"></p><button class="btn primary" id="msgSignIn" type="button" hidden>Sign in with Google</button> <a class="btn" href="/football-graphics" data-nav="home">Back to your matches</a></section>
+</main>
+
+<div id="toasts" aria-live="polite"></div>
+<script src="/socket.io/socket.io.js"></script>
+<script src="/football-graphics.js"></script>
+<script src="/football-graphics-panel.js"></script>
+</body>
+</html>

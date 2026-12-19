@@ -158,6 +158,13 @@ NODE_PATH=$(npm root -g) node test/cricket/broadcast-graphics-test.js  # 🎬 PL
                                                   # round read from stage / title (SEMI-FINAL, FINAL …, never a league game); a final's gold
                                                   # ribbon on the intro; with the score bar switched off the graphics still go on air and the
                                                   # bar stays off after; Live Output blurs its camera while one is up, sharp again after
+NODE_PATH=$(npm root -g) node test/cricket/player-photos-test.js  # 📸 player photos (npm install --no-save gsap): the server keeps one per Player ID per
+                                                  # account (creator sign-in, PNG / JPEG / WebP under 420 KB, a version per change, a whole squad
+                                                  # looked up at once, never another account's, served cached at a hashed path, taken off); Panel 3
+                                                  # 📷 on a squad row → made smaller, saved, change / remove; the match state never holds a picture;
+                                                  # the Playing XI's PHOTOS look (by itself once a player has a photo) — a tile per player, photo
+                                                  # or silhouette, C / WK, first name small and surname big — and NAMES, the classic bars; the
+                                                  # photos back after a reload and in Cricket Panel. SHOTS=dir saves screenshots
 NODE_PATH=$(npm root -g) node test/cricket/graphics-upgrade-test.js  # 🛡 the broadcast graphics upgrade (npm install --no-save gsap), in Chromium:
                                                   # TEAM LOGOS in their own true shape — a tall shield, a wide wordmark, an emblem saved on BLACK as a
                                                   # JPEG (Safari), a crest on WHITE, a coloured tile, a dark logo, a crest in empty margin, an SVG, a

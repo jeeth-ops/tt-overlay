@@ -2235,6 +2235,50 @@
     border:calc(2 * var(--u)) solid var(--x-line); color:var(--x-line);
     font-weight:900; font-size:calc(var(--nf) * .52 * var(--u)); line-height:1.2; letter-spacing:.08em;
   }
+  /* ---- PLAYING XI · PHOTOS (the panel's PHOTOS look) ----
+     The team's card narrower on the left; on the right one tile per player
+     in the saved order, rows centred: the player's photo on the team's own
+     colour (a cut-out PNG stands on it; a photo with no photo of the player
+     is a silhouette), the number in the corner, C / WK / IMPACT, and the
+     name along the foot — first names small, the surname big. Tiles move
+     by transform and opacity only, each on a layer of its own. */
+  .xi-photos .xi-card{ width:calc(560 * var(--u)); }
+  .xi-photos .xi-id{ left:calc(118 * var(--u)); width:calc(516 * var(--u)); }
+  .xi-photos .xi-logo{ width:calc(190 * var(--u)); height:calc(190 * var(--u)); margin-bottom:calc(26 * var(--u)); }
+  .xi-photos .xi-kicker{ font-size:calc(38 * var(--u)); }
+  .xi-grid{
+    position:absolute; left:calc(704 * var(--u)); right:calc(96 * var(--u)); top:calc(80 * var(--u)); bottom:calc(140 * var(--u));
+    margin:0; padding:0; list-style:none;
+    display:flex; flex-wrap:wrap; justify-content:center; align-content:center; gap:calc(var(--tg) * var(--u));
+  }
+  .xi-cell{ flex:none; width:calc(var(--tw) * var(--u)); height:calc(var(--th) * var(--u)); }
+  .xi-tile{
+    position:relative; display:block; width:100%; height:100%; border-radius:calc(10 * var(--u)); overflow:hidden;
+    background:radial-gradient(120% 90% at 50% 18%, var(--x-accent2) 0%, var(--x-accent) 40%, var(--x-mid) 72%, var(--x-deep) 100%);
+    box-shadow:0 0 0 calc(1 * var(--u)) rgba(255,255,255,.16), 0 calc(10 * var(--u)) calc(26 * var(--u)) rgba(0,0,0,.38);
+    will-change:transform, opacity;
+  }
+  .xi-tile .bcg-pattern{ opacity:.7; }
+  .xi-ph{ position:absolute; left:0; right:0; top:0; bottom:0; display:flex; align-items:flex-end; justify-content:center; overflow:hidden; }
+  .xi-img{ position:absolute; inset:0; width:100%; height:100%; object-fit:cover; object-position:50% 14%; will-change:transform; }
+  .xi-sil{ width:78%; height:auto; margin-bottom:calc(var(--th) * .14 * var(--u)); opacity:.3; }
+  .xi-ph:not(.none) .xi-sil{ display:none; }
+  .xi-shade{ position:absolute; left:0; right:0; bottom:0; height:52%; background:linear-gradient(180deg, rgba(4,8,16,0) 0%, rgba(4,8,16,.72) 46%, rgba(4,8,16,.94) 100%); }
+  .xi-tile-edge{ position:absolute; left:0; right:0; bottom:0; height:calc(5 * var(--u)); background:var(--x-line); }
+  .xi-tile .xi-no{
+    position:absolute; left:calc(10 * var(--u)); top:calc(10 * var(--u)); width:auto; min-width:calc(var(--nb) * var(--u)); height:calc(var(--nb) * var(--u));
+    padding:0 calc(6 * var(--u)); font-size:calc(var(--nb) * .56 * var(--u)); box-shadow:0 calc(4 * var(--u)) calc(10 * var(--u)) rgba(0,0,0,.3);
+  }
+  .xi-tags{ position:absolute; right:calc(10 * var(--u)); top:calc(10 * var(--u)); display:flex; flex-direction:column; align-items:flex-end; gap:calc(6 * var(--u)); }
+  .xi-tile .xi-tag{ background:var(--x-line); color:var(--x-line-ink); border-color:var(--x-line); font-size:calc(var(--nb) * .42 * var(--u)); box-shadow:0 calc(4 * var(--u)) calc(10 * var(--u)) rgba(0,0,0,.3); }
+  .xi-tile .xi-bar-in{
+    position:absolute; left:0; right:0; bottom:calc(5 * var(--u)); width:auto; padding:0 calc(12 * var(--u)) calc(10 * var(--u));
+    display:flex; flex-direction:column; align-items:center; gap:0; text-align:center;
+  }
+  .xi-fn, .xi-ln{ display:block; max-width:100%; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; text-transform:uppercase; color:#fff; text-shadow:0 calc(2 * var(--u)) calc(8 * var(--u)) rgba(0,0,0,.5); }
+  .xi-fn{ font-family:var(--font-num); font-weight:800; font-size:calc(var(--nf) * .62 * var(--u)); line-height:1.2; letter-spacing:.06em; color:rgba(255,255,255,.86); }
+  .xi-ln{ font-family:var(--font-event); font-size:calc(var(--nf) * var(--u)); line-height:1.08; letter-spacing:.02em; }
+
   .xi-foot{
     position:absolute; left:calc(96 * var(--u)); right:calc(96 * var(--u)); top:calc(966 * var(--u)); height:calc(60 * var(--u));
     display:flex; align-items:center; justify-content:space-between; gap:calc(30 * var(--u)); padding:0 calc(30 * var(--u));
@@ -8489,7 +8533,9 @@ const bcg = (() => {
       if(pl && pl.classList.contains('pl-coin') && info && info.kind === 'cut' && info.tone > 0.72) pl.classList.add('dark');
     })));
     const fonts = document.fonts && document.fonts.ready ? document.fonts.ready.catch(() => {}) : Promise.resolve();
-    return Promise.race([Promise.all([all, fonts]), new Promise(r => setTimeout(r, 450))]);
+    // (a player's photo: decoded before it moves, so its tile never pops)
+    const photos = Promise.all([...sc.el.querySelectorAll('img.xi-img')].map(im => im.decode ? im.decode().catch(() => {}) : null));
+    return Promise.race([Promise.all([all, fonts, photos]), new Promise(r => setTimeout(r, 450))]);
   }
 
   // ---------- fitting: measured once, when a scene is built ----------
@@ -8589,6 +8635,7 @@ const bcg = (() => {
     const d = sc.g.data, info = d.info || {};
     const teams = d.teams.slice(0, 2);
     sc.tk = teams.map((t, i) => tones(t.color, i ? 'B' : 'A'));
+    sc.photos = d.look === 'photos';
     const tour = String(info.tournament || '').trim(), tourLogo = safeUrl(info.tournamentLogo);
     const round = koRound(info);
     const stage = infoLine(info, ['matchTitle', 'stage'].filter(k => !round || k !== round.key)).join('  ·  ');
@@ -8597,6 +8644,7 @@ const bcg = (() => {
       + `<div class="xi-fill"></div><div class="bcg-pattern"></div><i class="xi-edge"></i></div>`).join('');
     const pages = teams.map((t, i) => {
       const k = sc.tk[i], opp = teams[1 - i], ko = sc.tk[1 - i];
+      if(sc.photos) return xiPhotoPage(sc, t, i, { tour, tourLogo, round, stage, opp, ko });
       const n = t.players.length, cols = n <= 16 ? 1 : 2, rows = Math.ceil(n / cols);
       const rh = Math.max(30, Math.min(72, Math.floor((860 - (rows - 1) * 10) / rows)));
       const nf = Math.max(16, Math.round(rh * 0.46));
@@ -8605,20 +8653,54 @@ const bcg = (() => {
         return `<li class="xi-row"><span class="xi-no">${j + 1}</span><span class="xi-bar"><span class="xi-bar-in"><span class="xi-nm">${escapeHtml(p.name)}</span>${tags}</span></span></li>`;
       }).join('');
       return `<div class="xi-page" data-i="${i}" style="${toneVars(k, 'x')};--cols:${cols};--rows:${rows};--rh:${rh};--nf:${nf}">`
-        + `<div class="xi-id">`
-        + (tour ? `<div class="xi-tour">${tourLogo ? plateHtml({ logoUrl: tourLogo, name: tour }, 76, tones(info.tournamentColor || NEUTRAL, 'A')) : ''}<span class="xi-tour-t">${escapeHtml(tour)}</span></div>` : '')
-        + `<div class="xi-logo"><i class="bcg-burst"></i>${plateHtml(t, 220, k, 'hero')}</div>`
-        + `<div class="xi-kicker">PLAYING XI</div><div class="xi-name">${escapeHtml(t.name)}</div>`
-        + (stage ? `<div class="xi-stage">${escapeHtml(stage)}</div>` : '')
-        + (round ? `<div class="xi-ko"><span class="bcg-ko-tag${round.tier === 'ko' ? ' ko' : ''}">${escapeHtml(round.label)}</span></div>` : '')
-        + (opp ? `<div class="xi-against"><span class="xi-against-k">AGAINST</span>${plateHtml(opp, 44, ko)}<b>${escapeHtml(opp.name)}</b></div>` : '')
-        + `</div><ol class="xi-list">${list}</ol></div>`;
+        + xiIdHtml(t, k, 220, { tour, tourLogo, round, stage, opp, ko, info })
+        + `<ol class="xi-list">${list}</ol></div>`;
     }).join('');
     const sw = sc.tk[1] || sc.tk[0];
     sc.el.innerHTML = `<div class="bcg-fill bcg-scrim xi-base"></div>`
       + `<div class="bcg-fill xi-sweep" style="--sw-accent:${sw.accent};--sw-deep:${sw.deep}"><i class="w"></i><i class="l"></i></div>`
-      + `<div class="bcg-canvas"><div class="xi-card">${bg}</div>${pages}`
+      + `<div class="bcg-canvas${sc.photos ? ' xi-photos' : ''}"><div class="xi-card">${bg}</div>${pages}`
       + `<div class="xi-foot" style="--f-line:${sc.tk[0].line}"><span class="xi-foot-t">${escapeHtml(foot)}</span><span class="xi-foot-brand">${brandHtml()}<span>ALL SPORTS LIVE</span></span></div></div>`;
+  }
+  // the team's own column: the tournament, its logo (rays behind), PLAYING XI,
+  // its name, the match, the knockout round and the opponent
+  function xiIdHtml(t, k, logo, o){
+    return `<div class="xi-id">`
+      + (o.tour ? `<div class="xi-tour">${o.tourLogo ? plateHtml({ logoUrl: o.tourLogo, name: o.tour }, 76, tones((o.info && o.info.tournamentColor) || NEUTRAL, 'A')) : ''}<span class="xi-tour-t">${escapeHtml(o.tour)}</span></div>` : '')
+      + `<div class="xi-logo"><i class="bcg-burst"></i>${plateHtml(t, logo, k, 'hero')}</div>`
+      + `<div class="xi-kicker">PLAYING XI</div><div class="xi-name">${escapeHtml(t.name)}</div>`
+      + (o.stage ? `<div class="xi-stage">${escapeHtml(o.stage)}</div>` : '')
+      + (o.round ? `<div class="xi-ko"><span class="bcg-ko-tag${o.round.tier === 'ko' ? ' ko' : ''}">${escapeHtml(o.round.label)}</span></div>` : '')
+      + (o.opp ? `<div class="xi-against"><span class="xi-against-k">AGAINST</span>${plateHtml(o.opp, 44, o.ko)}<b>${escapeHtml(o.opp.name)}</b></div>` : '')
+      + `</div>`;
+  }
+  // a player with no photo (or one that will not load): a silhouette on the team's colour
+  const XI_SIL = '<svg class="xi-sil" viewBox="0 0 100 110" aria-hidden="true"><circle cx="50" cy="32" r="21" fill="#fff"/>'
+    + '<path d="M6 110c2-27 20-44 44-44s42 17 44 44z" fill="#fff"/></svg>';
+  // PHOTOS: tiles as big as the room allows — up to 4 a row for an XI
+  // (12 at most), 5 for 13–15, 6 beyond; the rows centred
+  function xiTiles(n){
+    const W = 1120, H = 860, gap = n > 18 ? 12 : 16;
+    const cols = n <= 4 ? Math.max(1, n) : n <= 12 ? 4 : n <= 15 ? 5 : 6, rows = Math.ceil(n / cols);
+    const tw = Math.floor((W - (cols - 1) * gap) / cols);
+    const th = Math.min(Math.round(tw * 1.18), Math.floor((H - (rows - 1) * gap) / rows));
+    return { tw, th, gap, nf: Math.max(15, Math.min(34, Math.round(Math.min(tw * 0.12, th * 0.12)))), nb: Math.max(24, Math.min(40, Math.round(th * 0.13))) };
+  }
+  function xiPhotoPage(sc, t, i, o){
+    const k = sc.tk[i], g = xiTiles(t.players.length);
+    const list = t.players.map((p, j) => {
+      const url = safeUrl(p.photoUrl);
+      const words = String(p.name || '').trim().split(/\s+/).filter(Boolean);
+      const last = words.length > 1 ? words[words.length - 1] : words[0] || '', first = words.length > 1 ? words.slice(0, -1).join(' ') : '';
+      const tags = (p.captain ? '<b class="xi-tag">C</b>' : '') + (p.keeper ? '<b class="xi-tag">WK</b>' : '') + (p.impact ? '<b class="xi-tag">IMPACT</b>' : '');
+      return `<li class="xi-row xi-cell"><span class="xi-tile"><i class="bcg-pattern"></i>`
+        + `<span class="xi-ph${url ? '' : ' none'}">${XI_SIL}${url ? `<img class="xi-img" src="${escapeHtml(url)}" alt="" decoding="async" onerror="this.parentNode.classList.add('none');this.remove()">` : ''}</span>`
+        + `<i class="xi-shade"></i><i class="xi-tile-edge"></i><span class="xi-no">${j + 1}</span>${tags ? `<span class="xi-tags">${tags}</span>` : ''}`
+        + `<span class="xi-bar-in">${first ? `<span class="xi-fn">${escapeHtml(first)}</span>` : ''}<span class="xi-ln xi-nm">${escapeHtml(last)}</span></span></span></li>`;
+    }).join('');
+    return `<div class="xi-page" data-i="${i}" style="${toneVars(k, 'x')};--tw:${g.tw};--th:${g.th};--tg:${g.gap};--nf:${g.nf};--nb:${g.nb}">`
+      + xiIdHtml(t, k, 190, { ...o, info: sc.g.data.info || {} })
+      + `<ol class="xi-grid">${list}</ol></div>`;
   }
   function xiFit(sc){
     sc.el.querySelectorAll('.xi-page').forEach(p => {
@@ -8627,6 +8709,11 @@ const bcg = (() => {
       fitLine(p.querySelector('.xi-tour-t'), 34, 20);
       fitText(p.querySelector('.xi-stage'), 26, 16, 1, 1.3);
       fitLine(p.querySelector('.xi-against b'), 28, 16);
+      if(sc.photos){
+        p.querySelectorAll('.xi-ln').forEach(el => fitLine(el, nf, Math.max(13, Math.round(nf * 0.55))));
+        p.querySelectorAll('.xi-fn').forEach(el => fitLine(el, Math.round(nf * 0.62), Math.max(11, Math.round(nf * 0.4))));
+        return;
+      }
       p.querySelectorAll('.xi-nm').forEach(el => fitLine(el, nf, Math.max(13, Math.round(nf * 0.6))));
     });
     fitLine(sc.el.querySelector('.xi-foot-t'), 20, 13);
@@ -8639,7 +8726,8 @@ const bcg = (() => {
       burst: q('.xi-logo .bcg-burst'), plate: q('.xi-logo .bcg-plate'), sheen: q('.xi-logo .bcg-plate-sheen i'),
       head: [q('.xi-tour'), q('.xi-kicker')].filter(Boolean), name: q('.xi-name'),
       tail: [q('.xi-stage'), q('.xi-ko'), q('.xi-against')].filter(Boolean),
-      nos: [...page.querySelectorAll('.xi-no')], bars: [...page.querySelectorAll('.xi-bar')], ins: [...page.querySelectorAll('.xi-bar-in')]
+      nos: [...page.querySelectorAll('.xi-no')], bars: [...page.querySelectorAll('.xi-bar')], ins: [...page.querySelectorAll('.xi-bar-in')],
+      tiles: [...page.querySelectorAll('.xi-tile')], imgs: [...page.querySelectorAll('.xi-img')]
     };
   }
   // a team's entrance: its colour, then its logo, name and lineup — all
@@ -8672,6 +8760,12 @@ const bcg = (() => {
       .fromTo(p.nos, { opacity: 0, scale: 0.4 }, { opacity: 1, scale: 1, duration: 0.4, ease: 'expo.out', stagger: st }, 0.42)
       .fromTo(p.bars, { clipPath: 'inset(0% 100% 0% 0%)' }, { clipPath: 'inset(0% 0% 0% 0%)', duration: 0.45, ease: 'expo.out', stagger: st, clearProps: 'clipPath' }, 0.47)
       .fromTo(p.ins, { opacity: 0, x: -px(18) }, { opacity: 1, x: 0, duration: 0.4, ease: 'power3.out', stagger: st }, 0.55);
+    // PHOTOS: each tile rises in, its photo settling inside it
+    if(p.tiles.length){
+      const ts = Math.min(0.06, 0.6 / p.tiles.length);
+      tl.fromTo(p.tiles, { opacity: 0, y: px(40), scale: 0.92 }, { opacity: 1, y: 0, scale: 1, duration: 0.6, ease: 'expo.out', stagger: ts }, 0.4)
+        .fromTo(p.imgs, { scale: 1.16 }, { scale: 1, duration: 1.1, ease: 'expo.out', stagger: ts }, 0.4);
+    }
     return tl;
   }
   // team one hands over to team two: its lineup folds away from the last
@@ -8694,6 +8788,7 @@ const bcg = (() => {
       .fromTo(a.name, { opacity: 1, yPercent: 0 }, { opacity: 0, yPercent: -22, duration: 0.3, ease: 'power2.in' }, 0.1)
       .fromTo(a.plate, { opacity: 1, scale: 1 }, { opacity: 0, scale: 0.85, duration: 0.35, ease: 'power2.in' }, 0.12)
       .fromTo(a.burst, { opacity: 1 }, { opacity: 0, duration: 0.35, ease: 'power1.in' }, 0.1)
+      .fromTo(a.tiles, { opacity: 1, y: 0, scale: 1 }, { opacity: 0, y: -px(18), scale: 0.95, duration: 0.3, ease: 'power2.in', stagger: back }, 0.06)
       .fromTo(sc.el.querySelector('.xi-sweep .w'), { x: offW(1.9), opacity: 1 }, { x: offW(-2.6), duration: 0.75, ease: 'power2.inOut' }, 0.15)
       .fromTo(sc.el.querySelector('.xi-sweep .l'), { x: offW(19), opacity: 1 }, { x: offW(-26), duration: 0.75, ease: 'power2.inOut' }, 0.12)
       // the card takes the new colour as the band crosses it: pushed in
@@ -8714,6 +8809,7 @@ const bcg = (() => {
       .to(p.ins, { opacity: 0, x: px(16), duration: 0.22, ease: 'power2.in', stagger: back }, 0)
       .to(p.bars, { clipPath: 'inset(0% 0% 0% 100%)', duration: 0.28, ease: 'power3.in', stagger: back }, 0.04)
       .to(p.nos, { opacity: 0, scale: 0.5, duration: 0.24, ease: 'power2.in', stagger: back }, 0.06)
+      .to(p.tiles, { opacity: 0, y: -px(14), scale: 0.95, duration: 0.28, ease: 'power2.in', stagger: back }, 0.05)
       .to([...p.head, p.plate, p.name, ...p.tail], { opacity: 0, y: -px(12), duration: 0.3, ease: 'power2.in', stagger: 0.03 }, 0.05)
       .to(p.burst, { opacity: 0, duration: 0.3 }, 0.1)
       .to(sc.el.querySelector('.xi-foot'), { opacity: 0, y: px(20), duration: 0.3, ease: 'power2.in' }, 0.2)

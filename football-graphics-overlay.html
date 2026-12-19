@@ -1,0 +1,2354 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<title>AllSportsLive · Football Graphics Overlay</title>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<!--
+  ⚽ AllSportsLive football broadcast overlay — a vMix / OBS browser source,
+  1920×1080, transparent outside the graphics.
+
+    /football-graphics-overlay?match=<matchId>&key=<overlay key>
+      [&monitor=1]  a studio monitor: follows what is on air, never counted as ON AIR
+      [&preview=1]  the panel's preview: shows what the panel sends it, never what is on air
+      [&debug=1]    connection notes in the corner (never use on air)
+      [&diag=1]     live performance numbers in the corner (engineering only, never on air)
+
+  What is on air is the server's word (football-graphics-server.js); this page
+  draws it, animates every change, and tells the server what it really shows.
+  It keeps drawing through a dropped connection and catches up when it is back.
+-->
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:ital,wght@0,500;0,600;0,700;0,800;1,700;1,800&display=swap" rel="stylesheet">
+<style>
+:root{
+  --acc:#22d3a6;--accInk:#04261d;--accDeep:#109d7a;--base:#0b1017;--baseHi:#18212e;--clockBg:#f4f6fa;
+  --ca:#c8102e;--ca2:#ffc72c;--ia:#fff;--cb:#75aadb;--cb2:#ffffff;--ib:#0b1017;
+  --font:"Barlow Condensed","Arial Narrow","Roboto Condensed",Arial,sans-serif;
+}
+*{box-sizing:border-box;margin:0;padding:0}
+html,body{width:100%;height:100%;overflow:hidden;background:transparent!important;font-family:var(--font);color:#fff;-webkit-font-smoothing:antialiased}
+#fit{position:absolute;left:0;top:0;width:1920px;height:1080px;transform-origin:0 0;overflow:hidden}
+.num{font-variant-numeric:tabular-nums}
+.off,.off *{visibility:hidden!important}
+img{display:block}
+
+/* ================================================================ the scoreboard
+   ONE board in two sizes. boardGeo() (script) places every part on the
+   1920×1080 stage; the rules below dress them. A part that is in both sizes
+   has the same shape in both (its sizes here keep that ratio: radii, rings,
+   type), so the morph between sizes only moves and scales layers — work the
+   compositor does on its own, nothing re-drawn in a frame. The bar is three
+   pieces, two rounded ends and a middle, so its corners stay true while it
+   changes length. */
+#sb{position:absolute;left:0;top:0;width:1920px;height:1080px;pointer-events:none;
+  --ca:#c8102e;--caHi:#d43a52;--caLo:#9c0c24;--ca2:#ffc72c;--ia:#fff;--cb:#1d4ed8;--cbHi:#4169de;--cbLo:#163ca8;--cb2:#fff;--ib:#fff}
+#sb .sbp{position:absolute;left:0;top:0;transform-origin:0 0}
+#sb .bsh{background:radial-gradient(ellipse at 50% 30%,rgba(0,0,0,.62) 0%,rgba(0,0,0,.3) 42%,rgba(0,0,0,0) 72%)}
+#sb .bar{background:linear-gradient(180deg,var(--baseHi) 0%,var(--base) 62%,#06090e 100%);box-shadow:inset 0 1px 0 rgba(255,255,255,.14),inset 0 -1px 0 rgba(255,255,255,.05)}
+#sb .edge{border-radius:3px}
+#sb .eA{background:linear-gradient(90deg,var(--ca) 0%,var(--ca) 62%,var(--ca2) 100%)}
+#sb .eB{background:linear-gradient(90deg,var(--cb2) 0%,var(--cb) 38%,var(--cb) 100%)}
+#sb .clk{display:flex;align-items:center;justify-content:center;background:linear-gradient(180deg,#ffffff,var(--clockBg))}
+#sb .time{display:block;font-weight:700;color:#0b1017;letter-spacing:.02em;white-space:nowrap;line-height:1}
+#sb .per{display:flex;align-items:center;justify-content:center;white-space:nowrap;font-weight:700;text-transform:uppercase;color:#fff;background:rgba(11,16,23,.94)}
+#sb .per span{display:block}
+#sb .xtra{display:flex;align-items:stretch;white-space:nowrap}
+#sb .xtra i{font-style:normal;display:flex;align-items:center;font-weight:800;letter-spacing:.04em}
+#sb .xtra .xp{background:var(--acc);color:var(--accInk)}
+#sb .xtra .xa{background:rgba(11,16,23,.94);color:var(--acc)}
+#sb .xtra .xs{background:rgba(11,16,23,.94);color:#fff;letter-spacing:.1em}
+#sb .nm,#sb .ab{overflow:hidden}
+#sb .nmi{position:absolute;left:0;top:0;width:100%;height:100%;display:flex;align-items:center;justify-content:center}
+#sb .nmi span{display:block;max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-weight:800;text-transform:uppercase;letter-spacing:.02em}
+/* the score boxes wear the teams' colours (automatic from the logo, or the operator's), the digits the readable ink */
+#sb .sc{overflow:hidden;background:linear-gradient(180deg,var(--sHi) 0%,var(--s) 56%,var(--sLo) 100%);color:var(--si)}
+#sb .scA{--s:var(--ca);--sHi:var(--caHi);--sLo:var(--caLo);--si:var(--ia)}
+#sb .scB{--s:var(--cb);--sHi:var(--cbHi);--sLo:var(--cbLo);--si:var(--ib)}
+#sb .roll{position:absolute;top:0;height:100%;width:91.4%}
+#sb .scA .roll{left:0}
+#sb .scB .roll{left:8.6%}
+#sb .roll b{position:absolute;left:0;top:0;width:100%;height:100%;display:flex;align-items:center;justify-content:center;font-weight:800;line-height:1}
+#sb .sheen{position:absolute;left:0;top:0;width:70%;height:100%;opacity:0;background:linear-gradient(100deg,rgba(255,255,255,0) 15%,rgba(255,255,255,.5) 50%,rgba(255,255,255,0) 85%)}
+#sb .lg.nobg,#sb .emb.nobg{box-shadow:none}
+/* a competition emblem with no box of its own (None, Outline) stands out above and below the bar:
+   it sits on a plate of the board's own colour inside its accent ring, so no pitch shows round it */
+#sb .emb.nobg{background:linear-gradient(180deg,var(--baseHi) 0%,var(--base) 62%,#06090e 100%) !important}
+
+/* ---- large: the match board, bottom centre ---- */
+#sb.L-large .bcL{border-radius:26px 0 0 26px}
+#sb.L-large .bcR{border-radius:0 26px 26px 0}
+#sb.L-large .clk{border-radius:16px;box-shadow:0 12px 26px -12px rgba(0,0,0,.7)}
+#sb.L-large .time{font-size:46px}
+#sb.L-large .perL{height:44px;padding:0 20px;font-size:24px;letter-spacing:.14em;border-radius:12px;box-shadow:0 10px 22px -12px rgba(0,0,0,.8)}
+#sb.L-large .xtra{height:44px;font-size:30px}
+#sb.L-large .xtra i{padding:0 15px}
+#sb.L-large .xtra i+i{margin-left:8px}
+#sb.L-large .xtra i:first-child{border-radius:11px 4px 4px 11px}#sb.L-large .xtra i:last-child{border-radius:4px 11px 11px 4px}#sb.L-large .xtra i:only-child{border-radius:11px}
+#sb.L-large .lg{border-radius:16px;box-shadow:0 0 0 2px rgba(255,255,255,.16),0 8px 16px -8px rgba(0,0,0,.8)}
+#sb.L-large .emb{border-radius:24px;box-shadow:0 0 0 3px var(--acc),0 12px 26px -10px rgba(0,0,0,.9)}
+#sb.L-large .roll b{font-size:84px}
+#sb.L-large .nm .nmi span{font-size:56px}
+#sb.L-large .ab,#sb.L-large .perC{opacity:0}
+
+/* ---- compact: the corner bug, top left (every size above × the size ratio) ---- */
+#sb.L-compact .bcL{border-radius:14px 0 0 14px}
+#sb.L-compact .bcR{border-radius:0 14px 14px 0}
+#sb.L-compact .clk{border-radius:13.2px;box-shadow:0 10px 21px -10px rgba(0,0,0,.7)}
+#sb.L-compact .time{font-size:38px}
+#sb.L-compact .perC{padding-top:6px;font-size:18px;letter-spacing:.1em;border-radius:0 0 10px 10px;box-shadow:0 8px 16px -10px rgba(0,0,0,.85),inset 0 -2px 0 var(--acc)}
+#sb.L-compact .xtra{height:26px;font-size:18px}
+#sb.L-compact .xtra i{padding:0 9px}
+#sb.L-compact .xtra i+i{margin-left:5px}
+#sb.L-compact .xtra i:first-child{border-radius:6.5px 2.5px 2.5px 6.5px}#sb.L-compact .xtra i:last-child{border-radius:2.5px 6.5px 6.5px 2.5px}#sb.L-compact .xtra i:only-child{border-radius:6.5px}
+#sb.L-compact .lg{border-radius:8.4px;box-shadow:0 0 0 1px rgba(255,255,255,.16),0 4px 8px -4px rgba(0,0,0,.8)}
+#sb.L-compact .emb{border-radius:10.2px;box-shadow:0 0 0 1.3px var(--acc),0 5px 11px -4px rgba(0,0,0,.9)}
+#sb.L-compact .roll b{font-size:45px}
+#sb.L-compact .ab .nmi span{font-size:30px}
+#sb.L-compact .nm,#sb.L-compact .perL{opacity:0}
+#sb .xtra.none,#sb .per.none{opacity:0!important}
+
+/* ================================================================ THE LOGO (one component: board, corner bug, introduction, line-up, set pieces) */
+.logo{overflow:hidden;background:#fff}
+.logo .lfit{position:absolute;display:block;overflow:hidden}
+.logo .lfit img{position:absolute;display:block;max-width:none;max-height:none}
+.logo.ol,.logo.ol .lfit{overflow:visible}
+.logo.mono{display:flex;align-items:center;justify-content:center;font-weight:800;letter-spacing:.02em;line-height:1}
+.logo .lmark{display:block;width:60%}
+.logo .lmark svg{display:block;width:100%;height:auto}
+
+/* ================================================================ standalone graphics */
+#gfx{position:absolute;left:0;top:0;width:1920px;height:1080px}
+.scene{position:absolute}
+.ico{display:inline-block;vertical-align:middle}
+.ico svg{display:block;width:100%;height:100%}
+svg.pitch path,svg.pitch rect,svg.pitch circle,svg.pitch ellipse,svg.pitch line{vector-effect:non-scaling-stroke}
+
+/* ---------- the line-up ---------- */
+.lu{left:96px;top:60px;width:1728px;height:960px;--tc:#c8102e;--tc2:#ffc72c;--ti:#fff}
+.lu-head{position:absolute;left:0;top:0;width:1728px;height:104px}
+.lu-hbg{position:absolute;left:0;top:0;width:100%;height:100%;border-radius:22px;background:linear-gradient(180deg,#141c28,#080c12);box-shadow:0 24px 50px -24px rgba(0,0,0,.9),inset 0 1px 0 rgba(255,255,255,.12)}
+.lu-hline{position:absolute;left:22px;right:22px;bottom:0;height:5px;border-radius:3px;background:linear-gradient(90deg,var(--tc) 0%,var(--tc) 45%,var(--tc2) 50%,var(--acc) 55%,var(--acc) 100%)}
+.lu-comp{position:absolute;left:18px;top:12px;width:80px;height:80px;border-radius:18px;background:#fff;display:flex;align-items:center;justify-content:center;overflow:hidden}
+.lu-comp img{max-width:78%;max-height:78%;object-fit:contain}
+.lu-comp svg{width:64%;height:auto}
+.lu-comp.dark{background:linear-gradient(180deg,#141b26,#05080d);box-shadow:0 0 0 3px var(--acc)}
+.lu-team{position:absolute;left:120px;right:300px;top:0;height:100%;display:flex;align-items:center;justify-content:center}
+.lu-flag{position:relative;width:76px;height:76px;border-radius:16px;margin-right:26px;flex:none;box-shadow:0 0 0 2px rgba(255,255,255,.18)}
+.lu-flag.nobg{box-shadow:none}
+.lu-name{font-size:76px;font-weight:800;letter-spacing:.03em;text-transform:uppercase;white-space:nowrap;line-height:1}
+.lu-tag{position:absolute;right:24px;top:28px;height:48px;padding:0 22px;border-radius:12px;display:flex;align-items:center;font-size:26px;font-weight:700;letter-spacing:.16em;background:var(--acc);color:var(--accInk)}
+.lu-body{position:absolute;left:0;top:122px;width:1728px;height:838px}
+.lu-view{position:absolute;left:0;top:0;width:100%;height:100%}
+.card{position:absolute;top:0;height:100%;border-radius:24px;background:linear-gradient(180deg,rgba(17,24,35,.94),rgba(7,10,16,.96));box-shadow:0 26px 54px -26px rgba(0,0,0,.95),inset 0 1px 0 rgba(255,255,255,.1);overflow:hidden}
+.card-k{font-size:22px;font-weight:700;letter-spacing:.2em;text-transform:uppercase;color:var(--acc)}
+/* intro view */
+.lu-left{left:0;width:312px}
+.lu-form{position:absolute;left:0;top:26px;width:100%;text-align:center;font-size:62px;font-weight:800;letter-spacing:.06em;line-height:1}
+.lu-form b{color:var(--acc)}
+.mini{position:absolute;left:26px;top:110px;width:260px;height:388px}
+.mini svg.pl{position:absolute;left:0;top:0;width:100%;height:100%}
+.mini .md{position:absolute;width:40px;height:34px;margin:-17px 0 0 -20px;border-radius:8px;background:#f4f6fa;color:#0b1017;font-size:24px;font-weight:800;display:flex;align-items:center;justify-content:center;box-shadow:0 4px 10px -4px rgba(0,0,0,.8)}
+.mini .md.sel{background:var(--acc);color:var(--accInk);box-shadow:0 0 0 3px rgba(255,255,255,.85),0 6px 16px -4px rgba(0,0,0,.9)}
+.coach{position:absolute;left:0;bottom:30px;width:100%;text-align:center}
+.coach .cf{font-size:26px;font-weight:600;letter-spacing:.06em;color:rgba(255,255,255,.78);text-transform:uppercase}
+.coach .cl{font-size:40px;font-weight:800;letter-spacing:.03em;text-transform:uppercase;line-height:1.05}
+.coach .ck{margin-top:6px;font-size:20px;font-weight:700;letter-spacing:.2em;color:var(--acc)}
+.lu-list{left:328px;width:572px}
+.rows{position:absolute;left:0;top:22px;width:100%}
+.hl{position:absolute;left:14px;right:14px;height:60px;border-radius:14px;background:var(--acc);box-shadow:0 10px 24px -12px rgba(0,0,0,.9);opacity:0}
+.row{position:relative;height:64px;display:flex;align-items:center;padding:0 26px 0 22px;white-space:nowrap}
+.row .rn{width:72px;flex:none;text-align:right;font-size:40px;font-weight:800;color:var(--acc);margin-right:20px}
+.row .rnm{flex:1;min-width:0;font-size:40px;font-weight:700;letter-spacing:.02em;text-transform:uppercase;overflow:hidden;text-overflow:ellipsis}
+.row .rx{flex:none;margin-left:12px;display:flex;align-items:center}
+.row.sel .rn,.row.sel .rnm{color:var(--accInk)}
+.badge-c{width:34px;height:34px;border-radius:8px;background:var(--acc);color:var(--accInk);font-size:24px;font-weight:800;display:flex;align-items:center;justify-content:center}
+.row.sel .badge-c{background:var(--accInk);color:var(--acc)}
+.gk{width:34px;height:34px;color:rgba(255,255,255,.85)}
+.row.sel .gk{color:var(--accInk)}
+.lu-subs-k{position:absolute;left:28px;top:24px}
+.lu-media{left:916px;width:812px;background:#05080d}
+.ms{position:absolute;left:0;top:0;width:100%;height:100%;overflow:hidden}
+.ms video,.ms .mimg,.ms .mcard{position:absolute;left:0;top:0;width:100%;height:100%;opacity:0}
+.ms video{object-fit:cover;object-position:50% 28%;background:transparent}
+.ms .mimg{object-fit:cover;object-position:50% 22%}
+.ms .on{opacity:1}
+.mcard{display:flex;align-items:center;justify-content:center;background:radial-gradient(ellipse at 50% 35%,var(--tc) 0%,rgba(0,0,0,.0) 70%),linear-gradient(160deg,#141c28,#05080d)}
+.mcard .mbig{font-size:400px;font-weight:800;line-height:1;color:transparent;-webkit-text-stroke:4px rgba(255,255,255,.55);letter-spacing:-.02em}
+.mcard .mlogo{position:absolute;right:8%;top:8%;width:22%;opacity:.25}
+.mcard .mlogo img{width:100%;height:auto}
+.plate{position:absolute;left:0;bottom:0;width:100%;padding:0 34px 30px;background:linear-gradient(180deg,rgba(5,8,13,0) 0%,rgba(5,8,13,.82) 55%,rgba(5,8,13,.95) 100%);height:230px;display:flex;align-items:flex-end}
+.plate .pno{font-size:120px;font-weight:800;line-height:.8;color:var(--acc);margin-right:24px;flex:none}
+.plate .pt{min-width:0;flex:1}
+.plate .pf{font-size:34px;font-weight:600;letter-spacing:.06em;text-transform:uppercase;color:rgba(255,255,255,.8);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.plate .pl{font-size:74px;font-weight:800;letter-spacing:.02em;text-transform:uppercase;line-height:.95;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.plate .pp{margin-top:8px;font-size:22px;font-weight:700;letter-spacing:.2em;text-transform:uppercase;color:var(--acc)}
+.plate .pcap{display:inline-flex;vertical-align:middle;margin-left:12px}
+/* formation view */
+.lu-subs{left:0;width:408px}
+.lu-subs .rows{top:70px}
+.lu-subs .row{height:46px;padding:0 20px 0 14px}
+.lu-subs .row .rn{width:54px;font-size:30px;margin-right:14px}
+.lu-subs .row .rnm{font-size:30px}
+.lu-subs .row .gk,.lu-subs .badge-c{width:28px;height:28px;font-size:19px}
+.lu-subs .hl{height:44px;left:10px;right:10px;border-radius:10px}
+.lu-subs .coach{bottom:22px}
+.lu-subs .coach .cl{font-size:34px}
+.lu-pitch{left:424px;width:1304px}
+.pitchwrap{position:absolute;left:36px;top:30px;width:1232px;height:778px}
+.pitchwrap svg.pl{position:absolute;left:0;top:0;width:100%;height:100%}
+.pm{position:absolute;width:0;height:0}
+.pm .pf2{position:absolute;left:-46px;top:-80px;width:92px;height:92px;border-radius:50%;overflow:hidden;background:linear-gradient(180deg,var(--tc),rgba(0,0,0,.55));box-shadow:0 0 0 4px var(--tc),0 10px 20px -8px rgba(0,0,0,.9);display:flex;align-items:center;justify-content:center}
+.pm .pf2 img{width:100%;height:100%;object-fit:cover;object-position:50% 20%}
+.pm .pf2 b{font-size:50px;font-weight:800;color:var(--ti)}
+.pm .pnm{position:absolute;left:-120px;top:18px;width:240px;text-align:center}
+.pm .pnm span{display:inline-block;max-width:240px;padding:4px 14px;border-radius:9px;background:#f4f6fa;color:#0b1017;font-size:27px;font-weight:800;letter-spacing:.03em;text-transform:uppercase;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;box-shadow:0 6px 14px -6px rgba(0,0,0,.9)}
+.pm .pno2{position:absolute;left:-98px;top:-66px;width:50px;text-align:right;font-size:40px;font-weight:800;color:var(--acc);text-shadow:0 2px 8px rgba(0,0,0,.8)}
+.pm .pcap2{position:absolute;left:36px;top:-84px}
+.pm .pgk2{position:absolute;left:36px;top:-84px;width:34px;height:34px;padding:4px;border-radius:8px;background:rgba(11,16,23,.9);color:#fff}
+.pm.sel .pf2{box-shadow:0 0 0 5px var(--acc),0 0 0 9px rgba(255,255,255,.85),0 14px 28px -8px rgba(0,0,0,.95)}
+.pm.sel .pnm span{background:var(--acc);color:var(--accInk)}
+.pm.sel{z-index:2}
+/* the colour blocks of a line-up's entrance, exit and team change */
+.blocks{position:absolute;left:0;top:122px;width:1728px;height:838px;pointer-events:none;z-index:5;border-radius:24px;overflow:hidden}
+.blocks i{position:absolute;left:0;top:0;width:100%;height:100%;display:block;transform:translateX(-101%)}
+
+/* ---------- set pieces: the lower panels ---------- */
+.sp{left:96px;--tc:#c8102e;--tc2:#ffc72c;--ti:#fff;--oc:#75aadb}
+.sp-bg{position:absolute;left:60px;top:60px;right:60px;bottom:60px;border-radius:24px;background:linear-gradient(180deg,rgba(18,25,36,.96),rgba(6,9,14,.97));box-shadow:0 30px 60px -28px rgba(0,0,0,.95),inset 0 1px 0 rgba(255,255,255,.12)}
+.sp-title{position:absolute;left:0;top:0;height:78px;display:flex;align-items:center;padding:0 28px 0 0;border-radius:24px 0 24px 0;overflow:hidden}
+.sp-tblock{height:100%;width:92px;display:flex;align-items:center;justify-content:center;background:var(--tc);color:var(--ti);flex:none}
+.sp-tblock .ico{width:50px;height:50px}
+.sp-tt{margin-left:22px;font-size:54px;font-weight:800;letter-spacing:.06em;text-transform:uppercase;white-space:nowrap;line-height:1}
+.sp-tt em{font-style:normal;color:var(--acc)}
+.sp-time{margin-left:20px;height:42px;padding:0 14px;border-radius:12px;background:#f4f6fa;color:#0b1017;font-size:30px;font-weight:800;display:flex;align-items:center;letter-spacing:.02em;flex:none}
+.sp-who{position:absolute;left:28px;top:100px;display:flex;align-items:flex-start}
+.sp-face{position:relative;width:196px;height:228px;border-radius:18px;overflow:hidden;flex:none;background:#05080d;box-shadow:0 0 0 3px var(--tc),0 14px 28px -14px rgba(0,0,0,.95)}
+.sp-face .ms{border-radius:18px}
+.sp-txt{margin-left:26px;width:330px;padding-top:4px}
+.sp-no{font-size:72px;font-weight:800;line-height:.82;color:var(--acc)}
+.sp-fn{margin-top:12px;font-size:26px;font-weight:600;letter-spacing:.06em;text-transform:uppercase;color:rgba(255,255,255,.78);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.sp-ln{font-size:52px;font-weight:800;letter-spacing:.02em;text-transform:uppercase;line-height:.95;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.sp-team{margin-top:12px;display:flex;align-items:center;font-size:24px;font-weight:700;letter-spacing:.12em;text-transform:uppercase;color:rgba(255,255,255,.85);white-space:nowrap;max-width:100%;overflow:hidden}
+.sp-team span{min-width:0;overflow:hidden;text-overflow:ellipsis}
+.sp-team .tf{position:relative;width:32px;height:32px;border-radius:7px;margin-right:12px;flex:none;box-shadow:0 0 0 1px rgba(255,255,255,.25)}
+.sp-team .tf.nobg{box-shadow:none}
+.board{position:absolute;border-radius:18px;overflow:hidden;background:#0b231c;box-shadow:inset 0 0 0 1px rgba(255,255,255,.08)}
+.board svg{position:absolute;left:0;top:0;width:100%;height:100%}
+.board .bcap{position:absolute;left:0;right:0;bottom:0;padding:34px 18px 12px;font-size:20px;font-weight:700;letter-spacing:.14em;text-transform:uppercase;color:rgba(255,255,255,.82);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;background:linear-gradient(180deg,rgba(5,8,13,0),rgba(5,8,13,.86))}
+.board .bkind{position:absolute;left:14px;top:14px}
+.gface{position:absolute;right:14px;top:14px;width:150px;height:62px;border-radius:8px;background:rgba(5,8,13,.72);box-shadow:inset 0 0 0 1px rgba(255,255,255,.12)}
+.gface svg{position:absolute;left:10px;top:8px;width:130px;height:46px}
+.chip{display:inline-flex;align-items:center;height:44px;padding:0 18px;border-radius:12px;font-size:26px;font-weight:800;letter-spacing:.08em;text-transform:uppercase;white-space:nowrap}
+.chip.dark{background:rgba(255,255,255,.08);box-shadow:inset 0 0 0 1px rgba(255,255,255,.16)}
+.chip.acc{background:var(--acc);color:var(--accInk)}
+.chip.tc{background:var(--tc);color:var(--ti)}
+.chip .dot{width:12px;height:12px;border-radius:50%;background:var(--acc);margin-right:12px}
+.chip.var-check .dot,.chip.var-review .dot{background:#ffd60a}
+/* handball */
+.hb-dec{position:absolute;left:580px;top:104px;width:420px}
+.hb-dec .k{font-size:20px;font-weight:700;letter-spacing:.2em;text-transform:uppercase;color:rgba(255,255,255,.65)}
+.hb-dec .v{margin-top:8px;font-size:50px;font-weight:800;text-transform:uppercase;line-height:1;letter-spacing:.02em}
+.hb-dec .v.pen{color:var(--acc)}
+.hb-card{position:absolute;width:84px;height:118px;border-radius:12px;box-shadow:0 18px 30px -14px rgba(0,0,0,.95),inset 0 0 0 2px rgba(255,255,255,.25)}
+.hb-card.yellow{background:linear-gradient(160deg,#ffe14d,#f5b800)}
+.hb-card.red{background:linear-gradient(160deg,#ff4d4d,#c8102e)}
+.hb-var{position:absolute;left:580px}
+/* penalty */
+.pk-vs{position:absolute;display:flex;align-items:flex-start}
+.pk-side{position:absolute;top:104px;width:400px}
+.pk-side.right{text-align:right}
+.pk-side .sp-face{width:168px;height:196px}
+.pk-stamp{position:absolute;display:flex;align-items:center;justify-content:center;pointer-events:none}
+.pk-stamp b{display:block;padding:8px 34px;border-radius:16px;font-size:80px;font-weight:800;letter-spacing:.08em;text-transform:uppercase;line-height:1;box-shadow:0 24px 50px -20px rgba(0,0,0,.95);white-space:nowrap}
+.pk-stamp b.goal{background:var(--acc);color:var(--accInk)}
+.pk-stamp b.saved{background:var(--oc);color:#fff}
+.pk-stamp b.missed,.pk-stamp b.post,.pk-stamp b.bar{background:#f4f6fa;color:#0b1017}
+.logo.dark{background:linear-gradient(180deg,#141b26,#05080d)}
+
+/* ---------- the match introduction ----------
+   A broadcast card (x 240–1680, y 140–940): the two clubs' name plates across its top meeting at a
+   VS badge, the venue and the occasion under them, both crests large over faded giant copies of
+   themselves, the competition's emblem on a centre line, the date and kick-off in a band along the
+   bottom. Every part is its own layer; the panel is opaque (cheap to draw on a CPU). */
+.ix{left:0;top:0;width:1920px;height:1080px}
+.ix-half{position:absolute;top:140px;width:720px;height:800px;overflow:hidden}
+.ix-hA{left:240px}.ix-hB{left:960px}
+.ix-hin{position:absolute;left:0;top:0;width:720px;height:800px;overflow:hidden}
+.ix-hA .ix-hin{border-radius:30px 0 0 30px}.ix-hB .ix-hin{border-radius:0 30px 30px 0}
+.ix-wm{position:absolute;top:130px;width:660px;height:660px;opacity:.13}
+.ix-hA .ix-wm{left:-100px}.ix-hB .ix-wm{left:160px}
+.ix-wm.soft{-webkit-mask-image:radial-gradient(closest-side,#000 12%,rgba(0,0,0,.45) 42%,rgba(0,0,0,0) 64%);mask-image:radial-gradient(closest-side,#000 12%,rgba(0,0,0,.45) 42%,rgba(0,0,0,0) 64%)}
+.ix-shc{position:absolute;left:240px;top:236px;width:1440px;height:626px;overflow:hidden;pointer-events:none}
+.ix-sheen{position:absolute;left:0;top:0;width:380px;height:100%;opacity:0;background:linear-gradient(100deg,rgba(255,255,255,0) 0%,rgba(255,255,255,.075) 46%,rgba(255,255,255,.12) 50%,rgba(255,255,255,.075) 54%,rgba(255,255,255,0) 100%)}
+.ix-plate{position:absolute;top:140px;width:700px;height:96px;overflow:hidden}
+.ix-pA{left:240px}.ix-pB{left:980px}
+.ix-pin2{position:absolute;left:0;top:0;width:700px;height:96px}
+/* the plate's slanted end is cut in its fill, which never moves by itself: the moving layer above it is a plain rectangle the compositor only shifts */
+.ix-pf{position:absolute;left:0;top:0;width:700px;height:96px;box-shadow:inset 0 1px 0 rgba(255,255,255,.3),inset 0 -5px 0 rgba(0,0,0,.22)}
+.ix-pA .ix-pf{border-radius:30px 0 0 0;clip-path:polygon(0 0,100% 0,calc(100% - 36px) 100%,0 100%)}
+.ix-pB .ix-pf{border-radius:0 30px 0 0;clip-path:polygon(0 0,100% 0,100% 100%,36px 100%)}
+.ix-nm{position:absolute;top:140px;width:590px;height:96px;overflow:hidden}
+.ix-nA{left:276px}.ix-nB{left:1054px}
+.ix-nm .nmi{position:absolute;left:0;top:0;width:100%;height:100%;display:flex;align-items:center;justify-content:center}
+.ix-nm span{display:block;max-width:100%;font-size:54px;font-weight:800;letter-spacing:.03em;text-transform:uppercase;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;line-height:1.08}
+.ix-nm span.two{white-space:normal;text-align:center;line-height:1.02;max-height:2.04em;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical}
+.ix-vsb{position:absolute;left:897px;top:125px;width:126px;height:126px;border-radius:50%;display:flex;align-items:center;justify-content:center;border:5px solid transparent;
+  background:radial-gradient(circle at 50% 30%,#1c2638 0%,#070b13 80%) padding-box,linear-gradient(135deg,var(--ixAr) 0%,var(--ixAr) 30%,var(--ixBr) 70%,var(--ixBr) 100%) border-box;
+  box-shadow:0 0 0 4px rgba(7,11,19,.9),0 18px 34px -12px rgba(0,0,0,.9)}
+.ix-vsb b{font-size:50px;font-weight:800;font-style:italic;line-height:1;letter-spacing:.01em;color:var(--ixAg);padding-right:4px}
+.ix-vsb b i{font-style:inherit;color:var(--ixBg)}
+.ix-l1,.ix-l2{position:absolute;left:340px;width:1240px;display:flex;justify-content:center;white-space:nowrap}
+.ix-l1{top:262px;height:46px;align-items:center}
+.ix-l1 span{display:block;max-width:100%;overflow:hidden;text-overflow:ellipsis;font-size:32px;font-weight:700;letter-spacing:.1em;text-transform:uppercase;color:#fff}
+.ix-l1 em{font-style:normal;margin-right:.45em}
+.ix-l1 em,.ix-when .ko{color:transparent;background:linear-gradient(90deg,var(--ixAg),var(--ixBg));-webkit-background-clip:text;background-clip:text}
+.ix-l2{top:314px;height:38px;align-items:center}
+.ix-l2 span{display:block;max-width:100%;overflow:hidden;text-overflow:ellipsis;font-size:26px;font-weight:700;letter-spacing:.24em;text-transform:uppercase;color:rgba(255,255,255,.72)}
+.ix-dv{position:absolute;left:958px;width:4px;border-radius:2px}
+.ix-dv1{top:372px;height:106px;transform-origin:50% 100%;background:linear-gradient(180deg,rgba(255,255,255,0),rgba(255,255,255,.55))}
+.ix-dv2{top:742px;height:104px;transform-origin:50% 0;background:linear-gradient(180deg,rgba(255,255,255,.55),rgba(255,255,255,0))}
+.ix-emb{position:absolute;top:498px;height:168px;border-radius:34px;box-shadow:0 26px 48px -20px rgba(0,0,0,.95)}
+.ix-emb.nobg{box-shadow:none}
+/* the emblem's ring: the two clubs' colours, one into the other (none round an emblem shown on nothing) */
+.ix-embr{position:absolute;top:493px;height:178px;border-radius:39px;background:linear-gradient(135deg,var(--ixAr) 0%,var(--ixAr) 25%,var(--ixBr) 75%,var(--ixBr) 100%)}
+.ix-embr.off{display:none}
+/* the default emblem (the NFL's) builds itself in the intro from its own parts, as in its own film: the
+   ball rolls in and settles, the dots come off it, a ring goes out, the moon and the sun land on the red
+   patches, the letters are drawn in outline and then filled, the name runs out under them. Laid out
+   exactly where the emblem's picture would be: when the entrance ends the parts are the emblem. */
+.ix-emb.anim{visibility:hidden}
+.ix-nfl{position:absolute;top:498px;height:168px}
+.ix-nfl .nf-fit{position:absolute;display:block}
+.ix-nfl img{position:absolute;display:block;max-width:none;max-height:none}
+.nf-w,.nf-wi{position:absolute;left:0;top:0;width:100%;height:100%;display:block}
+.nf-w{overflow:hidden}
+.nf-ol{opacity:0}
+.nf-ball{transform-origin:81.04% 47.66%}
+.nf-dots{transform-origin:62.2% 40.9%}
+.nf-moon{transform-origin:74.05% 37.13%}
+.nf-sun{transform-origin:75.12% 68.42%}
+.nf-ring{position:absolute;left:63.9%;top:-15.5%;width:40.8%;height:131%;border-radius:50%;opacity:0;transform-origin:50% 50%;border:2px solid rgba(255,255,255,.78)}
+.nf-ring.r2{border-color:rgba(220,31,42,.9)}
+.ix-cn{position:absolute;left:770px;width:380px;top:684px;height:40px;display:flex;justify-content:center}
+.ix-cn span{display:inline-flex;align-items:center;height:40px;max-width:380px;padding:0 20px;border-radius:10px;background:linear-gradient(90deg,var(--ixAd),var(--ixBd));color:#fff;box-shadow:inset 0 1px 0 rgba(255,255,255,.22);font-size:24px;font-weight:800;letter-spacing:.16em;text-transform:uppercase;white-space:nowrap;overflow:hidden}
+.ix-logo{position:absolute;top:447px;width:330px;height:330px;border-radius:54px;box-shadow:0 34px 60px -26px rgba(0,0,0,.95),0 0 0 3px rgba(255,255,255,.16)}
+.ix-logo.nobg{box-shadow:none}
+.ix-cA{left:435px}.ix-cB{left:1155px}
+.ix-strip{position:absolute;left:240px;top:862px;width:1440px;height:78px;border-radius:0 0 30px 30px;background:linear-gradient(180deg,#0b1321,#04070d)}
+.ix-cbar{position:absolute;left:240px;top:860px;width:1440px;height:5px}
+.ix-when{position:absolute;left:300px;width:1320px;top:868px;height:72px;display:flex;align-items:center;justify-content:center;white-space:nowrap;font-size:30px;font-weight:700;letter-spacing:.14em;text-transform:uppercase;color:rgba(255,255,255,.9)}
+.ix-when em{font-style:normal;margin:0 22px;color:var(--ixMg)}
+.ix-when .ko{margin-right:12px}
+.ix-when b{color:#fff;letter-spacing:.06em}
+.ix-emb,.ix-embr,.ix-logo,.ix-vsb,.ix-cn{transform-origin:50% 50%}
+.ix-strip,.ix-cbar{transform-origin:50% 50%}
+/* every moving part keeps its own layer from the moment it is built until the intro goes: a part whose
+   entrance ends is not folded back into the page (which would re-draw the page while the rest still moves) */
+.ix-half,.ix-hin,.ix-plate,.ix-pin2,.ix-nm .nmi,.ix-vsb,.ix-emb,.ix-embr,.ix-nfl,.ix-nfl img,.nf-w,.nf-wi,.nf-ring,.ix-dv,.ix-logo,.ix-cn,.ix-l1,.ix-l2,.ix-strip,.ix-cbar,.ix-when,.ix-sheen{will-change:transform,opacity}
+
+/* ---------- set pieces: every moving part is its own layer ---------- */
+.sp-bgw{position:absolute;left:-60px;top:-60px;right:-60px;bottom:-60px;overflow:hidden;pointer-events:none}
+.sp-tt{overflow:hidden;padding:6px 0}
+.sp-tti{display:block}
+.boardw{position:absolute;overflow:hidden}
+.boardw .board{left:0;top:0;width:100%;height:100%;overflow:visible}
+.board svg.base{border-radius:18px}
+.board .lyw{position:absolute;left:0;top:0;width:100%;height:100%;overflow:hidden}
+.board .bcap{border-radius:0 0 18px 18px}
+.gface svg.gtl{opacity:1}
+
+/* the live diagnostics (?diag=1) — engineering only, never on air */
+#dhud{position:fixed;right:10px;top:10px;z-index:99;font:600 14px/1.4 ui-monospace,Menlo,Consolas,monospace;color:#fff;background:rgba(0,0,0,.78);padding:8px 12px;border-radius:8px;white-space:pre;pointer-events:none}
+#diag{position:absolute;right:12px;bottom:12px;font:600 14px/1.3 system-ui,sans-serif;color:#fff;background:rgba(0,0,0,.6);padding:6px 10px;border-radius:8px;display:none}
+body.debug #diag{display:block}
+body.preview #fit{background:linear-gradient(160deg,#2c5a3c,#1d3d2a 45%,#152b1f)}
+body.preview #fit:before{content:'';position:absolute;left:0;top:0;width:100%;height:100%;background:repeating-linear-gradient(90deg,rgba(255,255,255,.03) 0,rgba(255,255,255,.03) 120px,rgba(0,0,0,.03) 120px,rgba(0,0,0,.03) 240px)}
+</style>
+</head>
+<body>
+<div id="fit">
+  <div id="sb" class="off L-large" aria-hidden="true">
+    <div class="sbp bsh" data-p="bsh"></div>
+    <div class="sbp bar bcM" data-p="bcM"></div>
+    <div class="sbp bar bcL" data-p="bcL"></div>
+    <div class="sbp bar bcR" data-p="bcR"></div>
+    <div class="sbp edge eA" data-p="eA"></div>
+    <div class="sbp edge eB" data-p="eB"></div>
+    <div class="sbp lg logo" data-p="lgA" id="fA"></div>
+    <div class="sbp lg logo" data-p="lgB" id="fB"></div>
+    <div class="sbp nm" data-p="nA" id="nA"><div class="nmi"><span></span></div></div>
+    <div class="sbp nm" data-p="nB" id="nB"><div class="nmi"><span></span></div></div>
+    <div class="sbp ab" data-p="aA" id="aA"><div class="nmi"><span></span></div></div>
+    <div class="sbp ab" data-p="aB" id="aB"><div class="nmi"><span></span></div></div>
+    <div class="sbp sc scA" data-p="scA"><div class="roll num" id="rA"></div><i class="sheen"></i></div>
+    <div class="sbp sc scB" data-p="scB"><div class="roll num" id="rB"></div><i class="sheen"></i></div>
+    <div class="sbp lg logo emb" data-p="emb" id="emb"></div>
+    <div class="sbp per perC none" data-p="perC" id="perC"><span></span></div>
+    <div class="sbp clk" data-p="clk"><b class="time num" id="time">00:00</b></div>
+    <div class="sbp per perL none" data-p="perL" id="perL"><span></span></div>
+    <div class="sbp xtra num none" data-p="xtra" id="xtra"></div>
+  </div>
+  <div id="gfx"></div>
+  <div id="diag"></div>
+</div>
+
+<script src="/socket.io/socket.io.js"></script>
+<script src="/football-graphics.js"></script>
+<script>
+(function () {
+  'use strict';
+  var G = window.FootballGraphics;
+  var $ = function (s, r) { return (r || document).querySelector(s); };
+  var $$ = function (s, r) { return Array.prototype.slice.call((r || document).querySelectorAll(s)); };
+  var esc = function (v) { return String(v == null ? '' : v).replace(/[&<>"']/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]; }); };
+  var qs = new URLSearchParams(location.search);
+  var O = {
+    matchId: qs.get('match') || '', key: qs.get('key') || '',
+    preview: qs.get('preview') === '1', monitor: qs.get('monitor') === '1', debug: qs.has('debug'),
+    socket: null, joined: false, view: null, score: G.cleanScore({}), clock: G.cleanClock({}), air: G.cleanAir({ seq: -1 }),
+    outputId: null, broken: {}, failed: null, lastErr: '', diag: null
+  };
+  if (O.debug) document.body.classList.add('debug');
+  if (O.preview) document.body.classList.add('preview');
+  try { O.outputId = sessionStorage.getItem('fg_out') || ('o' + Math.random().toString(36).slice(2, 10)); sessionStorage.setItem('fg_out', O.outputId); }
+  catch (e) { O.outputId = 'o' + Math.random().toString(36).slice(2, 10); }
+  /* ================================================================ THE SERVER'S TIME, FROM ROUND TRIPS
+     The match clock is drawn at the server's time. This page reads it from
+     round trips only (G.ServerTime): at load over HTTP, then over the live
+     connection — a few when it joins (again), one every 30 s, a few when the
+     page is shown again — and the quickest recent one wins. It lives on the
+     monotonic clock, so setting this computer's clock moves nothing; if the
+     computer sleeps or its clock is stepped, the old round trips are
+     forgotten and new ones taken at once. Pushed messages carry the server's
+     time too, but their one-way delay is unknown, so it is never used. */
+  var ST = new G.ServerTime();
+  var serverNow = function () { var t = ST.now(); return isNaN(t) ? Date.now() : t; };
+  function took(t0, server) { if (ST.add(t0, G.monoNow(), server)) clockChanged(); }
+  function pingHttp() {
+    var t0 = G.monoNow();
+    return fetch('/api/football/time', { cache: 'no-store' }).then(function (r) { return r.json(); }).then(function (j) { took(t0, j && j.now); }).catch(function () { /* the next one */ });
+  }
+  function pingSocket() {
+    var s = O.socket;
+    if (!s || !s.connected) return Promise.resolve();
+    return new Promise(function (resolve) {
+      var t0 = G.monoNow(), over = false;
+      var to = setTimeout(function () { over = true; resolve(); }, 5000);
+      s.emit('fg:time', {}, function (r) { if (over) return; over = true; clearTimeout(to); took(t0, r && r.now); resolve(); });
+    });
+  }
+  var bursting = false;
+  function syncBurst(n) {
+    if (bursting) return Promise.resolve();
+    bursting = true;
+    var i = 0;
+    var go = function () { return pingSocket().then(function () { if (++i < n) return new Promise(function (r) { setTimeout(r, 150); }).then(go); }); };
+    return go().then(function () { bursting = false; }, function () { bursting = false; });
+  }
+  var wallGap = Date.now() - G.monoNow();
+  setInterval(function () {
+    var gap = Date.now() - G.monoNow();
+    if (Math.abs(gap - wallGap) > 1000) { ST.forget(); pingHttp(); syncBurst(5); }   // this computer slept, or its clock was set
+    wallGap = gap;
+  }, 5000);
+  setInterval(pingSocket, 30000);
+  document.addEventListener('visibilitychange', function () { if (!document.hidden) { syncBurst(3); clockChanged(); } });
+  var diag = function (t) { O.lastErr = t; var d = $('#diag'); if (d) d.textContent = t; };
+
+  /* ---------------------------------------------------------- fit the 1920×1080 stage to the window */
+  function fit() {
+    var s = Math.min(window.innerWidth / 1920, window.innerHeight / 1080) || 1;
+    var fitEl = $('#fit');
+    fitEl.style.transform = 'translate(' + ((window.innerWidth - 1920 * s) / 2) + 'px,' + ((window.innerHeight - 1080 * s) / 2) + 'px) scale(' + s + ')';
+    O.scale = s;
+  }
+  window.addEventListener('resize', fit);
+  fit();
+
+  /* ---------------------------------------------------------- motion: one easing family; transform, opacity, clip */
+  var EASE = { out: 'cubic-bezier(.16,1,.3,1)', in: 'cubic-bezier(.7,0,.84,0)', io: 'cubic-bezier(.65,0,.35,1)', soft: 'cubic-bezier(.22,.61,.36,1)', snap: 'cubic-bezier(.2,.9,.25,1)' };
+  var RM = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+  function speed() { return (O.view && O.view.style && O.view.style.speed) || 1; }
+  var live = [];   // the animations of the transition running now (to hurry them when overtaken)
+  function A(el, kf, dur, delay, ease, fill) {
+    if (!el) return null;
+    var k = speed();
+    if (RM) {   // reduced motion: the same states, as a short fade
+      var a0 = kf[0], a1 = kf[kf.length - 1];
+      kf = [{ opacity: a0.opacity != null ? a0.opacity : 1 }, { opacity: a1.opacity != null ? a1.opacity : 1 }];
+      dur = Math.min(dur, 220); delay = Math.min(delay || 0, 120);
+    }
+    var a = el.animate(kf, { duration: Math.max(1, dur * k), delay: (delay || 0) * k, easing: ease || EASE.out, fill: fill || 'backwards' });
+    live.push(a);
+    return a;
+  }
+  var X = function (el, kf, dur, delay, ease) { return A(el, kf, dur, delay, ease || EASE.in, 'forwards'); };
+  var clean = function (l) { return l.filter(Boolean); };
+  function settled(list) {
+    return new Promise(function (resolve) {
+      var running = clean(list).filter(function (a) { return a.playState !== 'finished' && a.playState !== 'idle'; });
+      var left = running.length;
+      if (!left) return resolve();
+      var fin = function () { if (--left === 0) resolve(); };
+      running.forEach(function (a) { a.onfinish = fin; a.oncancel = fin; });
+    });
+  }
+  function done(list) { return settled(list).then(function () { clean(list).forEach(function (a) { try { a.cancel(); } catch (e) { /* gone */ } }); live = live.filter(function (a) { return list.indexOf(a) < 0; }); }); }
+  // the transition running now is overtaken: let it finish fast
+  function hurry() { live.forEach(function (a) { try { if (a.playState === 'running' || a.playState === 'pending') a.playbackRate = 4; } catch (e) { /* gone */ } }); }
+  var fadeUp = function (px) { return [{ opacity: 0, transform: 'translateY(' + px + 'px)' }, { opacity: 1, transform: 'none' }]; };
+  var wait = function (ms) { return new Promise(function (r) { setTimeout(r, ms * speed()); }); };
+  var within = function (p, ms) { return Promise.race([p, new Promise(function (r) { setTimeout(r, ms); })]); };
+
+  /* ---------------------------------------------------------- colours */
+  function lum(hex) {
+    var h = String(hex || '#000').replace('#', ''); if (h.length === 3) h = h.replace(/./g, '$&$&');
+    var n = parseInt(h, 16) || 0; return (0.299 * (n >> 16) + 0.587 * (n >> 8 & 255) + 0.114 * (n & 255)) / 255;
+  }
+  var inkOn = function (hex) { return G.inkFor(hex); };   // white or near-black, whichever reads better (WCAG contrast)
+  function shade(hex, f) {
+    var h = String(hex || '#000').replace('#', ''); var n = parseInt(h, 16) || 0;
+    var c = [n >> 16, n >> 8 & 255, n & 255].map(function (v) { return Math.max(0, Math.min(255, Math.round(f < 0 ? v * (1 + f) : v + (255 - v) * f))); });
+    return '#' + c.map(function (v) { return ('0' + v.toString(16)).slice(-2); }).join('');
+  }
+  function teamOf(side) {
+    var v = O.view, t = v && v.teams && v.teams[side];
+    var name = (t && t.name) || (side === 'A' ? 'Home' : 'Away');
+    var c = (t && t.colors) || {};
+    var primary = /^#[0-9a-f]{6}$/i.test(c.primary || '') ? c.primary : (side === 'A' ? '#c8102e' : '#1d4ed8');
+    var secondary = /^#[0-9a-f]{6}$/i.test(c.secondary || '') ? c.secondary : '#ffffff';
+    return { side: side, name: name, short: (t && t.shortName) || name.slice(0, 3).toUpperCase(), color: primary, color2: secondary, ink: inkOn(primary), logo: t && t.logo && !O.broken[t.logo] ? t.logo : '', coach: (t && t.coach) || '' };
+  }
+  function teamVars(t) { return '--tc:' + t.color + ';--tc2:' + t.color2 + ';--ti:' + t.ink + ';'; }
+  // the brand's colours on the page — set only when they change (a change restyles the whole page)
+  var styleKey = '';
+  function applyStyle() {
+    var st = (O.view && O.view.style) || {};
+    var acc = /^#[0-9a-f]{6}$/i.test(st.accent || '') ? st.accent : '#22d3a6';
+    var k = [acc, st.base || '', st.clockBg || ''].join();
+    if (k === styleKey) return;
+    styleKey = k;
+    var r = document.documentElement.style;
+    r.setProperty('--acc', acc); r.setProperty('--accInk', lum(acc) > 0.5 ? shade(acc, -0.82) : '#ffffff'); r.setProperty('--accDeep', shade(acc, -0.28));
+    if (st.base) { r.setProperty('--base', st.base); r.setProperty('--baseHi', shade(st.base, 0.08)); }
+    if (st.clockBg) r.setProperty('--clockBg', st.clockBg);
+  }
+
+  /* ---------------------------------------------------------- pictures: a logo that will not load is never shown broken */
+  var loading = {};
+  function preloadImg(url) {
+    if (!url) return Promise.resolve(false);
+    if (loading[url]) return loading[url];
+    loading[url] = new Promise(function (resolve) {
+      var img = new Image();
+      img.onload = function () { var d = function () { resolve(true); }; if (img.decode) img.decode().then(d, d); else d(); };
+      img.onerror = function () { O.broken[url] = true; resolve(false); };
+      img.src = url;
+    });
+    return loading[url];
+  }
+  // a team's logo in a small box (set pieces): drawn by the logo component once the box is on the page
+  function flagHtml(t, cls) { return '<span class="' + cls + ' logo" data-side="' + t.side + '"></span>'; }
+  function emblemSvg() {
+    // AllSportsLive's own mark for a competition with no emblem: a ball in a ring
+    return '<svg viewBox="0 0 64 64" aria-hidden="true"><circle cx="32" cy="32" r="27" fill="none" stroke="#fff" stroke-width="4"/>' +
+      '<path d="M32 19l10 7.3-3.8 11.8H25.8L22 26.3z" fill="#fff"/>' +
+      '<path d="M32 19V8M42 26.3l10.4-3.4M38.2 38.1l6.4 8.9M25.8 38.1l-6.4 8.9M22 26.3l-10.4-3.4" stroke="#fff" stroke-width="3.2" stroke-linecap="round"/></svg>';
+  }
+  function compLogo() { var c = O.view && O.view.competition; return c && c.logo && !O.broken[c.logo] ? c.logo : ''; }
+
+  /* ================================================================ THE LOGO
+     One component draws every logo box: the large board, the corner bug, the
+     match introduction (and the line-up and set pieces). paintLogo(box, spec,
+     boxAr, k): the box belongs to its owner (its size and place — so nothing
+     moves when a logo arrives or fails); the logo is laid out inside it in %,
+     so one drawing serves a box of any size with that shape, and the morph
+     between board sizes scales it as a layer.
+       · its shape is kept: never stretched, never cropped;
+       · its see-through (or plain) margin is left out by showing only the part
+         of the picture inside its trim box (G.analyseLogo) — the picture's
+         own pixels are never changed;
+       · every logo gets the same visual weight whatever its shape (G.logoFit:
+         a share k of the box's area, kept inside it);
+       · its box: white (the default), the operator's colour, or none;
+       · no logo, or one that will not load: the team's short name on its
+         colour (a competition: the AllSportsLive mark) — never a broken picture. */
+  var shapes = {};   // url → its shape, learnt here for a logo saved without its measurements
+  function shapeOf(url, meta) {
+    if (meta && meta.w > 0 && meta.h > 0) { var t = meta.trim || [0, 0, 1, 1]; return { ar: (meta.w * t[2]) / (meta.h * t[3]), trim: t, alpha: meta.alpha }; }
+    if (shapes[url]) return shapes[url];
+    learnShape(url);
+    return null;
+  }
+  function learnShape(url) {
+    if (shapes[url] !== undefined) return;
+    shapes[url] = null;
+    var img = new Image();
+    img.onload = function () {
+      var w = img.naturalWidth || 1, h = img.naturalHeight || 1, s = { ar: w / h, trim: [0, 0, 1, 1] };
+      try {
+        var k = Math.min(1, 96 / Math.max(w, h)), cw = Math.max(1, Math.round(w * k)), ch = Math.max(1, Math.round(h * k));
+        var cv = document.createElement('canvas'); cv.width = cw; cv.height = ch;
+        var c2 = cv.getContext('2d'); c2.drawImage(img, 0, 0, cw, ch);
+        var r = G.analyseLogo(c2.getImageData(0, 0, cw, ch).data, cw, ch);
+        if (r) s = { ar: (w * r.trim[2]) / (h * r.trim[3]), trim: r.trim, alpha: r.alpha };
+      } catch (e) { /* a picture that cannot be read here: its whole frame */ }
+      shapes[url] = s;
+      logosChanged();
+    };
+    img.onerror = function () { O.broken[url] = true; logosChanged(); };
+    img.src = url;
+  }
+  var logoTimer = null;
+  function logosChanged() {
+    if (logoTimer) return;
+    logoTimer = setTimeout(function () {
+      logoTimer = null;
+      if (O.view) paintBoard();
+      if (S.gfx && S.gfx.ctrl && S.gfx.ctrl.logos) S.gfx.ctrl.logos();
+    }, 30);
+  }
+  // what a logo box shows: 'A', 'B' (a team) or 'comp' (the competition)
+  function logoSpec(who) {
+    var v = O.view || {};
+    if (who === 'comp') {
+      var c = v.competition || {}, cu = c.logo && !O.broken[c.logo] ? c.logo : '';
+      return { who: who, url: cu, meta: cu ? shapeOf(cu, c.logoMeta) : null, bg: G.logoBg(c.logoBg), anim: cu ? c.anim || '' : '' };
+    }
+    var t = (v.teams && v.teams[who]) || {}, tm = teamOf(who), u = t.logo && !O.broken[t.logo] ? t.logo : '';
+    return { who: who, url: u, meta: u ? shapeOf(u, t.logoMeta) : null, bg: G.logoBg(t.logoBg), text: tm.short, color: tm.color, ink: tm.ink };
+  }
+  var pc = function (v) { return Math.round(v * 100000) / 1000 + '%'; };
+  /* the Outline look (G.outlineLogo): each logo is drawn with its white line
+     once, into a picture of its own, decoded before any box shows it. Until it
+     is ready (a moment, when the logo first arrives) the box shows the logo on
+     nothing; a logo that cannot be drawn so stays that way. */
+  var outlines = {};   // url|trim -> { src, pad } | null (being drawn) | false (cannot be)
+  function outlineOf(url, trim) {
+    var key = url + '|' + trim.join(',');
+    if (outlines[key] !== undefined) return outlines[key];
+    outlines[key] = null;
+    var fail = function () { outlines[key] = false; logosChanged(); };
+    var img = new Image();
+    img.onload = function () {
+      var r = null;
+      try { r = G.outlineLogo(img, trim, function (w, h) { var c = document.createElement('canvas'); c.width = w; c.height = h; return c; }); } catch (e) { r = null; }
+      if (!r || !r.canvas.toBlob) return fail();
+      try {
+        r.canvas.toBlob(function (b) {
+          if (!b) return fail();
+          var src = URL.createObjectURL(b), pic = new Image();
+          var ok = function () { outlines[key] = { src: src, pad: r.pad }; logosChanged(); };
+          pic.onload = function () { if (pic.decode) pic.decode().then(ok, ok); else ok(); };
+          pic.onerror = fail;
+          pic.src = src;
+        }, 'image/png');
+      } catch (e) { fail(); }   // a picture this page may not read
+    };
+    img.onerror = fail;
+    img.src = url;
+    return null;
+  }
+  function paintLogo(box, spec, boxAr, k, fontPx) {
+    var m = spec.meta;
+    var ol = spec.url && m && spec.bg === 'outline' ? outlineOf(spec.url, m.trim) : null;
+    var key = [spec.url, m ? m.ar.toFixed(4) + ':' + m.trim.join(',') : '-', spec.bg, boxAr.toFixed(3), k, ol ? ol.src : '',
+      spec.url ? '' : (spec.text || '') + (spec.color || '') + (fontPx || '')].join('|');
+    if (box._lk === key) return;
+    box._lk = key;
+    box.classList.remove('ol');
+    if (!spec.url) {
+      box.classList.add('mono'); box.classList.remove('nobg');
+      if (spec.who === 'comp') { box.classList.add('dark'); box.style.background = ''; box.style.color = ''; box.innerHTML = '<span class="lmark">' + emblemSvg() + '</span>'; }
+      else { box.classList.remove('dark'); box.style.background = spec.color; box.style.color = spec.ink; box.style.fontSize = fontPx ? fontPx + 'px' : ''; box.innerHTML = '<span class="ltxt">' + esc(spec.text) + '</span>'; }
+      return;
+    }
+    var none = spec.bg === 'none' || spec.bg === 'outline';
+    box.classList.remove('mono', 'dark');
+    box.classList.toggle('nobg', none);
+    box.style.background = none ? 'transparent' : spec.bg; box.style.color = '';
+    if (!m) { box.innerHTML = ''; return; }    // its shape is being learnt (a moment)
+    // with no box round it, a wide logo stops short of the box's sides (it would touch what is next to it);
+    // a logo of usual shape keeps exactly the size it has in a box
+    var room = none ? G.LOGO_ROOM : 1;
+    var f = G.logoFit(boxAr * 1000 * room, 1000 * room, m.ar, k / (room * room)), fw = f.w / (boxAr * 1000), fh = f.h / 1000, t = m.trim;
+    var at = '<span class="lfit" style="left:' + pc((1 - fw) / 2) + ';top:' + pc((1 - fh) / 2) + ';width:' + pc(fw) + ';height:' + pc(fh) + '">';
+    if (ol) {   // the logo keeps its size and place; its line and shadow reach past it
+      box.classList.add('ol');
+      box.innerHTML = at + '<img alt="" src="' + ol.src + '" style="left:' + pc(-ol.pad[0]) + ';top:' + pc(-ol.pad[1]) + ';width:' + pc(1 + 2 * ol.pad[0]) + ';height:' + pc(1 + 2 * ol.pad[1]) + '"></span>';
+      return;
+    }
+    box.innerHTML = at + '<img alt="" src="' + esc(spec.url) + '" style="left:' + pc(-t[0] / t[2]) + ';top:' + pc(-t[1] / t[3]) + ';width:' + pc(1 / t[2]) + ';height:' + pc(1 / t[3]) + '"></span>';
+    var im = box.querySelector('img');
+    im.onerror = function () { O.broken[spec.url] = true; box._lk = ''; logosChanged(); };
+  }
+
+  /* ---------------------------------------------------------- text that always fits: shrink, then ellipsis */
+  function fitText(el, max, min, avail) {
+    if (!el) return;
+    el.style.fontSize = max + 'px';
+    var box = el.parentElement || el;
+    avail = avail || box.clientWidth;
+    if (!avail) return;
+    var size = max;
+    while (size > min && el.scrollWidth > avail + 1) { size -= 2; el.style.fontSize = size + 'px'; }
+  }
+
+  /* ================================================================ THE SCOREBOARD
+     One board in two sizes. boardGeo(size) places every part on the stage
+     from the data alone (the competition emblem's shape) — never read back
+     from the page. Its entrances, exits and the morph between the sizes move
+     and fade layers only (transform, opacity), which the compositor draws by
+     itself every frame: a busy page cannot make them stutter by re-drawing,
+     and nothing in them touches the match clock. */
+  var S = { sb: null, sbState: 'IDLE', sbReplay: null, gfx: null, gfxState: 'IDLE' };
+  var sbEl = $('#sb'), FIT = $('#fit');
+  var PART = {};
+  $$('[data-p]', sbEl).forEach(function (el) { PART[el.getAttribute('data-p')] = el; });
+  var r2 = function (v) { return Math.round(v * 100) / 100; };
+  function T(x, y, sx, sy) { return 'translate(' + r2(x || 0) + 'px,' + r2(y || 0) + 'px)' + (sx != null ? ' scale(' + Math.round(sx * 10000) / 10000 + ',' + Math.round((sy == null ? sx : sy) * 10000) / 10000 + ')' : ''); }
+  // FLIP: a part laid out at box b, drawn where box f is (its transform origin is its top-left corner)
+  function from(b, f) { return T(f.x - b.x, f.y - b.y, f.w / b.w, f.h / b.h); }
+  // scaled by s about its own centre (and moved by dx, dy)
+  function about(b, s, dx, dy) { return T((dx || 0) + b.w * (1 - s) / 2, (dy || 0) + b.h * (1 - s) / 2, s); }
+  // drawn with its centre at (cx, cy), scaled by s
+  function centredAt(b, cx, cy, s) { return T(cx - b.x - s * b.w / 2, cy - b.y - s * b.h / 2, s); }
+  // carried along by an anchor point that travels a0 → a1 while it scales by (sx, sy): the
+  // transform that ends the trip, for a part laid out at box b. Moved with the same easing
+  // as that anchor's own FLIP, the part stays fixed to it the whole way.
+  function ride(b, a0, a1, sx, sy) { return T(a1.x + sx * (b.x - a0.x) - b.x, a1.y + sy * (b.y - a0.y) - b.y, sx, sy); }
+  function rectOf(el) {
+    var r = el.getBoundingClientRect(), f = FIT.getBoundingClientRect(), s = O.scale || 1;
+    return { x: (r.left - f.left) / s, y: (r.top - f.top) / s, w: r.width / s, h: r.height / s };
+  }
+
+  // the emblem's box: wider for a wide competition mark (which is never cropped)
+  function embShape() { var sp = logoSpec('comp'); return Math.round(Math.max(1, Math.min(1.75, (sp.meta ? sp.meta.ar : 1) * 0.85)) * 1000) / 1000; }
+  function boardGeo(size) {
+    var g = {}, ea = embShape(), cx = 960;
+    if (size === 'large') {
+      // bottom centre, inside the title-safe area
+      var Y = 912, H = 104, X0 = 272, X1 = 1648, eh = 132, ew = Math.round(eh * ea);
+      g.bar = { x: X0, y: Y, w: X1 - X0, h: H, r: 26 };
+      g.bsh = { x: X0 + 30, y: Y + 36, w: X1 - X0 - 60, h: 92 };
+      g.emb = { x: cx - ew / 2, y: Y - 18, w: ew, h: eh };
+      g.scA = { x: cx - ew / 2 - 106, y: Y, w: 116, h: H };
+      g.scB = { x: cx + ew / 2 - 10, y: Y, w: 116, h: H };
+      g.lgA = { x: X0 + 10, y: Y + 8, w: 88, h: 88 };
+      g.lgB = { x: X1 - 98, y: Y + 8, w: 88, h: 88 };
+      var a0 = g.lgA.x + 106, a1 = g.scA.x - 14, b0 = g.scB.x + 130, b1 = g.lgB.x - 18;
+      g.nA = { x: a0, y: Y, w: a1 - a0, h: H - 8 };
+      g.nB = { x: b0, y: Y, w: b1 - b0, h: H - 8 };
+      g.eA = { x: a0, y: Y + H - 11, w: a1 - a0, h: 4 };
+      g.eB = { x: b0, y: Y + H - 11, w: b1 - b0, h: 4 };
+      g.clk = { x: cx - 80, y: g.emb.y - 78, w: 160, h: 68 };
+      g.per = { right: 1920 - (g.clk.x - 10), y: g.clk.y + 12 };    // the period pill ends at the clock
+      g.xtra = { x: g.clk.x + 170, y: g.clk.y + 12 };
+    } else {
+      // the corner: the clock, the period tab under it, the bar beside it
+      var y = 40, h = 56, x = 56, bx = x + 140, c = bx + 6, ewc = Math.round(56 * ea);
+      g.clk = { x: x, y: y, w: 132, h: 56 };
+      g.perC = { x: x, y: y + 50, w: 132, h: 36 };
+      g.lgA = { x: c, y: y + 5, w: 46, h: 46 }; c += 56;
+      g.aA = { x: c, y: y, w: 70, h: h - 4 }; c += 76;
+      g.scA = { x: c, y: y, w: 62, h: 56 }; c += 57;
+      g.emb = { x: c, y: y, w: ewc, h: 56 }; c += ewc - 5;
+      g.scB = { x: c, y: y, w: 62, h: 56 }; c += 68;
+      g.aB = { x: c, y: y, w: 70, h: h - 4 }; c += 80;
+      g.lgB = { x: c, y: y + 5, w: 46, h: 46 }; c += 52;
+      g.bar = { x: bx, y: y, w: c - bx, h: h, r: 14 };
+      g.bsh = { x: bx + 16, y: y + 20, w: c - bx - 32, h: 50 };
+      g.eA = { x: g.aA.x + 8, y: y + h - 7, w: 54, h: 3 };
+      g.eB = { x: g.aB.x + 8, y: y + h - 7, w: 54, h: 3 };
+      g.xtra = { x: bx, y: y + 59 };
+    }
+    return g;
+  }
+  // the bar's three pieces: two rounded ends, and the middle reaching 2px under each
+  function barParts(b) {
+    return { bcL: { x: b.x, y: b.y, w: b.r, h: b.h }, bcM: { x: b.x + b.r - 2, y: b.y, w: b.w - 2 * b.r + 4, h: b.h }, bcR: { x: b.x + b.w - b.r, y: b.y, w: b.r, h: b.h } };
+  }
+  function place(el, r) { var s = el.style; s.left = r.x + 'px'; s.top = r.y + 'px'; if (r.w != null) { s.width = r.w + 'px'; s.height = r.h + 'px'; } }
+  var MOVING = ['bsh', 'eA', 'eB', 'lgA', 'lgB', 'scA', 'scB', 'emb', 'clk'];
+  var geoKey = '';
+  function setLayout(size) {
+    var gl = boardGeo('large'), gc = boardGeo('compact'), g = size === 'large' ? gl : gc;
+    if (sbEl._size !== size) { sbEl.classList.remove('L-large'); sbEl.classList.remove('L-compact'); sbEl.classList.add('L-' + size); sbEl._size = size; }
+    var key = size + JSON.stringify(gl) + JSON.stringify(gc);
+    if (key !== geoKey) {
+      geoKey = key;
+      var bp = barParts(g.bar);
+      place(PART.bcL, bp.bcL); place(PART.bcM, bp.bcM); place(PART.bcR, bp.bcR);
+      MOVING.forEach(function (k) { place(PART[k], g[k]); });
+      // the parts of one size only stay where that size puts them
+      place(PART.nA, gl.nA); place(PART.nB, gl.nB); place(PART.aA, gc.aA); place(PART.aB, gc.aB); place(PART.perC, gc.perC);
+      var pl = PART.perL.style; pl.left = 'auto'; pl.right = gl.per.right + 'px'; pl.top = gl.per.y + 'px';
+      place(PART.xtra, g.xtra);
+    }
+    paintLogos(g);
+    return g;
+  }
+  function paintLogos(g) {
+    paintLogo(PART.lgA, logoSpec('A'), 1, 0.66, Math.round(g.lgA.h * 0.36));
+    paintLogo(PART.lgB, logoSpec('B'), 1, 0.66, Math.round(g.lgB.h * 0.36));
+    paintLogo(PART.emb, logoSpec('comp'), embShape(), 0.62, 0);
+  }
+  // the teams' colours on the board (its own variables: a change restyles the board, not the page)
+  var boardKey = '';
+  function boardVars() {
+    var a = teamOf('A'), b = teamOf('B');
+    var k = [a.color, a.color2, a.ink, b.color, b.color2, b.ink].join();
+    if (k === boardKey) return;
+    boardKey = k;
+    var st = sbEl.style;
+    st.setProperty('--ca', a.color); st.setProperty('--caHi', G.mix(a.color, '#ffffff', 0.16)); st.setProperty('--caLo', G.mix(a.color, '#000000', 0.24)); st.setProperty('--ca2', a.color2); st.setProperty('--ia', a.ink);
+    st.setProperty('--cb', b.color); st.setProperty('--cbHi', G.mix(b.color, '#ffffff', 0.16)); st.setProperty('--cbLo', G.mix(b.color, '#000000', 0.24)); st.setProperty('--cb2', b.color2); st.setProperty('--ib', b.ink);
+  }
+  function fitName(box, text, max, min) {
+    var sp = box.querySelector('span');
+    var k = text + '|' + box.style.width + '|' + max + '|' + (O.fontsReady ? 1 : 0);
+    if (box._fk === k) return;
+    box._fk = k;
+    sp.textContent = text;
+    fitText(sp, max, min);
+  }
+  function paintBoard() {
+    boardVars();
+    setLayout(sbEl._size || 'large');
+    var a = teamOf('A'), b = teamOf('B');
+    fitName(PART.nA, a.name, 56, 30); fitName(PART.nB, b.name, 56, 30);
+    fitName(PART.aA, a.short, 30, 18); fitName(PART.aB, b.short, 30, 18);
+  }
+
+  /* ---------------------------------------------------------- a score that rolls
+     Its box is fixed and clips. The old number and the new one travel
+     together, a box apart (never one over the other): up for a goal, down
+     for a correction. A change while one is rolling finishes that roll
+     first. No roll when the page loads, or joins again to the same score. */
+  function Roll(host) { this.host = host; this.val = null; this.cur = null; this.anims = []; }
+  Roll.prototype.set = function (v, animate) {
+    v = String(v);
+    if (this.val === v) return false;
+    var up = this.val == null || +v > +this.val, first = this.val == null;
+    this.val = v;
+    this.anims.forEach(function (a) { try { a.finish(); } catch (e) { /* gone */ } });
+    this.anims = [];
+    var old = this.cur, host = this.host;
+    var nb = document.createElement('b'); nb.textContent = v;
+    host.appendChild(nb);
+    this.cur = nb;
+    Array.prototype.slice.call(host.children).forEach(function (c) { if (c !== nb && c !== old) host.removeChild(c); });
+    if (!old) return true;
+    if (!animate || first || RM) { host.removeChild(old); return true; }
+    var d = up ? 1 : -1, dur = 560 * speed();
+    var a1 = old.animate([{ transform: 'translateY(0)' }, { transform: 'translateY(' + (-d * 105) + '%)' }], { duration: dur, easing: EASE.io, fill: 'forwards' });
+    var a2 = nb.animate([{ transform: 'translateY(' + (d * 105) + '%)' }, { transform: 'translateY(0)' }], { duration: dur, easing: EASE.io, fill: 'backwards' });
+    this.anims = [a1, a2];
+    var gone = function () { if (old.parentNode) old.parentNode.removeChild(old); };
+    a1.onfinish = gone; a1.oncancel = gone;
+    return true;
+  };
+  var rolls = { A: new Roll($('#rA')), B: new Roll($('#rB')) };
+  var shownScore = null;   // the score this page has drawn (none yet: no roll)
+  function sheen(side) {
+    if (RM) return;
+    var el = $('.sheen', PART[side === 'A' ? 'scA' : 'scB']);
+    el.animate([{ opacity: 0, transform: 'translateX(-110%)' }, { opacity: 1, transform: 'translateX(30%)', offset: 0.45 }, { opacity: 0, transform: 'translateX(160%)' }], { duration: 950 * speed(), easing: EASE.soft });
+  }
+  function paintScore(animate) {
+    var s = O.score, vis = S.sb != null && !sbEl.classList.contains('off');
+    var upA = shownScore && s.A > shownScore.A, upB = shownScore && s.B > shownScore.B;
+    rolls.A.set(s.A, animate && vis); rolls.B.set(s.B, animate && vis);
+    if (animate && vis && (upA || upB)) sheen(upA ? 'A' : 'B');
+    shownScore = { A: s.A, B: s.B };
+    paintClock(true);
+  }
+
+  /* ---------------------------------------------------------- the match clock on screen
+     Drawn from the server's clock state at the server's time (G.clockView) —
+     never counted, so it cannot run fast or slow. A timer wakes the page just
+     after each whole second the clock reaches: not a frame, not an interval,
+     so a slow or busy page may draw a second a moment late, never the time
+     wrong (the next second is drawn right again). Text is written only when
+     it changes; a stopped clock costs nothing. */
+  var clockKey = '';
+  function setText(el, t) { if (el.textContent !== t) el.textContent = t; }
+  function paintClock(force) {
+    var v = G.clockView(O.clock, serverNow());
+    var per = v.period, brk = G.BREAK_CODES[per] || '';
+    var timeText = brk || v.main;
+    var showPer = !(O.view && O.view.style && O.view.style.showPeriod === false);
+    var label = brk ? '' : (G.PERIOD_LABELS[per] || '');
+    var pens = O.score.pens && O.score.pens.on;
+    var xp = '';
+    if (v.plus && v.play) xp += '<i class="xp">' + esc(v.plus) + '</i>';
+    if (v.added && v.play) xp += '<i class="xa">+' + esc(v.added) + '</i>';
+    if (pens) xp += '<i class="xs">PENS ' + esc(O.score.pens.A) + '–' + esc(O.score.pens.B) + '</i>';
+    var key = timeText + '|' + label + '|' + xp + '|' + showPer + '|' + (O.fontsReady ? 1 : 0);
+    if (!force && key === clockKey) return;
+    clockKey = key;
+    setText($('#time'), timeText);
+    var sl = PART.perL.firstChild, sc = PART.perC.firstChild;
+    if (sl.textContent !== label || sc._f !== key) { sl.textContent = label; sc.textContent = label; sc._f = key; fitText(sc, 18, 12, 120); }
+    var on = showPer && !!label;
+    PART.perL.classList.toggle('none', !on); PART.perC.classList.toggle('none', !on);
+    var x = PART.xtra;
+    if (x._h !== xp) { x.innerHTML = xp; x._h = xp; }
+    x.classList.toggle('none', !xp);
+  }
+  var tick = { t: null, due: 0, late: [] };
+  function clockTick() {
+    tick.t = null;
+    var now = serverNow();
+    if (tick.due) { var l = now - tick.due; if (l >= -50 && l < 60000) { tick.late.push(Math.max(0, l)); if (tick.late.length > 300) tick.late.shift(); } tick.due = 0; }
+    paintClock(false);
+    var next = G.clockNextChange(O.clock, now);
+    if (next == null) return;
+    tick.due = now + next;
+    tick.t = setTimeout(clockTick, Math.max(1, Math.ceil(next) + 2));
+  }
+  // the clock state or the server's time moved: draw now, and wake at the next whole second
+  function clockChanged() { if (tick.t) clearTimeout(tick.t); tick.t = null; tick.due = 0; paintClock(true); clockTick(); }
+
+  /* ---------------------------------------------------------- moves made of layers only */
+  // a wipe: the box (it clips) slides one way and its content the other, so the content stays where it is
+  function wipe(box, dir, show, dur, delay, ease, axis) {
+    if (!box) return [];
+    var inner = box.firstElementChild, o = dir > 0 ? -101 : 101, tr = axis === 'y' ? 'translateY' : 'translateX';
+    var k1 = [{ transform: tr + '(' + o + '%)' }, { transform: tr + '(0)' }], k2 = [{ transform: tr + '(' + (-o) + '%)' }, { transform: tr + '(0)' }];
+    if (!show) { k1.reverse(); k2.reverse(); }
+    var f = show ? A : X;
+    return [f(box, k1, dur, delay, ease), f(inner, k2, dur, delay, ease)];
+  }
+  // the bar opens from its centre (large) or its left end (compact): the middle stretches, the rounded ends ride on its edges
+  function barMove(b, mode, show, dur, delay) {
+    var p = barParts(b), W = p.bcM.w, f = show ? A : X, E = EASE.io;
+    var kf = function (a) { return show ? [{ transform: a }, { transform: 'none' }] : [{ transform: 'none' }, { transform: a }]; };
+    var list = [];
+    if (mode === 'centre') {
+      list.push(f(PART.bcM, kf('translateX(' + r2(W / 2) + 'px) scaleX(0)'), dur, delay, E), f(PART.bcL, kf(T(W / 2, 0)), dur, delay, E), f(PART.bcR, kf(T(-W / 2, 0)), dur, delay, E));
+    } else {
+      list.push(f(PART.bcM, kf('scaleX(0)'), dur, delay, E), f(PART.bcR, kf(T(-W, 0)), dur, delay, E));
+    }
+    // the ends fade in as they part, and out as they meet
+    var fo = show ? [{ opacity: 0 }, { opacity: 1 }] : [{ opacity: 1 }, { opacity: 0 }], fd = show ? delay : delay + dur * 0.72;
+    list.push(f(PART.bcL, fo, dur * 0.28, fd, EASE.soft), f(PART.bcR, fo, dur * 0.28, fd, EASE.soft));
+    return list;
+  }
+  // a line grows from one end (and shrinks back to it)
+  function grow(el, fromRight, show, dur, delay, w) {
+    var a = fromRight ? 'translateX(' + r2(w) + 'px) scaleX(0)' : 'scaleX(0)';
+    return show ? A(el, [{ transform: a }, { transform: 'none' }], dur, delay, EASE.out) : X(el, [{ transform: 'none' }, { transform: a }], dur, delay, EASE.in);
+  }
+  var fromT = function (x, y) { return [{ opacity: 0, transform: T(x, y) }, { opacity: 1, transform: 'none' }]; };
+  var toT = function (x, y) { return [{ opacity: 1, transform: 'none' }, { opacity: 0, transform: T(x, y) }]; };
+  var popIn = function (b, s) { return [{ opacity: 0, transform: about(b, s) }, { opacity: 1, transform: 'none' }]; };
+  var popOut = function (b, s) { return [{ opacity: 1, transform: 'none' }, { opacity: 0, transform: about(b, s) }]; };
+
+  function sbIn(size) {
+    S.sbState = 'ENTERING'; report();
+    var g = setLayout(size), P = PART, list;
+    sbEl.classList.remove('off');
+    paintBoard(); paintClock(true);
+    if (size === 'large') {
+      list = barMove(g.bar, 'centre', true, 780, 0).concat(
+        A(P.bsh, [{ opacity: 0 }, { opacity: 1 }], 700, 260, EASE.soft),
+        A(P.emb, popIn(g.emb, 0.55), 640, 360, EASE.snap),
+        A(P.scA, fromT(70, 0), 560, 520), A(P.scB, fromT(-70, 0), 560, 520),
+        A(P.lgA, popIn(g.lgA, 0.6), 520, 600, EASE.snap), A(P.lgB, popIn(g.lgB, 0.6), 520, 600, EASE.snap),
+        wipe(P.nA, 1, true, 700, 560, EASE.out), wipe(P.nB, -1, true, 700, 560, EASE.out),
+        grow(P.eA, true, true, 620, 640, g.eA.w), grow(P.eB, false, true, 620, 640, g.eB.w),
+        A(P.clk, fromT(0, 22), 560, 780),
+        A(P.perL, fromT(26, 0), 520, 900), A(P.xtra, fromT(-26, 0), 520, 920));
+    } else {
+      list = [A(P.clk, fromT(-22, 0), 460, 0), A(P.perC, fromT(0, -32), 520, 460, EASE.out)].concat(
+        barMove(g.bar, 'left', true, 660, 120),
+        A(P.bsh, [{ opacity: 0 }, { opacity: 1 }], 600, 300, EASE.soft),
+        A(P.lgA, popIn(g.lgA, 0.6), 420, 300), wipe(P.aA, 1, true, 460, 340, EASE.out),
+        A(P.scA, fromT(0, 18), 420, 400), A(P.emb, popIn(g.emb, 0.5), 460, 440, EASE.snap), A(P.scB, fromT(0, 18), 420, 480),
+        wipe(P.aB, 1, true, 460, 520, EASE.out), A(P.lgB, popIn(g.lgB, 0.6), 420, 560),
+        grow(P.eA, false, true, 480, 620, g.eA.w), grow(P.eB, false, true, 480, 680, g.eB.w),
+        A(P.xtra, fromT(0, -8), 420, 760));
+    }
+    S.sb = size;
+    return done(list).then(function () { S.sbState = 'VISIBLE'; counts.sbIn++; });
+  }
+  function sbOut() {
+    S.sbState = 'EXITING'; report();
+    var g = boardGeo(S.sb), P = PART, list;
+    if (S.sb === 'large') {
+      list = [
+        X(P.xtra, toT(-20, 0), 220, 0), X(P.perL, toT(20, 0), 220, 0), X(P.clk, toT(0, 18), 280, 60),
+        X(P.emb, popOut(g.emb, 0.7), 300, 120), X(P.scA, toT(60, 0), 300, 140), X(P.scB, toT(-60, 0), 300, 140),
+        X(P.lgA, toT(-30, 0), 300, 180), X(P.lgB, toT(30, 0), 300, 180),
+        grow(P.eA, true, false, 300, 120, g.eA.w), grow(P.eB, false, false, 300, 120, g.eB.w),
+        X(P.bsh, [{ opacity: 1 }, { opacity: 0 }], 360, 240)
+      ].concat(wipe(P.nA, 1, false, 340, 120, EASE.in), wipe(P.nB, -1, false, 340, 120, EASE.in), barMove(g.bar, 'centre', false, 440, 280));
+    } else {
+      list = [
+        X(P.xtra, [{ opacity: 1 }, { opacity: 0 }], 180, 0), X(P.perC, toT(0, -30), 260, 0),
+        X(P.eA, [{ opacity: 1 }, { opacity: 0 }], 200, 0), X(P.eB, [{ opacity: 1 }, { opacity: 0 }], 200, 0),
+        X(P.lgB, popOut(g.lgB, 0.6), 240, 40), X(P.scB, toT(0, 14), 240, 80), X(P.emb, popOut(g.emb, 0.6), 260, 100),
+        X(P.scA, toT(0, 14), 240, 120), X(P.lgA, popOut(g.lgA, 0.6), 240, 160),
+        X(P.bsh, [{ opacity: 1 }, { opacity: 0 }], 300, 160), X(P.clk, toT(-18, 0), 260, 380)
+      ].concat(wipe(P.aB, 1, false, 260, 60, EASE.in), wipe(P.aA, 1, false, 260, 140, EASE.in), barMove(g.bar, 'left', false, 420, 180));
+    }
+    return settled(list).then(function () {
+      sbEl.classList.add('off');
+      return done(list);
+    }).then(function () { S.sb = null; S.sbState = 'IDLE'; counts.sbOut++; });
+  }
+  // THE MORPH: the same board, large ⇄ compact. Every part that is in both
+  // sizes travels from where it is to where the other size puts it, keeping
+  // its shape (the bar's ends too; its middle stretches); a full name hands
+  // over to the short one, the period pill to its tab. One board, no second one.
+  function sbMorph(to) {
+    S.sbState = 'MORPHING'; report();
+    var gf = boardGeo(S.sb), P = PART;
+    var big = to === 'compact';
+    var xf = P.xtra.classList.contains('none') ? null : rectOf(P.xtra);
+    var r0 = { nA: rectOf(P.nA), nB: rectOf(P.nB), perL: rectOf(P.perL), aA: rectOf(P.aA), aB: rectOf(P.aB), perC: rectOf(P.perC) };
+    var gt = setLayout(to);
+    var xl = xf ? rectOf(P.xtra) : null;
+    var D = 860, D0 = 90, E = EASE.io, list = [];
+    MOVING.forEach(function (k) { list.push(A(P[k], [{ transform: from(gt[k], gf[k]) }, { transform: 'none' }], D, D0, E)); });
+    var bf = barParts(gf.bar), bt = barParts(gt.bar);
+    ['bcL', 'bcM', 'bcR'].forEach(function (k) { list.push(A(P[k], [{ transform: from(bt[k], bf[k]) }, { transform: 'none' }], D, D0, E)); });
+    // a hand-over rides with what it belongs to — the period with the clock, a name with
+    // the space between its logo and its score — the outgoing one fading in the first
+    // half of the trip, the incoming one in the second, so they never part from the board
+    var pt = function (b) { return { x: b.x, y: b.y }; };
+    var slot = function (g, side) {
+      var x0 = side === 'A' ? g.lgA.x + g.lgA.w : g.scB.x + g.scB.w, x1 = side === 'A' ? g.scA.x : g.lgB.x;
+      return { x: (x0 + x1) / 2, y: g.bar.y + g.bar.h / 2 };
+    };
+    var hand = function (out, inn, a0, a1, sx, sy) {
+      var bo = r0[out], bi = r0[inn];
+      if (!(bo.w > 0 && bi.w > 0)) return;
+      list.push(A(P[out], [{ transform: 'none' }, { transform: ride(bo, a0, a1, sx, sy) }], D, D0, E));
+      list.push(A(P[out], [{ opacity: 1 }, { opacity: 0 }], D * 0.42, D0, EASE.in));
+      list.push(A(P[inn], [{ transform: ride(bi, a1, a0, 1 / sx, 1 / sy) }, { transform: 'none' }], D, D0, E));
+      list.push(A(P[inn], [{ opacity: 0 }, { opacity: 1 }], D * 0.5, D0 + D * 0.5, EASE.out));
+    };
+    var cs = { x: gt.clk.w / gf.clk.w, y: gt.clk.h / gf.clk.h }, bs = gt.bar.h / gf.bar.h;
+    hand(big ? 'perL' : 'perC', big ? 'perC' : 'perL', pt(gf.clk), pt(gt.clk), cs.x, cs.y);
+    hand(big ? 'nA' : 'aA', big ? 'aA' : 'nA', slot(gf, 'A'), slot(gt, 'A'), bs, bs);
+    hand(big ? 'nB' : 'aB', big ? 'aB' : 'nB', slot(gf, 'B'), slot(gt, 'B'), bs, bs);
+    // the added-time pills sit somewhere else in each size: they step out where they were
+    // and back in where they go, rather than fly across the board
+    if (xf && xl && xl.w > 0 && xl.h > 0) {
+      var hold = from(xl, xf), nudge = T(big ? -14 : 14, 0);
+      list.push(A(P.xtra, [{ offset: 0, transform: hold }, { offset: 0.3, transform: hold }, { offset: 0.31, transform: nudge }, { offset: 0.66, transform: nudge, easing: EASE.out }, { offset: 1, transform: 'none' }], D, D0, 'linear'));
+      list.push(A(P.xtra, [{ offset: 0, opacity: 1, easing: EASE.in }, { offset: 0.26, opacity: 0 }, { offset: 0.66, opacity: 0, easing: EASE.out }, { offset: 1, opacity: 1 }], D, D0, 'linear'));
+    }
+    paintBoard();
+    S.sb = to;
+    return done(list).then(function () { S.sbState = 'VISIBLE'; counts.morph++; });
+  }
+
+  /* ================================================================ PLAYER MEDIA
+     A slot shows a player's own video (two decks: the next one loads while
+     the current one plays, then they crossfade — never a black frame), or
+     their photo, or a designed card with their number. The media is always
+     the one the player's id owns in the match data. */
+  function playerOf(id) { return id && O.view && O.view.players ? O.view.players[id] || null : null; }
+  function splitName(n) {
+    var w = String(n || '').trim().split(/\s+/).filter(Boolean);
+    return w.length > 1 ? { first: w.slice(0, -1).join(' '), last: w[w.length - 1] } : { first: '', last: w[0] || '' };
+  }
+  function MediaSlot(host, opts) {
+    opts = opts || {};
+    var self = this;
+    host.innerHTML = '<div class="ms"><video muted playsinline preload="auto"></video><video muted playsinline preload="auto"></video><img class="mimg" alt=""><div class="mcard"><span class="mlogo"></span><b class="mbig num"></b></div></div>';
+    var ms = $('.ms', host);
+    var vids = $$('video', ms);
+    vids.forEach(function (v) { v.muted = true; v.setAttribute('muted', ''); v.playsInline = true; v.loop = true; });
+    var img = $('.mimg', ms), card = $('.mcard', ms);
+    var activeVid = null, shownEl = null, token = 0;
+    this.state = 'none';
+    this.playerId = null;
+    function layerTo(el) {
+      if (shownEl === el) return Promise.resolve();
+      var prev = shownEl;
+      shownEl = el;
+      el.classList.add('on');
+      var a = el.animate([{ opacity: 0 }, { opacity: 1 }], { duration: (opts.fade || 420) * speed(), easing: EASE.soft, fill: 'backwards' });
+      return new Promise(function (resolve) {
+        var fin = function () {
+          if (prev && prev !== shownEl) {
+            prev.classList.remove('on');
+            if (prev.tagName === 'VIDEO' && prev !== activeVid) { try { prev.pause(); } catch (e) { /* gone */ } }
+          }
+          resolve();
+        };
+        a.onfinish = fin; a.oncancel = fin;
+      });
+    }
+    // the deck to load into: never the one on screen or still fading out
+    function idleVid() {
+      var free = vids.filter(function (v) { return v !== activeVid && !v.classList.contains('on'); });
+      return free[0] || (vids[0] === activeVid ? vids[1] : vids[0]);
+    }
+    function loadInto(v, url, poster) {
+      return new Promise(function (resolve) {
+        if (v._url === url && v.readyState >= 2) return resolve(true);
+        var ok = function () { cleanup(); resolve(true); };
+        var bad = function () { cleanup(); resolve(false); };
+        function cleanup() { v.removeEventListener('loadeddata', ok); v.removeEventListener('error', bad); }
+        v.addEventListener('loadeddata', ok);
+        v.addEventListener('error', bad);
+        if (v._url !== url) { v._url = url; if (poster) v.poster = poster; else v.removeAttribute('poster'); v.src = url; v.load(); }
+        setTimeout(function () { cleanup(); resolve(v.readyState >= 2); }, 8000);
+      });
+    }
+    // the next player's video starts loading in the idle deck (or not at all)
+    this.preload = function (p) {
+      if (!p || !p.video || !p.video.url) return;
+      var v = idleVid();
+      if (v._url === p.video.url) return;
+      if (v === shownEl) return;
+      v._url = p.video.url; if (p.video.poster) v.poster = p.video.poster; v.src = p.video.url; v.preload = 'auto'; v.load();
+    };
+    this.show = function (p, mode, ctl, team) {
+      var my = ++token;
+      self.playerId = p ? p.playerId : null;
+      mode = mode || 'auto';
+      var t = team || teamOf((p && p.team) || 'A');
+      var vid = p && p.video && p.video.url && (mode === 'auto' || mode === 'video') ? p.video : null;
+      if (vid && activeVid && activeVid._url === vid.url && shownEl === activeVid) {
+        // this player's video is already up (a refresh of the match data): it keeps playing
+        self.control(ctl || { state: 'play', nonce: self.nonce, loop: true, sound: false });
+        return Promise.resolve();
+      }
+      if (vid) {
+        self.state = 'loading';
+        var v = idleVid();
+        return loadInto(v, vid.url, vid.poster).then(function (ok) {
+          if (my !== token) return;
+          if (!ok) { self.state = 'error'; return showStill(p, mode === 'video' ? 'auto' : mode, t, my); }
+          var old = activeVid;
+          activeVid = v;
+          v.loop = !ctl || ctl.loop !== false;
+          v.muted = !(ctl && ctl.sound) || O.monitor || O.preview;   // a monitor or the panel's preview never plays sound
+          if (old && old !== v) { /* the old deck keeps playing under the crossfade, then rests */ }
+          try { v.currentTime = 0; } catch (e) { /* not seekable yet */ }
+          var pl = ctl && ctl.state === 'pause' ? Promise.resolve() : v.play().catch(function () { v.muted = true; return v.play().catch(function () {}); });
+          return pl.then(function () {
+            if (my !== token) return;
+            self.state = ctl && ctl.state === 'pause' ? 'paused' : 'playing';
+            self.nonce = ctl ? ctl.nonce : 0;
+            return layerTo(v).then(function () { if (old && old !== v) { try { old.pause(); } catch (e) { /* gone */ } } });
+          });
+        });
+      }
+      return showStill(p, mode, t, my);
+    };
+    function showStill(p, mode, t, my) {
+      if (activeVid) { var av = activeVid; activeVid = null; setTimeout(function () { if (av !== activeVid && av !== shownEl) try { av.pause(); } catch (e) { /* gone */ } }, 600); }
+      var photo = p && p.photo && !O.broken[p.photo] && mode !== 'none' ? p.photo : '';
+      if (photo) {
+        self.state = 'none';
+        return preloadImg(photo).then(function (ok) {
+          if (my !== token) return;
+          if (ok) { img.src = photo; return layerTo(img); }
+          return cardFor(p, t);
+        });
+      }
+      self.state = 'none';
+      return cardFor(p, t);
+    }
+    function cardFor(p, t) {
+      var big = $('.mbig', card), n = p && p.number ? String(p.number) : '';
+      big.textContent = n;
+      var bw = host.clientWidth || 400, bh = host.clientHeight || 400;
+      big.style.fontSize = Math.round(Math.min(bh * 0.74, bw * (n.length > 1 ? 0.56 : 0.9))) + 'px';
+      big.style.webkitTextStrokeWidth = Math.max(2, Math.round(bh / 120)) + 'px';
+      card.style.setProperty('--tc', t.color);
+      $('.mlogo', card).innerHTML = t.logo ? '<img src="' + esc(t.logo) + '" alt="">' : '';
+      return layerTo(card);
+    }
+    // play / pause / replay of the video on screen
+    this.control = function (ctl) {
+      var v = activeVid;
+      if (!v || shownEl !== v || !ctl) return;
+      v.loop = ctl.loop !== false;
+      var want = !ctl.sound || O.monitor || O.preview;
+      if (v.muted !== want) v.muted = want;
+      if (ctl.nonce !== self.nonce) { self.nonce = ctl.nonce; try { v.currentTime = 0; } catch (e) { /* not seekable */ } }
+      if (ctl.state === 'pause') { v.pause(); self.state = 'paused'; }
+      else { var pp = v.play(); if (pp && pp.catch) pp.catch(function () { v.muted = true; v.play().catch(function () {}); }); self.state = 'playing'; }
+    };
+    this.destroy = function () {
+      token++;
+      vids.forEach(function (v) { try { v.pause(); v.removeAttribute('src'); v.load(); } catch (e) { /* gone */ } });
+    };
+  }
+
+  /* ================================================================ PITCH DRAWINGS (metres, IFAB Law 1) */
+  var P = G.PITCH;
+  var LINE = 'stroke="rgba(255,255,255,.78)" stroke-width="2.4" vector-effect="non-scaling-stroke" fill="none"';
+  // the attacking end, goal at the top: x 0…68 across, y 0 (goal line) … depth
+  // view: the metres that must show [x, y, w, h]; box: the drawing's size in px [w, h].
+  // The view grows to the box's shape (toward halfway, or out past the touchlines),
+  // so the pitch is never stretched and never letterboxed.
+  // the board's moving parts, bottom to top: each is its own layer (an <svg> of the same view), so its
+  // entrance moves and fades a layer — nothing in the drawing is re-drawn per frame
+  var LAYERS = ['cz', 'rng', 'dist', 'mk', 'wl', 'kp', 'tz', 'traj', 'ball'];
+  function endSvg(view, box, layers, id) {
+    var x0 = view[0], y0 = view[1], w = view[2], h = view[3], aspect = box[0] / box[1];
+    if (w / h > aspect) h = w / aspect;
+    else { var w2 = h * aspect; x0 -= (w2 - w) / 2; w = w2; }
+    var r = function (v) { return Math.round(v * 100) / 100; };
+    var pa = (P.width - P.penaltyArea.width) / 2, ga = (P.width - P.goalArea.width) / 2, gp = (P.width - P.goalWidth) / 2;
+    var dy = P.penaltyArea.depth - P.penaltyMark, dx = Math.sqrt(P.arcRadius * P.arcRadius - dy * dy);
+    var stripes = '';
+    for (var y = 0, i = 0; y < y0 + h; y += 5.5, i++) if (i % 2) stripes += '<rect x="' + r(x0 - 1) + '" y="' + y + '" width="' + r(w + 2) + '" height="5.5" fill="rgba(255,255,255,.035)"/>';
+    var half = P.length / 2;
+    var vb = 'viewBox="' + r(x0) + ' ' + r(y0) + ' ' + r(w) + ' ' + r(h) + '" preserveAspectRatio="xMidYMid meet" aria-hidden="true"';
+    var out = '<svg class="pitch base" ' + vb + '>' +
+      '<defs><linearGradient id="g' + id + '" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#14402f"/><stop offset="1" stop-color="#0b2a1f"/></linearGradient></defs>' +
+      '<rect x="' + r(x0 - 1) + '" y="' + r(y0 - 1) + '" width="' + r(w + 2) + '" height="' + r(h + 2) + '" fill="url(#g' + id + ')"/>' + stripes +
+      '<rect x="' + r(x0 - 1) + '" y="' + r(y0 - 1) + '" width="' + r(w + 2) + '" height="' + r(1 - y0) + '" fill="rgba(0,0,0,.22)"/>' +
+      '<circle cx="34" cy="' + P.penaltyMark + '" r=".32" fill="rgba(255,255,255,.85)"/>' +
+      '<rect x="' + gp + '" y="-2" width="' + P.goalWidth + '" height="2" fill="rgba(255,255,255,.14)" stroke="#fff" stroke-width="3" vector-effect="non-scaling-stroke"/>' +
+      '</svg>' +
+      '<div class="lyw lyw-lines"><svg class="pitch ly ly-lines" ' + vb + '><g class="lines" ' + LINE + '>' +
+      '<path d="M0 ' + (half) + 'V0H68V' + half + '"/>' +
+      '<rect x="' + pa + '" y="0" width="' + P.penaltyArea.width + '" height="' + P.penaltyArea.depth + '"/>' +
+      '<rect x="' + ga + '" y="0" width="' + P.goalArea.width + '" height="' + P.goalArea.depth + '"/>' +
+      '<path d="M' + (34 - dx) + ' ' + P.penaltyArea.depth + 'A' + P.arcRadius + ' ' + P.arcRadius + ' 0 0 0 ' + (34 + dx) + ' ' + P.penaltyArea.depth + '"/>' +
+      '<path d="M1 0A1 1 0 0 1 0 1M67 0A1 1 0 0 0 68 1"/>' +
+      '<path d="M0 ' + half + 'H68"/><path d="M' + (34 - P.centreRadius) + ' ' + half + 'A' + P.centreRadius + ' ' + P.centreRadius + ' 0 0 1 ' + (34 + P.centreRadius) + ' ' + half + '"/>' +
+      '</g></svg></div>';
+    layers = layers || {};
+    LAYERS.forEach(function (k) {
+      if (!layers[k]) return;
+      var sv = '<svg class="pitch ly ly-' + k + '" ' + vb + '>' + layers[k] + '</svg>';
+      out += k === 'traj' ? '<div class="lyw lyw-traj">' + sv + '</div>' : sv;
+    });
+    return out;
+  }
+  // The whole pitch with every Law 1 marking, in proportion, own goal at the
+  // bottom ('up') or on the left ('right'), fitted to its box [w, h] (px).
+  // → { svg, at(slot) → { left, top } in % of the box } for a formation slot
+  // (x 0…100 across from the team's left, y = metres from its own goal line).
+  function fullPitch(orient, box, id, lw) {
+    var Lm = P.length, Wm = P.width, right = orient === 'right';
+    var base = right ? [-4, -3, Lm + 8, Wm + 6] : [-3, -4, Wm + 6, Lm + 8];
+    var x0 = base[0], y0 = base[1], w = base[2], h = base[3], aspect = box[0] / box[1];
+    if (w / h < aspect) { var w2 = h * aspect; x0 -= (w2 - w) / 2; w = w2; } else { var h2 = w / aspect; y0 -= (h2 - h) / 2; h = h2; }
+    var r = function (v) { return Math.round(v * 100) / 100; };
+    var pa = (Wm - P.penaltyArea.width) / 2, ga = (Wm - P.goalArea.width) / 2, gp = (Wm - P.goalWidth) / 2;
+    var dy = P.penaltyArea.depth - P.penaltyMark, dx = Math.sqrt(P.arcRadius * P.arcRadius - dy * dy);
+    var B = Lm, band = Lm / 14, stripes = '';
+    for (var i = 1; i < 14; i += 2) stripes += '<rect x="0" y="' + r(i * band) + '" width="' + Wm + '" height="' + r(band) + '" fill="rgba(255,255,255,.035)"/>';
+    var marks = '<rect x="0" y="0" width="' + Wm + '" height="' + Lm + '"/>' +
+      '<path d="M0 ' + (Lm / 2) + 'H' + Wm + '"/><circle cx="' + (Wm / 2) + '" cy="' + (Lm / 2) + '" r="' + P.centreRadius + '"/>' +
+      '<rect x="' + pa + '" y="0" width="' + P.penaltyArea.width + '" height="' + P.penaltyArea.depth + '"/>' +
+      '<rect x="' + ga + '" y="0" width="' + P.goalArea.width + '" height="' + P.goalArea.depth + '"/>' +
+      '<path d="M' + r(34 - dx) + ' ' + P.penaltyArea.depth + 'A' + P.arcRadius + ' ' + P.arcRadius + ' 0 0 0 ' + r(34 + dx) + ' ' + P.penaltyArea.depth + '"/>' +
+      '<rect x="' + pa + '" y="' + (B - P.penaltyArea.depth) + '" width="' + P.penaltyArea.width + '" height="' + P.penaltyArea.depth + '"/>' +
+      '<rect x="' + ga + '" y="' + (B - P.goalArea.depth) + '" width="' + P.goalArea.width + '" height="' + P.goalArea.depth + '"/>' +
+      '<path d="M' + r(34 - dx) + ' ' + (B - P.penaltyArea.depth) + 'A' + P.arcRadius + ' ' + P.arcRadius + ' 0 0 1 ' + r(34 + dx) + ' ' + (B - P.penaltyArea.depth) + '"/>' +
+      '<path d="M1 0A1 1 0 0 1 0 1M67 0A1 1 0 0 0 68 1M0 ' + (B - 1) + 'A1 1 0 0 1 1 ' + B + 'M68 ' + (B - 1) + 'A1 1 0 0 0 67 ' + B + '"/>';
+    var spots = '<circle cx="34" cy="' + P.penaltyMark + '" r=".45"/><circle cx="34" cy="' + (B - P.penaltyMark) + '" r=".45"/><circle cx="34" cy="' + (Lm / 2) + '" r=".5"/>';
+    var goals = '<rect x="' + gp + '" y="-2" width="' + P.goalWidth + '" height="2"/><rect x="' + gp + '" y="' + B + '" width="' + P.goalWidth + '" height="2"/>';
+    var svg = '<svg class="pl pitch" viewBox="' + r(x0) + ' ' + r(y0) + ' ' + r(w) + ' ' + r(h) + '" preserveAspectRatio="xMidYMid meet" aria-hidden="true">' +
+      '<defs><linearGradient id="fp' + id + '" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#133d2d"/><stop offset=".5" stop-color="#0f3226"/><stop offset="1" stop-color="#133d2d"/></linearGradient></defs>' +
+      '<rect x="' + r(x0 - 1) + '" y="' + r(y0 - 1) + '" width="' + r(w + 2) + '" height="' + r(h + 2) + '" fill="#0b2219"/>' +
+      '<g' + (right ? ' transform="matrix(0 1 -1 0 ' + Lm + ' 0)"' : '') + '>' +
+        '<rect x="-2" y="-2" width="' + (Wm + 4) + '" height="' + (Lm + 4) + '" fill="url(#fp' + id + ')"/>' + stripes +
+        '<g fill="none" stroke="rgba(255,255,255,.6)" stroke-width="' + (lw || 2) + '">' + marks + '</g>' +
+        '<g fill="rgba(255,255,255,.7)">' + spots + '</g>' +
+        '<g fill="rgba(255,255,255,.1)" stroke="rgba(255,255,255,.7)" stroke-width="' + (lw || 2) + '">' + goals + '</g>' +
+      '</g></svg>';
+    return {
+      svg: svg,
+      at: function (s) {
+        var X = Wm * s.x / 100, Y = s.y;
+        var px = right ? Y : X, py = right ? X : Lm - Y;
+        return { left: r((px - x0) / w * 100), top: r((py - y0) / h * 100) };
+      }
+    };
+  }
+  function gloveSvg() {
+    return '<svg viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="M7.2 21.5h8.9c.9 0 1.6-.6 1.8-1.5l.6-3.1 2.4-4.5c.4-.8.1-1.7-.6-2.1-.7-.4-1.6-.2-2 .5L17 13.2V5.1c0-.9-.7-1.6-1.6-1.6S13.8 4.2 13.8 5V3.6c0-.9-.7-1.6-1.6-1.6s-1.6.7-1.6 1.6v1.1c0-.9-.7-1.6-1.6-1.6S7.4 3.8 7.4 4.7v1.8c0-.9-.7-1.6-1.6-1.6s-1.6.7-1.6 1.6v8.3c0 1.4.4 2.8 1.2 4l1.8 2.7z"/></svg>';
+  }
+  function cornerIco() { return '<svg viewBox="0 0 48 48" aria-hidden="true"><path d="M12 44V6" stroke="currentColor" stroke-width="3.4" stroke-linecap="round"/><path d="M13.5 7.5h20l-5.5 6.2 5.5 6.3h-20z" fill="currentColor"/><path d="M6 44a6 6 0 0 1 12 0" fill="none" stroke="currentColor" stroke-width="3"/></svg>'; }
+  function fkIco() { return '<svg viewBox="0 0 48 48" aria-hidden="true"><circle cx="31" cy="30" r="11" fill="none" stroke="currentColor" stroke-width="3.4"/><path d="M31 24l5 3.6-1.9 5.9h-6.2L26 27.6z" fill="currentColor"/><path d="M5 18h13M3 25h11M6 32h9" stroke="currentColor" stroke-width="3.4" stroke-linecap="round"/></svg>'; }
+  function handIco() { return '<svg viewBox="0 0 48 48" aria-hidden="true"><path fill="currentColor" d="M18 44h12c2 0 3.6-1.4 4-3.3l1.4-7 5-9.2c.8-1.6.2-3.5-1.3-4.3s-3.4-.3-4.2 1.2L32 26V10.5c0-1.7-1.4-3.1-3.1-3.1s-3.1 1.4-3.1 3.1V8c0-1.7-1.4-3.1-3.1-3.1S19.6 6.3 19.6 8v2.2c0-1.7-1.4-3.1-3.1-3.1s-3.1 1.4-3.1 3.1v3.3c0-1.7-1.4-3.1-3.1-3.1s-3.1 1.4-3.1 3.1v15.1c0 2.7.8 5.4 2.3 7.6z"/><circle cx="40" cy="9" r="6" fill="none" stroke="currentColor" stroke-width="2.6"/></svg>'; }
+  function penIco() { return '<svg viewBox="0 0 48 48" aria-hidden="true"><path d="M5 14V8h38v6" fill="none" stroke="currentColor" stroke-width="3.4" stroke-linejoin="round"/><path d="M5 8l5 6h28l5-6" fill="none" stroke="currentColor" stroke-width="2.2"/><circle cx="24" cy="34" r="6.5" fill="currentColor"/><path d="M24 22v3" stroke="currentColor" stroke-width="3" stroke-linecap="round"/></svg>'; }
+  function varIco() { return '<svg viewBox="0 0 48 30" aria-hidden="true"><rect x="3" y="3" width="42" height="24" rx="3" fill="none" stroke="currentColor" stroke-width="3.6" stroke-dasharray="6 4"/></svg>'; }
+
+  /* ================================================================ THE LINE-UP */
+  function lineupOf(side) { return (O.view && O.view.lineups && O.view.lineups[side]) || G.cleanLineup({}); }
+  function LineupScene(g) {
+    var self = this;
+    var d = g.data;
+    var el = document.createElement('div');
+    el.className = 'scene lu';
+    this.el = el;
+    this.d = d;
+    var media = null;
+    function build(side) {
+      var t = teamOf(side);
+      el.setAttribute('style', teamVars(t));
+      var cl = compLogo();
+      el.innerHTML =
+        '<div class="lu-head"><div class="lu-hbg"></div><div class="lu-hline"></div>' +
+        '<div class="lu-comp ' + (cl ? '' : 'dark') + '">' + (cl ? '<img src="' + esc(cl) + '" alt="">' : emblemSvg()) + '</div>' +
+        '<div class="lu-team"><span class="lu-flag logo"></span><b class="lu-name"></b></div>' +
+        '<div class="lu-tag"></div></div>' +
+        '<div class="lu-body">' +
+          '<div class="lu-view v-intro">' +
+            '<div class="card lu-left"><div class="lu-form"></div><div class="mini"></div><div class="coach"></div></div>' +
+            '<div class="card lu-list"><div class="rows"></div></div>' +
+            '<div class="card lu-media"><div class="mhost" style="position:absolute;left:0;top:0;width:100%;height:100%"></div><div class="plate"></div></div>' +
+          '</div>' +
+          '<div class="lu-view v-form">' +
+            '<div class="card lu-subs"><div class="card-k lu-subs-k">Substitutes</div><div class="rows"></div><div class="coach"></div></div>' +
+            '<div class="card lu-pitch"><div class="pitchwrap"></div></div>' +
+          '</div>' +
+        '</div>' +
+        '<div class="blocks"></div>';
+      media = new MediaSlot($('.mhost', el), { fade: 460 });
+      fillTeam(side);
+    }
+    function fillTeam(side) {
+      var t = teamOf(side), lu = lineupOf(side);
+      el.setAttribute('style', teamVars(t));
+      paintLogo($('.lu-flag', el), logoSpec(side), 1, 0.7, 28);
+      var nm = $('.lu-name', el); nm.textContent = t.name;
+      fitText(nm, 76, 44);
+      var label = G.formationLabel(lu);
+      $('.lu-form', el).innerHTML = esc(label).replace(/-/g, '<b>-</b>');
+      var coach = lu.coach || t.coach;
+      var cHtml = coach ? (function () { var s = splitName(coach); return '<div class="cf">' + esc(s.first) + '</div><div class="cl">' + esc(s.last) + '</div><div class="ck">HEAD COACH</div>'; })() : '';
+      $$('.coach', el).forEach(function (c) { c.innerHTML = cHtml; });
+      // the mini pitch: the eleven's numbers where the formation puts them
+      var pos = G.positionsOf(lu);
+      var mini = $('.mini', el);
+      var mp = fullPitch('up', [260, 388], 'm' + g.id, 1.6);
+      mini.innerHTML = mp.svg + lu.slots.map(function (pid, i) {
+        var p = playerOf(pid), at = mp.at(pos[i]);
+        return '<div class="md" data-pid="' + esc(pid || '') + '" style="left:' + at.left + '%;top:' + at.top + '%">' + esc(p ? p.number || '–' : '–') + '</div>';
+      }).join('');
+      // the big pitch
+      var pw = $('.pitchwrap', el);
+      var bp = fullPitch('right', [1232, 778], 'p' + g.id, 2.4);
+      pw.innerHTML = bp.svg + lu.slots.map(function (pid, i) {
+        var p = playerOf(pid), s = pos[i], at = bp.at(s);
+        if (!p) return '';
+        var face = p.photo && !O.broken[p.photo] ? '<img src="' + esc(p.photo) + '" alt="">' : '<b class="num">' + esc(p.number || '') + '</b>';
+        var mark = lu.captainId === pid ? '<i class="pcap2 badge-c">C</i>' : (p.position === 'GK' || s.role === 'GK' ? '<i class="pgk2">' + gloveSvg() + '</i>' : '');
+        return '<div class="pm" data-pid="' + esc(pid) + '" data-line="' + s.line + '" style="left:' + at.left + '%;top:' + at.top + '%">' +
+          '<div class="pf2">' + face + '</div>' + (p.photo ? '<div class="pno2 num">' + esc(p.number || '') + '</div>' : '') + mark +
+          '<div class="pnm"><span>' + esc(p.display || splitName(p.name).last) + '</span></div></div>';
+      }).join('');
+      fillLists(side);
+    }
+    function rowHtml(pid, lu) {
+      var p = playerOf(pid);
+      if (!p) return '';
+      var x = '';
+      if (lu.captainId === pid) x = '<span class="badge-c">C</span>';
+      else if (p.position === 'GK') x = '<span class="gk">' + gloveSvg() + '</span>';
+      return '<div class="row" data-pid="' + esc(pid) + '"><span class="rn num">' + esc(p.number || '') + '</span><span class="rnm">' + esc(p.name) + '</span><span class="rx">' + x + '</span></div>';
+    }
+    function fillLists(side) {
+      var lu = lineupOf(side);
+      var order = G.orderOf(lu, self.d.list);
+      var listRows = $('.lu-list .rows', el);
+      listRows.innerHTML = '<div class="hl"></div>' + order.map(function (pid) { return rowHtml(pid, lu); }).join('');
+      // more than 11 substitutes: rows tighten so the list still fits
+      var n = order.length, rh = n > 12 ? Math.max(44, Math.floor(790 / n)) : 64;
+      $$('.row', listRows).forEach(function (r) { r.style.height = rh + 'px'; });
+      $('.hl', listRows).style.height = (rh - 4) + 'px';
+      var subsRows = $('.lu-subs .rows', el);
+      var subs = G.orderOf(lu, 'subs');
+      subsRows.innerHTML = '<div class="hl"></div>' + subs.map(function (pid) { return rowHtml(pid, lu); }).join('');
+      var sh = subs.length > 13 ? Math.max(34, Math.floor(600 / subs.length)) : 46;
+      $$('.row', subsRows).forEach(function (r) { r.style.height = sh + 'px'; });
+      $('.hl', subsRows).style.height = (sh - 2) + 'px';
+      $$('.rnm', el).forEach(function (r) { fitText(r, parseFloat(getComputedStyle(r).fontSize), 24); });
+      $('.lu-tag', el).textContent = tagOf(self.d);
+    }
+    function tagOf(d) { return d.view === 'formation' ? 'FORMATION ' + G.formationLabel(lineupOf(d.team)) : d.list === 'subs' ? 'SUBSTITUTES' : 'STARTING XI'; }
+    function viewEls(view) { return view === 'formation' ? $('.v-form', el) : $('.v-intro', el); }
+    function showView(view) {
+      $('.v-intro', el).style.display = view === 'formation' ? 'none' : '';
+      $('.v-form', el).style.display = view === 'formation' ? '' : 'none';
+    }
+    // the selection: highlight bar, mini pitch, big pitch, plate, media
+    function select(animate) {
+      var pid = self.d.playerId, p = playerOf(pid);
+      var lu = lineupOf(self.d.team);
+      var listRows = $('.lu-list .rows', el), subsRows = $('.lu-subs .rows', el);
+      [listRows, subsRows].forEach(function (rows) {
+        var hl = $('.hl', rows), row = pid ? rows.querySelector('.row[data-pid="' + pid + '"]') : null;
+        $$('.row', rows).forEach(function (r) { r.classList.toggle('sel', r === row); });
+        if (!row) { hl.style.opacity = '0'; return; }
+        var y = row.offsetTop + 2;
+        var wasHidden = hl.style.opacity !== '1';
+        hl.style.opacity = '1';
+        if (animate && !wasHidden && hl._y != null && hl._y !== y) {
+          hl.animate([{ transform: 'translateY(' + (hl._y - y) + 'px)' }, { transform: 'none' }], { duration: 380 * speed(), easing: EASE.io });
+        }
+        hl.style.top = y + 'px'; hl._y = y;
+      });
+      $$('.md', el).forEach(function (m) { m.classList.toggle('sel', !!pid && m.getAttribute('data-pid') === pid); });
+      $$('.pm', el).forEach(function (m) { m.classList.toggle('sel', !!pid && m.getAttribute('data-pid') === pid); });
+      var plate = $('.plate', el);
+      if (p) {
+        var sn = splitName(p.name);
+        var cap = lu.captainId === p.playerId ? '<span class="pcap badge-c">C</span>' : '';
+        var pos = p.position ? (G.POSITIONS[p.position] || p.position) : '';
+        var html = '<span class="pno num">' + esc(p.number || '') + '</span><div class="pt"><div class="pf">' + esc(sn.first) + '</div><div class="pl">' + esc(sn.last) + cap + '</div>' + (pos ? '<div class="pp">' + esc(pos) + '</div>' : '') + '</div>';
+        if (plate._h !== html) {
+          plate._h = html;
+          if (animate) {
+            var a = plate.animate([{ opacity: 1, transform: 'none' }, { opacity: 0, transform: 'translateY(16px)' }], { duration: 180 * speed(), easing: EASE.in, fill: 'forwards' });
+            a.onfinish = function () { plate.innerHTML = html; a.cancel(); fitText($('.pl', plate), 74, 44); plate.animate(fadeUp(22), { duration: 420 * speed(), easing: EASE.out }); };
+          } else { plate.innerHTML = html; fitText($('.pl', plate), 74, 44); }
+        }
+      } else { plate.innerHTML = ''; plate._h = ''; }
+      if (self.d.view !== 'formation') {
+        var shown = media.show(p, 'auto', self.d.video, teamOf(self.d.team));
+        // the next player's video loads while this one plays
+        var order = G.orderOf(lu, self.d.list), i = order.indexOf(pid);
+        var next = playerOf(order[i + 1]);
+        if (next) setTimeout(function () { if (media) media.preload(next); }, 900);
+        return shown;
+      }
+      return Promise.resolve();
+    }
+    // Layers in the brand and team colours sweep across the body: they
+    // cover it (cover=true) — the accent first, the team's colour, then its
+    // dark — and sweep on to uncover it, the dark leaving first. Each call
+    // replaces the last one's animations, so a finished cover never shows
+    // again while the next step waits. Reduced motion: the body fades.
+    function blocks(cover, colors) {
+      var host = $('.blocks', el);
+      (host._a || []).forEach(function (a) { try { if (a) a.cancel(); } catch (e) { /* gone */ } });
+      if (RM) {
+        var body = $('.lu-body', el);
+        host._a = [A(body, cover ? [{ opacity: 1 }, { opacity: 0 }] : [{ opacity: 0 }, { opacity: 1 }], 220, 0, EASE.io, 'both')];
+        return host._a.slice();
+      }
+      if (!host.children.length) host.innerHTML = '<i></i><i></i><i></i>';
+      var layers = $$('i', host), n = layers.length;
+      layers.forEach(function (b, k) { b.style.background = colors[k % colors.length]; });
+      host._a = layers.map(function (b, k) {
+        if (cover) return A(b, [{ transform: 'translateX(-101%)' }, { transform: 'none' }], 480 - k * 40, k * 70, 'cubic-bezier(.45,0,.15,1)', 'both');
+        return A(b, [{ transform: 'none' }, { transform: 'translateX(101%)' }], 520, (n - 1 - k) * 70, 'cubic-bezier(.4,0,.2,1)', 'both');
+      });
+      return host._a.slice();
+    }
+    function palette(side) {
+      var t = teamOf(side);
+      var acc = getComputedStyle(document.documentElement).getPropertyValue('--acc').trim() || '#22d3a6';
+      return [acc, t.color, shade(t.color, -0.72)];
+    }
+    function rowsIn(rowsEl, delay) {
+      return $$('.row', rowsEl).map(function (r, i) { return A(r, [{ opacity: 0, transform: 'translateX(-24px)' }, { opacity: 1, transform: 'none' }], 420, delay + i * 45); });
+    }
+    function pitchIn(delay) {
+      return $$('.pm', el).map(function (m) { var line = +m.getAttribute('data-line') || 0; return A(m, [{ opacity: 0, transform: 'translateY(26px) scale(.7)' }, { opacity: 1, transform: 'none' }], 480, delay + line * 120 + Math.random() * 60); });
+    }
+    this.mount = function () {
+      el.style.visibility = 'hidden';
+      $('#gfx').appendChild(el);
+      build(self.d.team);
+      showView(self.d.view);
+    };
+    this.enter = function () {
+      el.style.visibility = '';
+      var list = [];
+      var head = $('.lu-head', el);
+      list.push(A($('.lu-hbg', el), [{ transform: 'scaleX(0)' }, { transform: 'scaleX(1)' }], 620, 0, EASE.io));
+      list.push(A($('.lu-hline', el), [{ transform: 'scaleX(0)' }, { transform: 'scaleX(1)' }], 700, 220, EASE.io));
+      list.push(A($('.lu-team', el), fadeUp(20), 520, 420), A($('.lu-comp', el), [{ opacity: 0, transform: 'scale(.6)' }, { opacity: 1, transform: 'none' }], 520, 480), A($('.lu-tag', el), [{ opacity: 0, transform: 'translateX(24px)' }, { opacity: 1, transform: 'none' }], 520, 560));
+      var cover = blocks(true, palette(self.d.team));
+      var body = $('.lu-body', el);
+      body.style.visibility = 'hidden';
+      var all = list.concat(cover);
+      return settled(cover).then(function () {
+        body.style.visibility = '';
+        var p = select(false);
+        var uncover = blocks(false, palette(self.d.team));
+        var v = viewEls(self.d.view);
+        var more = [];
+        if (self.d.view === 'formation') more = more.concat(rowsIn($('.lu-subs .rows', el), 260), pitchIn(260));
+        else {
+          more = more.concat(rowsIn($('.lu-list .rows', el), 260));
+          more = more.concat($$('.md', el).map(function (m, i) { return A(m, [{ opacity: 0, transform: 'scale(.4)' }, { opacity: 1, transform: 'none' }], 360, 300 + i * 40); }));
+          more.push(A($('.lu-form', el), fadeUp(16), 420, 240), A($('.plate', el), fadeUp(30), 520, 520));
+        }
+        more.push(A($('.lu-subs-k', el), fadeUp(10), 400, 200));
+        $$('.coach', v).forEach(function (c) { more.push(A(c, fadeUp(14), 460, 600)); });
+        return Promise.all([done(uncover.concat(more)), within(p, 2500)]);
+      }).then(function () { return done(all); });
+    };
+    this.exit = function () {
+      // the mirror of the entrance: the layers cover the body, sweep on and
+      // take it with them, then the header closes to its centre
+      if (media) media.control({ state: 'pause', nonce: media.nonce, loop: true, sound: false });
+      var cover = blocks(true, palette(self.d.team));
+      return settled(cover).then(function () {
+        $('.lu-body', el).style.visibility = 'hidden';
+        var out = blocks(false, palette(self.d.team)).concat([
+          X($('.lu-team', el), [{ opacity: 1, transform: 'none' }, { opacity: 0, transform: 'translateY(-14px)' }], 280, 60), X($('.lu-tag', el), [{ opacity: 1 }, { opacity: 0 }], 240, 60), X($('.lu-comp', el), [{ opacity: 1, transform: 'none' }, { opacity: 0, transform: 'scale(.6)' }], 260, 40),
+          X($('.lu-hline', el), [{ transform: 'scaleX(1)' }, { transform: 'scaleX(0)' }], 420, 300, EASE.io),
+          X($('.lu-hbg', el), [{ transform: 'scaleX(1)' }, { transform: 'scaleX(0)' }], 480, 380, EASE.io)
+        ]);
+        return settled(out);
+      });
+    };
+    // the graphic changes in place: another team (the colour blocks), the other
+    // view (formation ⇄ player intro), another player, the video controls
+    this.update = function (g2) {
+      var nd = g2.data, od = self.d;
+      self.d = nd;
+      if (nd.team !== od.team) {
+        if (media) media.control({ state: 'pause', nonce: media.nonce, loop: true, sound: false });
+        var cover = blocks(true, palette(nd.team));
+        var nameOut = X($('.lu-team', el), [{ opacity: 1, transform: 'none' }, { opacity: 0, transform: 'translateY(-16px)' }], 260, 220);
+        return settled(cover.concat([nameOut])).then(function () {
+          fillTeam(nd.team); showView(nd.view);
+          try { nameOut.cancel(); } catch (e) { /* gone */ }
+          var head = [A($('.lu-team', el), fadeUp(18), 460, 0)];
+          var p = select(false);
+          var uncover = blocks(false, palette(nd.team));
+          var more = nd.view === 'formation' ? rowsIn($('.lu-subs .rows', el), 200).concat(pitchIn(200)) : rowsIn($('.lu-list .rows', el), 200);
+          return Promise.all([done(head.concat(uncover, more)), within(p, 2500)]);
+        }).then(function () { return done(cover); });
+      }
+      if (nd.view !== od.view || nd.list !== od.list) {
+        var from = viewEls(od.view), to = viewEls(nd.view);
+        if (nd.list !== od.list) fillLists(nd.team);
+        $('.lu-tag', el).textContent = tagOf(nd);
+        if (nd.view === od.view) {
+          // the other list in the same view: its rows cascade in
+          var p0 = select(false);
+          return Promise.all([done(rowsIn($('.lu-list .rows', el), 0)), within(p0, 2500)]);
+        }
+        // the cards of one view slide away, the other view's slide in (layers only)
+        var outA = $$('.card', from).map(function (c, i) { return X(c, [{ opacity: 1, transform: 'none' }, { opacity: 0, transform: 'translateX(-70px)' }], 380, i * 70, EASE.in); });
+        return settled(outA).then(function () {
+          showView(nd.view);
+          from.style.display = 'none';
+          done(outA);
+          if (nd.view === 'formation' && media) media.control({ state: 'pause', nonce: media.nonce, loop: true, sound: false });
+          var p = select(false);
+          var inA = $$('.card', to).map(function (c, i) { return A(c, [{ opacity: 0, transform: 'translateX(90px)' }, { opacity: 1, transform: 'none' }], 560, i * 90, EASE.out); });
+          var more = nd.view === 'formation' ? rowsIn($('.lu-subs .rows', el), 320).concat(pitchIn(380)) : rowsIn($('.lu-list .rows', el), 300).concat([A($('.plate', el), fadeUp(30), 520, 420)]);
+          return Promise.all([done(inA.concat(more)), within(p, 2500)]);
+        });
+      }
+      if (nd.playerId !== od.playerId) return within(select(true), 2500);
+      if (JSON.stringify(nd.video) !== JSON.stringify(od.video) && media) media.control(nd.video);
+      return Promise.resolve();
+    };
+    this.refresh = function () {   // the match data changed (a rename, a new video, another line-up)
+      fillTeam(self.d.team); showView(self.d.view);
+      media.playerId = null;
+      return select(false);
+    };
+    this.media = function () { return media ? { state: media.state, playerId: media.playerId } : null; };
+    this.logos = function () { paintLogo($('.lu-flag', el), logoSpec(self.d.team), 1, 0.7, 28); };
+    this.destroy = function () { if (media) media.destroy(); if (el.parentNode) el.parentNode.removeChild(el); };
+  }
+
+  /* ================================================================ SET PIECES */
+  function idBlock(p, t, d, faceW, faceH) {
+    var sn = splitName(p ? p.name : '');
+    return '<div class="sp-face" style="width:' + faceW + 'px;height:' + faceH + 'px"></div>' +
+      '<div class="sp-txt">' +
+        (p && p.number ? '<div class="sp-no num">' + esc(p.number) + '</div>' : '') +
+        (p ? '<div class="sp-fn">' + esc(sn.first) + '</div><div class="sp-ln">' + esc(sn.last) + '</div>' : '<div class="sp-ln">' + esc(t.name) + '</div>') +
+        '<div class="sp-team">' + flagHtml(t, 'tf') + '<span>' + esc(t.name) + '</span></div>' +
+      '</div>';
+  }
+  function fixTeamFlags(root) {
+    $$('.logo[data-side]', root).forEach(function (f) { paintLogo(f, logoSpec(f.getAttribute('data-side')), 1, 0.74, 13); });
+  }
+  // which way a delivery travels on the board → the way its line is revealed
+  function dirOf(a, b) { var dx = b.x - a.x, dy = b.y - a.y; return Math.abs(dx) >= Math.abs(dy) ? { axis: 'x', d: dx >= 0 ? 1 : -1 } : { axis: 'y', d: dy >= 0 ? 1 : -1 }; }
+  // a curved arrow between two pitch points (metres) — the delivery the operator chose
+  function curve(a, b, bend, cls) {
+    var mx = (a.x + b.x) / 2, my = (a.y + b.y) / 2;
+    var dx = b.x - a.x, dy = b.y - a.y, len = Math.sqrt(dx * dx + dy * dy) || 1;
+    var cx = mx - dy / len * bend, cy = my + dx / len * bend;
+    return '<path class="' + (cls || 'traj') + '" d="M' + a.x + ' ' + a.y + 'Q' + cx + ' ' + cy + ' ' + b.x + ' ' + b.y + '" fill="none" style="stroke:var(--acc)" stroke-width="5" stroke-linecap="round" vector-effect="non-scaling-stroke"/>';
+  }
+  function markerSvg(m, t, o) {
+    var col = m.side === 'def' ? o.color : t.color, ink = m.side === 'def' ? o.ink : t.ink;
+    return '<g class="mk"><circle cx="' + m.x + '" cy="' + m.y + '" r="1.25" fill="' + col + '" stroke="#fff" stroke-width="2" vector-effect="non-scaling-stroke"/>' +
+      (m.n ? '<text x="' + m.x + '" y="' + (m.y + 0.62) + '" text-anchor="middle" font-size="1.65" font-weight="800" fill="' + ink + '" font-family="Barlow Condensed,Arial Narrow,sans-serif">' + esc(m.n) + '</text>' : '') + '</g>';
+  }
+  // the goal seen from the field (7.32 × 2.44 m), the corner a free kick is aimed at marked
+  function goalFace(t) {
+    var right = t === 'tr' || t === 'br', low = t === 'bl' || t === 'br';
+    var cx = right ? P.goalWidth - 0.95 : 0.95, cy = low ? 2.44 - 0.6 : 0.6;
+    var net = '';
+    for (var x = 0.61; x < P.goalWidth; x += 0.61) net += 'M' + x.toFixed(2) + ' 0V2.44';
+    for (var y = 0.61; y < 2.44; y += 0.61) net += 'M0 ' + y.toFixed(2) + 'H' + P.goalWidth;
+    return '<div class="gface"><svg class="pitch" viewBox="-0.4 -0.3 8.12 2.9" preserveAspectRatio="xMidYMid meet" aria-hidden="true">' +
+      '<path d="' + net + '" stroke="rgba(255,255,255,.16)" stroke-width="1" fill="none"/>' +
+      '<path d="M-0.4 2.44H7.72" stroke="rgba(255,255,255,.45)" stroke-width="1.5"/>' +
+      '<path d="M0 2.44V0H' + P.goalWidth + 'V2.44" fill="none" stroke="#fff" stroke-width="3.2" stroke-linejoin="round"/>' +
+      '</svg><svg class="pitch gtl" viewBox="-0.4 -0.3 8.12 2.9" preserveAspectRatio="xMidYMid meet" aria-hidden="true">' +
+      '<circle cx="' + cx.toFixed(2) + '" cy="' + cy.toFixed(2) + '" r=".46" style="fill:var(--acc)" fill-opacity=".9"/></svg></div>';
+  }
+  var CORNER_SPOTS = {
+    near: function (s) { return { x: s === 'L' ? 30.2 : 37.8, y: 2.6 }; }, far: function (s) { return { x: s === 'L' ? 39.2 : 28.8, y: 4.2 }; },
+    central: function () { return { x: 34, y: 3.6 }; }, spot: function () { return { x: 34, y: 11 }; }, edge: function () { return { x: 34, y: 19.5 }; },
+    short: function (s) { return { x: s === 'L' ? 6 : 62, y: 5.5 }; }
+  };
+  function SetPiece(g) {
+    var self = this, d = g.data;
+    this.d = d;
+    var el = document.createElement('div');
+    el.className = 'scene sp sp-' + g.scene;
+    this.el = el;
+    var media = null;
+    var W, H;
+    function teams() { var t = teamOf(d.team), o = teamOf(G.other(d.team)); return { t: t, o: o }; }
+    function render() {
+      var T = teams(), t = T.t, o = T.o;
+      el.setAttribute('style', teamVars(t) + '--oc:' + o.color + ';');
+      var time = d.time ? '<span class="sp-time num">' + esc(d.time) + '</span>' : '';
+      if (g.scene === 'corner') {
+        W = 1180; H = 356;
+        var taker = playerOf(d.takerId), target = playerOf(d.targetId);
+        var cx = d.side === 'R' ? 67.3 : 0.7;
+        var ball = { x: cx, y: 0.7 };
+        var tz = d.target && CORNER_SPOTS[d.target] ? CORNER_SPOTS[d.target](d.side) : null;
+        var extra = {
+          cz: '<g class="cz"><path d="' + (d.side === 'R' ? 'M68 0V10.15A10.15 10.15 0 0 1 57.85 0Z' : 'M0 0H10.15A10.15 10.15 0 0 1 0 10.15Z') + '" style="fill:var(--acc)" fill-opacity=".16"/>' +
+            '<path d="' + (d.side === 'R' ? 'M57.85 0A10.15 10.15 0 0 0 68 10.15' : 'M10.15 0A10.15 10.15 0 0 1 0 10.15') + '" fill="none" style="stroke:var(--acc)" stroke-width="2" stroke-dasharray="6 5" vector-effect="non-scaling-stroke"/>' +
+            '<path d="' + (d.side === 'R' ? 'M67 0A1 1 0 0 0 68 1' : 'M1 0A1 1 0 0 1 0 1') + '" fill="none" style="stroke:var(--acc)" stroke-width="5" vector-effect="non-scaling-stroke"/></g>',
+          mk: (d.markers || []).map(function (m) { return markerSvg(m, t, o); }).join(''),
+          tz: tz ? '<g class="tz"><ellipse cx="' + tz.x + '" cy="' + tz.y + '" rx="3.4" ry="2.4" style="fill:var(--acc);stroke:var(--acc)" fill-opacity=".22" stroke-width="2" vector-effect="non-scaling-stroke"/></g>' : '',
+          traj: tz && d.trajectory ? curve(ball, tz, d.side === 'R' ? -5 : 5) : '',
+          ball: '<g class="ball"><circle cx="' + ball.x + '" cy="' + ball.y + '" r=".95" fill="#fff" stroke="#0b1017" stroke-width="1.2" vector-effect="non-scaling-stroke"/></g>'
+        };
+        self.trajDir = tz ? dirOf(ball, tz) : null;
+        el.innerHTML = '<div class="sp-bgw"><div class="sp-bg"></div></div>' +
+          '<div class="sp-title"><div class="sp-tblock"><span class="ico">' + cornerIco() + '</span></div><div class="sp-tt"><span class="sp-tti">Corner <em>kick</em></span></div>' + time + '</div>' +
+          '<div class="sp-who">' + idBlock(taker, t, d, 196, 228) + '</div>' +
+          '<div class="boardw" style="left:612px;top:20px;width:548px;height:316px"><div class="board">' + endSvg([-4, -4, 76, 30], [548, 316], extra, g.id) +
+          '<div class="bcap">' + esc(d.side === 'R' ? 'Right corner' : 'Left corner') + (tz ? ' · ' + esc(G.CORNER_TARGETS[d.target]) : '') + (target ? ' · ' + esc(target.display || splitName(target.name).last) : '') + '</div></div></div>';
+      } else if (g.scene === 'freekick') {
+        W = 1236; H = 372;
+        var taker2 = playerOf(d.takerId), target2 = playerOf(d.targetId);
+        var b = d.ball || G.zoneSpot(d.zone, d.distance);
+        var dist = d.distance != null ? d.distance : G.distanceToGoal(b);
+        var goal = { x: 34, y: 0 };
+        var vx = goal.x - b.x, vy = goal.y - b.y, vl = Math.sqrt(vx * vx + vy * vy) || 1;
+        var ux = vx / vl, uy = vy / vl, wd = Math.min(P.wallDistance, vl - 1);
+        var wc = { x: b.x + ux * wd, y: b.y + uy * wd };
+        var wall = '';
+        for (var i = 0; i < d.wall; i++) {
+          var off = (i - (d.wall - 1) / 2) * 1.15;
+          var wx = wc.x - uy * off, wy = wc.y + ux * off;
+          wall += '<g class="wl"><circle cx="' + wx.toFixed(2) + '" cy="' + wy.toFixed(2) + '" r=".58" fill="' + o.color + '" stroke="#fff" stroke-width="1.8"/></g>';
+        }
+        var gx = { tl: 31.2, bl: 31.2, tr: 36.8, br: 36.8 };
+        var tgt = d.target ? (gx[d.target] != null ? { x: gx[d.target], y: 0.2 } : d.target === 'far' ? { x: b.x < 34 ? 40 : 28, y: 4.5 } : d.target === 'near' ? { x: b.x < 34 ? 29 : 39, y: 3.5 } : { x: 34, y: 8 }) : null;
+        var depth = Math.max(30, Math.min(52.5, b.y + 9));
+        var extra2 = {
+          rng: '<g class="rng"><circle cx="' + b.x + '" cy="' + b.y + '" r="' + P.wallDistance + '" fill="none" stroke="rgba(255,255,255,.35)" stroke-width="1.6" stroke-dasharray="5 6" vector-effect="non-scaling-stroke"/></g>',
+          dist: '<g class="dist"><path d="M' + b.x + ' ' + b.y + 'L34 0" stroke="rgba(255,255,255,.55)" stroke-width="1.6" stroke-dasharray="3 5" vector-effect="non-scaling-stroke"/></g>',
+          mk: (d.markers || []).map(function (m) { return markerSvg(m, t, o); }).join(''),
+          wl: wall,
+          traj: tgt && d.trajectory ? curve(b, tgt, b.x < 34 ? -4 : 4) : '',
+          tz: tgt ? '<g class="tz"><circle cx="' + tgt.x + '" cy="' + tgt.y + '" r="1.6" style="fill:var(--acc);stroke:var(--acc)" fill-opacity=".3" stroke-width="2" vector-effect="non-scaling-stroke"/></g>' : '',
+          ball: '<g class="ball"><circle cx="' + b.x + '" cy="' + b.y + '" r=".95" fill="#fff" stroke="#0b1017" stroke-width="1.2" vector-effect="non-scaling-stroke"/></g>'
+        };
+        self.trajDir = tgt ? dirOf(b, tgt) : null;
+        var kindChip = d.kind === 'indirect' ? '<span class="chip dark bkind">Indirect</span>' : '<span class="chip acc bkind">Direct</span>';
+        var face4 = gx[d.target] != null ? goalFace(d.target) : '';
+        el.innerHTML = '<div class="sp-bgw"><div class="sp-bg"></div></div>' +
+          '<div class="sp-title"><div class="sp-tblock"><span class="ico">' + fkIco() + '</span></div><div class="sp-tt"><span class="sp-tti">Free <em>kick</em></span></div>' + time + '</div>' +
+          '<div class="sp-who">' + idBlock(taker2, t, d, 196, 228) + '</div>' +
+          '<div class="boardw" style="left:620px;top:20px;width:596px;height:332px"><div class="board">' + endSvg([-4, -4, 76, depth + 4], [596, 332], extra2, g.id) + kindChip + face4 +
+          '<div class="bcap">' + (dist != null ? '<b style="color:var(--acc);font-size:30px;letter-spacing:.02em">' + esc(dist) + ' m</b> from goal' : '') + (d.wall ? ' · Wall of ' + esc(d.wall) : '') + (target2 ? ' · ' + esc(target2.display || splitName(target2.name).last) : '') + '</div></div></div>';
+      } else if (g.scene === 'handball') {
+        W = 1080; H = 336;
+        var pl = playerOf(d.playerId);
+        var dec = d.decision === 'penalty' ? '<div class="v pen">Penalty kick</div>' : '<div class="v">Direct free kick</div>';
+        var varChip = d['var'] && d['var'] !== 'none' ? '<div class="hb-var" style="top:212px"><span class="chip dark var-' + esc(d['var']) + '"><span class="ico" style="width:40px;height:26px;margin-right:12px">' + varIco() + '</span>' + esc(G.VAR[d['var']]) + '</span></div>' : '';
+        var card = d.card && d.card !== 'none' ? '<div class="hb-card ' + esc(d.card) + '" style="left:964px;top:96px"></div>' : '';
+        el.innerHTML = '<div class="sp-bgw"><div class="sp-bg"></div></div>' +
+          '<div class="sp-title"><div class="sp-tblock"><span class="ico">' + handIco() + '</span></div><div class="sp-tt"><span class="sp-tti">Hand<em>ball</em></span></div>' + time + '</div>' +
+          '<div class="sp-who">' + idBlock(pl, t, d, 160, 176) + '</div>' +
+          '<div class="hb-dec"><div class="k">Referee decision</div>' + dec + '</div>' + varChip + card;
+      } else if (g.scene === 'penalty') {
+        W = 1500; H = 380;
+        var tk = playerOf(d.takerId), kp = playerOf(d.keeperId);
+        var extra3 = {
+          kp: '<g class="kp"><rect x="31.6" y="-.35" width="4.8" height=".9" rx=".45" fill="' + o.color + '" stroke="#fff" stroke-width="1.6" vector-effect="non-scaling-stroke"/></g>',
+          ball: '<g class="ball"><circle cx="34" cy="' + P.penaltyMark + '" r=".75" fill="#fff" stroke="#0b1017" stroke-width="1.2" vector-effect="non-scaling-stroke"/></g>'
+        };
+        var ksn = splitName(kp ? kp.name : '');
+        el.innerHTML = '<div class="sp-bgw"><div class="sp-bg"></div></div>' +
+          '<div class="sp-title"><div class="sp-tblock"><span class="ico">' + penIco() + '</span></div><div class="sp-tt"><span class="sp-tti">Penalty</span></div>' + time + '</div>' +
+          '<div class="pk-side left" style="left:28px"><div class="sp-who" style="left:0;top:0">' + idBlock(tk, t, d, 168, 196) + '</div></div>' +
+          '<div class="boardw" style="left:552px;top:20px;width:396px;height:340px"><div class="board">' + endSvg([10, -4, 48, 26], [396, 340], extra3, g.id) + '<div class="bcap">11 m · penalty mark</div></div></div>' +
+          '<div class="pk-side right" style="left:972px;width:500px">' +
+            (kp ? '<div style="position:absolute;right:0;top:0;display:flex;flex-direction:row-reverse;align-items:flex-start"><div class="sp-face kface" style="width:168px;height:196px;box-shadow:0 0 0 3px var(--oc),0 14px 28px -14px rgba(0,0,0,.95)"></div>' +
+              '<div class="sp-txt" style="margin:0 26px 0 0;text-align:right;width:300px"><div class="k" style="font-size:20px;font-weight:700;letter-spacing:.2em;color:rgba(255,255,255,.65)">GOALKEEPER</div>' +
+              (kp.number ? '<div class="sp-no num" style="color:#fff;margin-top:6px">' + esc(kp.number) + '</div>' : '') + '<div class="sp-fn">' + esc(ksn.first) + '</div><div class="sp-ln">' + esc(ksn.last) + '</div>' +
+              '<div class="sp-team" style="justify-content:flex-end">' + flagHtml(o, 'tf') + '<span>' + esc(o.name) + '</span></div></div></div>' : '') +
+          '</div>' +
+          '<div class="pk-stamp" style="left:552px;width:396px;top:226px;height:110px">' + (d.outcome ? '<b class="' + esc(d.outcome) + '">' + esc(G.OUTCOMES[d.outcome]) + '</b>' : '') + '</div>';
+      }
+      el.style.width = W + 'px'; el.style.height = H + 'px';
+      el.style.top = (1080 - 70 - H) + 'px';
+      fixTeamFlags(el);
+      $$('.sp-ln', el).forEach(function (n) { fitText(n, 52, 32); });
+      $$('.sp-team span', el).forEach(function (n) { fitText(n, 24, 17); });
+      var face = $('.sp-face', el);
+      if (media) media.destroy();
+      media = null;
+      if (face) {
+        var who = g.scene === 'handball' ? playerOf(d.playerId) : playerOf(d.takerId);
+        if (who || d.media !== 'none') {
+          media = new MediaSlot(face, { fade: 300 });
+          media.show(who, d.media, { state: 'play', loop: true, sound: false, nonce: 0 }, t);
+        }
+      }
+      var kf = $('.kface', el);
+      if (self.km) self.km.destroy();
+      self.km = null;
+      if (kf) { self.km = new MediaSlot(kf, { fade: 300 }); self.km.show(playerOf(d.keeperId), d.media, { state: 'play', loop: true, sound: false, nonce: 0 }, teams().o); }
+    }
+    this.mount = function () { el.style.visibility = 'hidden'; $('#gfx').appendChild(el); render(); };
+    this.enter = function () {
+      el.style.visibility = '';
+      var list = [], span = W + 120;
+      // the panel is revealed left to right: its window slides on, the panel itself stays put
+      list.push(A($('.sp-bgw', el), [{ transform: T(-span, 0) }, { transform: 'none' }], 640, 0, EASE.io), A($('.sp-bg', el), [{ transform: T(span, 0) }, { transform: 'none' }], 640, 0, EASE.io));
+      list.push(A($('.sp-tblock', el), [{ transform: 'scaleY(0)' }, { transform: 'none' }], 420, 200, EASE.out));
+      list.push(A($('.sp-tblock .ico', el), [{ opacity: 0, transform: 'scale(.5) rotate(-20deg)' }, { opacity: 1, transform: 'none' }], 520, 380));
+      list = list.concat(wipe($('.sp-tt', el), 1, true, 560, 320, EASE.out));
+      list.push(A($('.sp-time', el), [{ opacity: 0, transform: 'translateY(-14px)' }, { opacity: 1, transform: 'none' }], 420, 620));
+      list.push(A($('.bkind', el), [{ opacity: 0, transform: 'translateY(-10px)' }, { opacity: 1, transform: 'none' }], 420, 900));
+      list.push(A($('.gface', el), [{ opacity: 0, transform: 'translateY(-10px)' }, { opacity: 1, transform: 'none' }], 420, 1350));
+      list.push(A($('.gface .gtl', el), [{ opacity: 0 }, { opacity: 1 }, { opacity: 0.35 }, { opacity: 1 }], 900, 1700, EASE.soft));
+      list = list.concat($$('.sp-face', el).map(function (f, i) { return A(f, [{ opacity: 0, transform: 'translateY(26px) scale(.92)' }, { opacity: 1, transform: 'none' }], 560, 420 + i * 300); }));
+      list = list.concat($$('.sp-txt > *', el).map(function (x, i) { return A(x, [{ opacity: 0, transform: 'translateX(-22px)' }, { opacity: 1, transform: 'none' }], 480, 520 + i * 70); }));
+      if ($('.boardw', el)) {
+        // the board drops open, its lines sweep in, then each part of the drawing is a layer that fades or moves in
+        list = list.concat(wipe($('.boardw', el), 1, true, 620, 260, EASE.io, 'y'), wipe($('.lyw-lines', el), 1, true, 900, 420, EASE.io, 'y'));
+        var L = function (k) { return $('.ly-' + k, el); };
+        if (L('cz')) list.push(A(L('cz'), [{ opacity: 0 }, { opacity: 1 }, { opacity: 0.55 }, { opacity: 1 }], 900, 900, EASE.soft));
+        if (L('rng')) list.push(A(L('rng'), [{ opacity: 0 }, { opacity: 1 }], 500, 1150));
+        if (L('dist')) list.push(A(L('dist'), [{ opacity: 0 }, { opacity: 1 }], 500, 1250));
+        if (L('kp')) list.push(A(L('kp'), [{ opacity: 0 }, { opacity: 1 }], 400, 1100));
+        if (L('ball')) {
+          var bfrom = g.scene === 'corner' ? T(d.side === 'R' ? 26 : -26, -26) : T(0, -30);
+          list.push(A(L('ball'), [{ opacity: 0, transform: bfrom }, { opacity: 1, transform: 'none' }], 620, g.scene === 'penalty' ? 1000 : 1050, EASE.out));
+        }
+        if (L('wl')) list.push(A(L('wl'), [{ opacity: 0, transform: 'translateY(-10px)' }, { opacity: 1, transform: 'none' }], 420, 1250));
+        if (L('mk')) list.push(A(L('mk'), [{ opacity: 0 }, { opacity: 1 }], 420, 1300));
+        if (L('tz')) list.push(A(L('tz'), [{ opacity: 0 }, { opacity: 1 }], 420, 1500));
+        var td = self.trajDir;
+        if (td) list = list.concat(wipe($('.lyw-traj', el), td.d, true, 820, 1550, EASE.io, td.axis));
+      }
+      var dec = $('.hb-dec', el); if (dec) list = list.concat($$('*', dec).map(function (x, i) { return A(x, fadeUp(18), 480, 760 + i * 120); }));
+      var hv = $('.hb-var', el); if (hv) list.push(A(hv, [{ opacity: 0, transform: 'translateX(-18px)' }, { opacity: 1, transform: 'none' }], 480, 1050));
+      var card = $('.hb-card', el); if (card) list.push(A(card, [{ opacity: 0, transform: 'perspective(600px) rotateY(-90deg) translateY(12px)' }, { opacity: 1, transform: 'perspective(600px) rotateY(0deg)' }], 700, 1150, EASE.out));
+      $$('.pk-side.right > div', el).forEach(function (x) { list.push(A(x, [{ opacity: 0, transform: 'translateX(30px)' }, { opacity: 1, transform: 'none' }], 560, 900)); });
+      var st = $('.pk-stamp b', el); if (st) list.push(A(st, [{ opacity: 0, transform: 'scale(1.3)' }, { opacity: 1, transform: 'none' }], 520, 1700, EASE.out));
+      return done(list);
+    };
+    this.exit = function () {
+      if (media) media.control({ state: 'pause', nonce: 0 });
+      var span = W + 120;
+      var out = [
+        X($('.boardw', el), [{ opacity: 1 }, { opacity: 0, transform: 'translateY(12px)' }], 300, 0),
+        X($('.sp-who', el), [{ opacity: 1 }, { opacity: 0, transform: 'translateX(-20px)' }], 300, 40),
+        X($('.hb-dec', el), [{ opacity: 1 }, { opacity: 0 }], 260, 40), X($('.hb-var', el), [{ opacity: 1 }, { opacity: 0 }], 260, 40), X($('.hb-card', el), [{ opacity: 1 }, { opacity: 0 }], 260, 40),
+        X($('.pk-side.right', el), [{ opacity: 1 }, { opacity: 0, transform: 'translateX(20px)' }], 300, 40), X($('.pk-stamp', el), [{ opacity: 1 }, { opacity: 0 }], 240, 0),
+        X($('.sp-title', el), [{ opacity: 1 }, { opacity: 0 }], 260, 100), X($('.sp-time', el), [{ opacity: 1 }, { opacity: 0 }], 200, 60),
+        X($('.sp-bgw', el), [{ transform: 'none' }, { transform: T(-span, 0) }], 460, 220, EASE.io), X($('.sp-bg', el), [{ transform: 'none' }, { transform: T(span, 0) }], 460, 220, EASE.io)
+      ];
+      return settled(out);
+    };
+    this.update = function (g2) {
+      var od = self.d, nd = g2.data;
+      self.d = d = nd;
+      // a penalty's outcome: only the stamp moves
+      if (g.scene === 'penalty' && JSON.stringify(Object.assign({}, od, { outcome: null })) === JSON.stringify(Object.assign({}, nd, { outcome: null }))) {
+        var host = $('.pk-stamp', el), old = $('b', host);
+        var put = function () {
+          host.innerHTML = nd.outcome ? '<b class="' + esc(nd.outcome) + '">' + esc(G.OUTCOMES[nd.outcome]) + '</b>' : '';
+          var nb = $('b', host);
+          return nb ? done([A(nb, [{ opacity: 0, transform: 'scale(1.35)' }, { opacity: 1, transform: 'none' }], 520, 0, EASE.out)]) : Promise.resolve();
+        };
+        if (old) return settled([X(old, [{ opacity: 1 }, { opacity: 0, transform: 'scale(.9)' }], 220, 0)]).then(put);
+        return put();
+      }
+      // anything else: a quick dissolve to the new content
+      return settled([X(el, [{ opacity: 1 }, { opacity: 0 }], 220, 0, EASE.in)]).then(function () {
+        render();
+        var a = el.getAnimations ? el.getAnimations() : [];
+        a.forEach(function (x) { try { x.cancel(); } catch (e) { /* gone */ } });
+        return done([A(el, [{ opacity: 0 }, { opacity: 1 }], 320, 0, EASE.out)]);
+      });
+    };
+    this.refresh = function () { render(); return Promise.resolve(); };
+    this.media = function () { return media ? { state: media.state, playerId: media.playerId } : null; };
+    this.logos = function () { fixTeamFlags(el); };
+    this.destroy = function () { if (media) media.destroy(); if (self.km) self.km.destroy(); if (el.parentNode) el.parentNode.removeChild(el); };
+  }
+
+  /* ================================================================ THE MATCH INTRODUCTION
+     Full screen (transparent outside it), broadcast-safe: both clubs' name
+     plates across the top meeting at VS, the venue and the occasion under
+     them, the home crest left and the away crest right over giant faded
+     copies of themselves, the competition's emblem on the centre line, the
+     date and kick-off in a band along the bottom. It comes in in stages, then
+     holds. Everything it shows comes from the match data; it shows the score
+     and the clock nowhere and never changes them. */
+  var MONTHS = ['JAN', 'FEB', 'MAR', 'APR', 'MAY', 'JUN', 'JUL', 'AUG', 'SEP', 'OCT', 'NOV', 'DEC'];
+  var DAYS = ['SUN', 'MON', 'TUE', 'WED', 'THU', 'FRI', 'SAT'];
+  function dateLabel(d) {
+    var m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(d || '');
+    if (!m) return '';
+    var dt = new Date(Date.UTC(+m[1], +m[2] - 1, +m[3]));
+    return DAYS[dt.getUTCDay()] + ' ' + (+m[3]) + ' ' + MONTHS[+m[2] - 1] + ' ' + m[1];
+  }
+  /* the intro's colours come from the two clubs alone: each club's own colour, lifted until it reads on
+     the dark panel (rings: 3:1, words: 4.5:1) or deepened until white words read on it, and the blend of
+     the two */
+  var IX_PANEL = '#0a1220';
+  function ixLift(hex, need) { var c = hex, f = 0; while (f < 1 && G.contrast(c, IX_PANEL) < need) { f += 0.05; c = shade(hex, f); } return c; }
+  function ixDeep(hex) { var c = hex, f = 0; while (f > -0.9 && G.contrast(c, '#ffffff') < 4.5) { f -= 0.05; c = shade(hex, f); } return c; }
+  function introColours(a, b) {
+    var m = G.mix(a, b, 0.5);
+    return {
+      '--ixA': a, '--ixB': b, '--ixAr': ixLift(a, 3), '--ixBr': ixLift(b, 3), '--ixAg': ixLift(a, 4.5), '--ixBg': ixLift(b, 4.5),
+      '--ixMg': ixLift(m, 4.5), '--ixAd': ixDeep(a), '--ixBd': ixDeep(b)
+    };
+  }
+  function rgba(hex, a) { var c = G.mix(hex, hex, 0).slice(1); return 'rgba(' + parseInt(c.slice(0, 2), 16) + ',' + parseInt(c.slice(2, 4), 16) + ',' + parseInt(c.slice(4, 6), 16) + ',' + a + ')'; }
+  var Aa = A, growA = grow, wipeA = wipe;   // the shared motion helpers, for a scene that paces them itself
+  function IntroScene(g) {
+    var self = this;
+    this.d = g.data;
+    var el = document.createElement('div');
+    el.className = 'scene ix';
+    this.el = el;
+    var EW = 0;
+    // a wide emblem gets a wider box here than on the board: the centre between the crests has the room
+    var embAr = function () { var sp = logoSpec('comp'); return Math.max(1, Math.min(2.0, (sp.meta ? sp.meta.ar : 1) * 0.85)); };
+    function render() {
+      var v = O.view || {}, a = teamOf('A'), b = teamOf('B'), c = v.competition || {}, ko = v.kickoff || {};
+      var date = dateLabel(ko.date), noEmb = c.emblem === 'none';
+      EW = Math.round(168 * embAr());
+      // each half of the panel: the club's colour glowing behind its crest, a fine texture, the night-blue base
+      var half = function (t) {
+        return 'background:radial-gradient(ellipse 540px 430px at 360px 472px,' + rgba(t.color, 0.42) + ' 0%,' + rgba(t.color, 0.12) + ' 48%,rgba(0,0,0,0) 74%),' +
+          'repeating-linear-gradient(115deg,rgba(255,255,255,.022) 0 2px,rgba(255,255,255,0) 2px 24px),' +
+          'linear-gradient(180deg,#101b2e 0%,#0a1220 55%,#060a13 100%)';
+      };
+      var plate = function (t) { return 'background:linear-gradient(180deg,' + shade(t.color, 0.16) + ' 0%,' + t.color + ' 50%,' + shade(t.color, -0.3) + ' 100%)'; };
+      var cols = introColours(a.color, b.color);
+      Object.keys(cols).forEach(function (n) { el.style.setProperty(n, cols[n]); });
+      var when = [];
+      if (date) when.push(esc(date));
+      if (ko.time) when.push('<span class="ko">KICK-OFF</span> <b class="num">' + esc(ko.time) + '</b>');
+      el.innerHTML =
+        ['A', 'B'].map(function (s) { return '<div class="ix-half ix-h' + s + '"><div class="ix-hin" style="' + half(s === 'A' ? a : b) + '"><div class="ix-wm logo"></div></div></div>'; }).join('') +
+        '<div class="ix-shc"><i class="ix-sheen"></i></div>' +
+        '<div class="ix-strip"></div><i class="ix-cbar" style="background:linear-gradient(90deg,' + a.color + ' 0%,' + a.color + ' 36%,' + b.color + ' 64%,' + b.color + ' 100%)"></i>' +
+        // with no emblem the centre line runs unbroken from the venue to the band
+        (noEmb ? '<i class="ix-dv ix-dv1" style="height:474px;transform-origin:50% 50%;background:linear-gradient(180deg,rgba(255,255,255,0),rgba(255,255,255,.55) 28%,rgba(255,255,255,.55) 72%,rgba(255,255,255,0))"></i>'
+          : '<i class="ix-dv ix-dv1"></i><i class="ix-dv ix-dv2"></i>' +
+          '<i class="ix-embr" style="left:' + (960 - EW / 2 - 5) + 'px;width:' + (EW + 10) + 'px"></i>' +
+          '<div class="ix-emb logo" style="left:' + (960 - EW / 2) + 'px;width:' + EW + 'px"></div>' +
+          '<div class="ix-nfl" style="left:' + (960 - EW / 2) + 'px;width:' + EW + 'px;display:none"></div>') +
+        (c.name ? '<div class="ix-cn"><span>' + esc(c.name) + '</span></div>' : '') +
+        ['A', 'B'].map(function (s) {
+          var t = s === 'A' ? a : b;
+          return '<div class="ix-plate ix-p' + s + '"><div class="ix-pin2"><div class="ix-pf" style="' + plate(t) + '"></div></div></div>' +
+            '<div class="ix-nm ix-n' + s + '"><div class="nmi"><span style="color:' + t.ink + '">' + esc(t.name) + '</span></div></div>';
+        }).join('') +
+        '<div class="ix-vsb"><b>V<i>S</i></b></div>' +
+        (v.venue ? '<div class="ix-l1"><span><em>LIVE FROM</em>' + esc(v.venue) + '</span></div>' : '') +
+        (v.note ? '<div class="ix-l2"><span>' + esc(v.note) + '</span></div>' : '') +
+        '<div class="ix-logo logo ix-cA"></div><div class="ix-logo logo ix-cB"></div>' +
+        '<div class="ix-when">' + (when.length ? when.join('<em>·</em>') : (c.name ? esc(c.name) : '')) + '</div>';
+      // with no date and no kick-off the competition's name goes in the band, so not under the emblem as well
+      if (!when.length && c.name) { var pill = $('.ix-cn', el); if (pill) pill.parentNode.removeChild(pill); }
+      logos();
+      // a long club name gets a second line before it gets small
+      // (measured against a little less than the box: the browser rounds the width it reports)
+      $$('.ix-nm span', el).forEach(function (n) {
+        var room = 570, size = 38;
+        fitText(n, 54, 40, room);
+        if (n.scrollWidth <= room) return;
+        n.classList.add('two');
+        n.style.maxWidth = room + 'px';
+        fitText(n, 38, 28, room);
+        size = parseFloat(n.style.fontSize);
+        // a third line would be cut off: smaller type until two are enough
+        while (size > 28 && n.scrollHeight > n.clientHeight + size * 0.5) { size -= 2; n.style.fontSize = size + 'px'; }
+      });
+      fitText($('.ix-l1 span', el), 32, 22, 1240);
+      fitText($('.ix-l2 span', el), 26, 20, 1240);
+      fitText($('.ix-cn span', el), 24, 16, 380);
+    }
+    function logos() {
+      var ea = embAr(), em = $('.ix-emb', el);
+      if (em) {
+        var ew = Math.round(168 * ea);
+        var ring = $('.ix-embr', el);
+        if (ew !== EW) { EW = ew; em.style.left = (960 - ew / 2) + 'px'; em.style.width = ew + 'px'; }
+        paintLogo(em, logoSpec('comp'), ea, 0.62, 0);
+        if (ring) { ring.style.left = (960 - EW / 2 - 5) + 'px'; ring.style.width = (EW + 10) + 'px'; ring.classList.toggle('off', em.classList.contains('nobg')); }
+        nflLayers(em);
+      }
+      ['A', 'B'].forEach(function (s) {
+        var sp = logoSpec(s);
+        paintLogo($('.ix-c' + s, el), sp, 1, 0.7, 110);
+        // the giant faded copy behind it: the club's own logo only, on nothing
+        var wm = $('.ix-h' + s + ' .ix-wm', el);
+        if (!wm) return;
+        if (sp.url) paintLogo(wm, { who: s, url: sp.url, meta: sp.meta, bg: 'none' }, 1, 0.94, 0);
+        else { wm.innerHTML = ''; wm._lk = ''; wm.className = 'ix-wm logo nobg'; wm.style.background = 'transparent'; }
+        // a picture with no see-through parts (a flag, a photo) is a hard rectangle: its copy fades out at the edges
+        wm.classList.toggle('soft', !!(sp.url && sp.meta && sp.meta.alpha === false));
+      });
+    }
+    // the default emblem in parts, placed and sized as its picture is in the emblem's box
+    function nflLayers(em) {
+      var box = $('.ix-nfl', el), sp = logoSpec('comp'), fit = $('.lfit', em), pic = fit && $('img', fit);
+      var on = !!(box && sp.url && sp.anim === 'nfl' && fit && pic && G.DEFAULT_EMBLEM);
+      em.classList.toggle('anim', on);
+      if (!box) return;
+      box.style.display = on ? '' : 'none';
+      if (!on) { box.innerHTML = ''; box._lk = ''; return; }
+      box.style.left = em.style.left; box.style.width = em.style.width;
+      var key = fit.getAttribute('style') + '|' + pic.getAttribute('style');
+      if (box._lk === key) return;
+      box._lk = key;
+      var base = G.DEFAULT_EMBLEM.base, ps = pic.getAttribute('style');
+      var img = function (n, cls) { return '<img alt="" class="nf-' + (cls || n) + '" src="' + base + 'nfl-' + n + '.png?v=' + (G.DEFAULT_EMBLEM.v || 1) + '" style="' + ps + '">'; };
+      var wiped = function (n, cls) { return '<span class="nf-w nf-w' + (cls || n) + '"><span class="nf-wi">' + img(n, cls) + '</span></span>'; };
+      box.innerHTML = '<span class="nf-fit" style="' + fit.getAttribute('style') + '">' +
+        '<i class="nf-ring r1"></i><i class="nf-ring r2"></i>' +
+        wiped('tag') + wiped('letters') + wiped('outline', 'ol') +
+        img('dots') + img('ball') + img('moon') + img('sun') + '</span>';
+    }
+    this.logos = logos;
+    this.mount = function () { el.style.visibility = 'hidden'; $('#gfx').appendChild(el); render(); shown = contentKey(); };
+    var q = function (s) { return $(s, el); };
+    /* IN (about 3.1 s at the standard pace): the centre line shoots up and down, the panel unfolds from that line both ways, the name plates run out from the middle,
+       the VS badge stamps the join, the names slide out from behind it, the crests rise, the venue and
+       the occasion fade up, the bottom band opens from the centre with the clubs' colours, a light
+       sweeps across. OUT (about 1.2 s): the same, folding back into the centre line and the emblem.
+       Transform and opacity only, staged so that only a few large layers move at any moment. */
+    this.enter = function () {
+      el.style.visibility = '';
+      // its pace (quick, standard, slow) stretches the whole staged entrance alike
+      var k = G.INTRO_PACE[self.d && self.d.pace] || 1;
+      var A = function (e, kf, dur, delay, ease, fill) { return Aa(e, kf, dur * k, (delay || 0) * k, ease, fill); };
+      var wipe = function (b, dir, show, dur, delay, ease, axis) { return wipeA(b, dir, show, dur * k, delay * k, ease, axis); };
+      var NF = !!q('.ix-emb.anim');   // the default emblem, which builds itself
+      var N0 = 640;                    // the emblem's moment: the panel has opened round it
+      var emIn = [{ opacity: 0, transform: 'scale(.32) rotate(-28deg)' }, { opacity: 1, transform: 'none' }];
+      var list = [
+        A(q('.ix-dv1'), [{ transform: 'scaleY(0)' }, { transform: 'none' }], 560, 0, EASE.out),
+        A(q('.ix-dv2'), [{ transform: 'scaleY(0)' }, { transform: 'none' }], 560, 0, EASE.out),
+        A(q('.ix-vsb'), [{ opacity: 0, transform: 'scale(2.3) rotate(-24deg)' }, { opacity: 1, transform: 'none' }], 560, 600, EASE.snap),
+        A(q('.ix-nA .nmi'), [{ transform: 'translateX(106%)' }, { transform: 'none' }], 720, 720, EASE.out),
+        A(q('.ix-nB .nmi'), [{ transform: 'translateX(-106%)' }, { transform: 'none' }], 720, 800, EASE.out),
+        A(q('.ix-cA'), [{ opacity: 0, transform: 'translateY(46px) scale(.62)' }, { opacity: 1, transform: 'none' }], 780, 840, EASE.snap),
+        A(q('.ix-cB'), [{ opacity: 0, transform: 'translateY(46px) scale(.62)' }, { opacity: 1, transform: 'none' }], 780, 960, EASE.snap),
+        A(q('.ix-cn'), [{ opacity: 0, transform: 'scale(.7)' }, { opacity: 1, transform: 'none' }], 480, NF ? 2380 : 1040, EASE.snap),
+        A(q('.ix-l1'), fadeUp(18), 560, 1100), A(q('.ix-l2'), fadeUp(18), 560, 1210),
+        A(q('.ix-strip'), [{ transform: 'scaleX(0)' }, { transform: 'none' }], 700, 1280, EASE.io),
+        A(q('.ix-cbar'), [{ transform: 'scaleX(0)' }, { transform: 'none' }], 820, 1360, EASE.out),
+        A(q('.ix-when'), fadeUp(14), 520, 1640),
+        A(q('.ix-sheen'), [{ opacity: 1, transform: 'translateX(-420px)' }, { opacity: 1, transform: 'translateX(1460px)' }], 1150, 1950, EASE.io)
+      ].concat(
+        wipe(q('.ix-hA'), -1, true, 820, 60, EASE.io), wipe(q('.ix-hB'), 1, true, 820, 60, EASE.io),
+        wipe(q('.ix-pA'), -1, true, 640, 420, EASE.out), wipe(q('.ix-pB'), 1, true, 640, 420, EASE.out));
+      if (!NF) list.push(A(q('.ix-embr'), emIn, 720, N0, EASE.snap), A(q('.ix-emb'), emIn, 720, N0, EASE.snap));
+      else {
+        /* the NFL emblem, as in its own film: the ball rolls in from the left and settles (moved and
+           turned by the same eased progress, so it rolls rather than slides), the dots come off it, two
+           rings go out, the moon and the sun land on the red patches, the letters are drawn in outline,
+           filled from dim to bright, and the name runs out under them */
+        var ROLL = 'cubic-bezier(.24,.74,.3,1)';
+        list.push(
+          A(q('.nf-ball'), [{ opacity: 0, transform: 'translate(-62%,-10%) rotate(-250deg) scale(.72)' }, { opacity: 1, offset: 0.2 }, { opacity: 1, transform: 'none' }], 860, N0, ROLL),
+          A(q('.nf-dots'), [{ opacity: 0, transform: 'translateX(5%) scale(.3)' }, { opacity: 1, transform: 'none' }], 420, N0 + 640, EASE.snap),
+          A(q('.nf-ring.r1'), [{ opacity: 0, transform: 'scale(.72)' }, { opacity: 1, offset: 0.14 }, { opacity: 0, transform: 'scale(1.5)' }], 720, N0 + 760, EASE.out),
+          A(q('.nf-ring.r2'), [{ opacity: 0, transform: 'scale(.72)' }, { opacity: 1, offset: 0.14 }, { opacity: 0, transform: 'scale(1.38)' }], 780, N0 + 860, EASE.out),
+          A(q('.nf-moon'), [{ opacity: 0, transform: 'scale(.2)' }, { opacity: 1, transform: 'none' }], 460, N0 + 820, EASE.snap),
+          A(q('.nf-sun'), [{ opacity: 0, transform: 'scale(.2) rotate(-140deg)' }, { opacity: 1, transform: 'none' }], 540, N0 + 900, EASE.snap),
+          A(q('.nf-ol'), [{ opacity: 1 }, { opacity: 1, offset: 0.62 }, { opacity: 0 }], 1280, N0 + 1000, EASE.soft),
+          A(q('.nf-letters'), [{ opacity: 0.32 }, { opacity: 1 }], 760, N0 + 1280, EASE.soft));
+        list = list.concat(
+          wipe(q('.nf-wol'), 1, true, 600, N0 + 1000, EASE.io),
+          wipe(q('.nf-wletters'), 1, true, 640, N0 + 1280, EASE.io),
+          wipe(q('.nf-wtag'), 1, true, 620, N0 + 1660, EASE.out));
+      }
+      return done(list);
+    };
+    this.exit = function () {
+      var out = [
+        X(q('.ix-when'), [{ opacity: 1, transform: 'none' }, { opacity: 0, transform: 'translateY(12px)' }], 240, 0),
+        X(q('.ix-cbar'), [{ transform: 'none' }, { transform: 'scaleX(0)' }], 420, 40),
+        X(q('.ix-strip'), [{ transform: 'none' }, { transform: 'scaleX(0)' }], 460, 120),
+        X(q('.ix-l2'), [{ opacity: 1, transform: 'none' }, { opacity: 0, transform: 'translateY(-12px)' }], 240, 0),
+        X(q('.ix-l1'), [{ opacity: 1, transform: 'none' }, { opacity: 0, transform: 'translateY(-12px)' }], 240, 60),
+        X(q('.ix-cn'), [{ opacity: 1, transform: 'none' }, { opacity: 0, transform: 'scale(.7)' }], 260, 80),
+        X(q('.ix-cA'), [{ opacity: 1, transform: 'none' }, { opacity: 0, transform: 'translateY(34px) scale(.6)' }], 380, 100),
+        X(q('.ix-cB'), [{ opacity: 1, transform: 'none' }, { opacity: 0, transform: 'translateY(34px) scale(.6)' }], 380, 160),
+        X(q('.ix-nA .nmi'), [{ transform: 'none' }, { transform: 'translateX(106%)' }], 380, 180),
+        X(q('.ix-nB .nmi'), [{ transform: 'none' }, { transform: 'translateX(-106%)' }], 380, 220),
+        X(q('.ix-vsb'), [{ opacity: 1, transform: 'none' }, { opacity: 0, transform: 'scale(.4) rotate(24deg)' }], 320, 380),
+        X(q('.ix-dv1'), [{ transform: 'none' }, { transform: 'scaleY(0)' }], 360, 700),
+        X(q('.ix-dv2'), [{ transform: 'none' }, { transform: 'scaleY(0)' }], 360, 700),
+      ].concat(
+        wipe(q('.ix-pA'), -1, false, 420, 380, EASE.in), wipe(q('.ix-pB'), 1, false, 420, 380, EASE.in),
+        wipe(q('.ix-hA'), -1, false, 560, 540, EASE.io), wipe(q('.ix-hB'), 1, false, 560, 540, EASE.io));
+      // the emblem leaves with everything else, not after it
+      if (!q('.ix-emb.anim')) {
+        out.push(X(q('.ix-embr'), [{ opacity: 1, transform: 'none' }, { opacity: 0, transform: 'scale(.35) rotate(14deg)' }], 400, 240),
+          X(q('.ix-emb'), [{ opacity: 1, transform: 'none' }, { opacity: 0, transform: 'scale(.35) rotate(14deg)' }], 400, 240));
+      } else {
+        /* the NFL emblem undoes its own entrance, from the start of the exit: the name runs back in, the
+           letters go back to their outline and it is wiped away, the sun and the moon lift off, a ring
+           closes in, the dots go back into the ball, and the ball rolls back out to the left */
+        out = out.concat(
+          wipe(q('.nf-wtag'), 1, false, 360, 0, EASE.in),
+          [X(q('.nf-ol'), [{ opacity: 0 }, { opacity: 1 }], 160, 60, EASE.out),
+            X(q('.nf-letters'), [{ opacity: 1 }, { opacity: 0.32 }], 380, 80)],
+          wipe(q('.nf-wletters'), 1, false, 400, 80, EASE.in),
+          wipe(q('.nf-wol'), 1, false, 380, 400, EASE.in),
+          [X(q('.nf-sun'), [{ opacity: 1, transform: 'none' }, { opacity: 0, transform: 'scale(.2) rotate(-140deg)' }], 320, 220),
+            X(q('.nf-moon'), [{ opacity: 1, transform: 'none' }, { opacity: 0, transform: 'scale(.2)' }], 300, 280),
+            X(q('.nf-ring.r1'), [{ opacity: 0, transform: 'scale(1.45)' }, { opacity: 1, offset: 0.6 }, { opacity: 0, transform: 'scale(.8)' }], 420, 240, EASE.io),
+            X(q('.nf-dots'), [{ opacity: 1, transform: 'none' }, { opacity: 0, transform: 'translateX(5%) scale(.3)' }], 260, 320),
+            X(q('.nf-ball'), [{ opacity: 1, transform: 'none' }, { opacity: 1, offset: 0.55 }, { opacity: 0, transform: 'translate(-62%,-10%) rotate(-250deg) scale(.72)' }], 560, 340, 'cubic-bezier(.55,0,.75,.35)')]);
+      }
+      return settled(out);
+    };
+    // the operator's choice of what follows changes nothing on screen; new match details: a quick dissolve to them
+    this.update = function (g2) { self.d = g2.data; return Promise.resolve(); };
+    var shown = '';
+    function contentKey() {
+      var v = O.view || {}, a = teamOf('A'), b = teamOf('B'), c = v.competition || {};
+      return JSON.stringify([a.name, a.color, a.ink, b.name, b.color, b.ink, c.name, v.kickoff, v.venue, v.note]);
+    }
+    this.refresh = function () {
+      var k = contentKey();
+      if (k === shown) { logos(); return Promise.resolve(); }
+      shown = k;
+      return settled([X(el, [{ opacity: 1 }, { opacity: 0 }], 200, 0, EASE.in)]).then(function () {
+        render();
+        (el.getAnimations ? el.getAnimations() : []).forEach(function (x) { try { x.cancel(); } catch (e) { /* gone */ } });
+        return done([A(el, [{ opacity: 0 }, { opacity: 1 }], 320, 0, EASE.out)]);
+      });
+    };
+    this.media = function () { return null; };
+    this.destroy = function () { if (el.parentNode) el.parentNode.removeChild(el); };
+  }
+
+  /* ================================================================ THE DIRECTOR
+     Compares what should be on screen (the air state) with what is, and
+     plays one transition at a time until they match: a graphic leaves
+     before the next comes in, the board steps aside for a graphic that
+     covers it and comes back after it — never two of anything. */
+  var counts = { sbIn: 0, sbOut: 0, morph: 0, gfxIn: 0, gfxOut: 0, updates: 0, failed: 0 };
+  function target() {
+    var a = O.air;
+    var shown = G.sbShown(a);
+    return { sb: shown, sbReplay: a.sb.replay, gfx: a.gfx };
+  }
+  var busy = false, again = false;
+  function request() {
+    if (busy) { again = true; hurry(); return; }
+    busy = true;
+    var loop = function (n) {
+      again = false;
+      return step().then(function (moved) {
+        report();
+        if ((moved || again) && n < 40) return loop(n + 1);
+      });
+    };
+    loop(0).catch(function (e) { console.error(e); diag('render error: ' + (e && e.message)); }).then(function () { busy = false; live = []; report(); if (again) request(); });
+  }
+  function step() {
+    var T = target();
+    var g = S.gfx;
+    // 1. a graphic on screen that should not be (another one, or its entrance again)
+    if (g && (!T.gfx || T.gfx.id !== g.id || (T.gfx.replay || 0) !== g.replay)) {
+      S.gfxState = 'EXITING'; report();
+      return g.ctrl.exit().then(function () { g.ctrl.destroy(); S.gfx = null; S.gfxState = 'IDLE'; counts.gfxOut++; return true; });
+    }
+    // 2. the board off (hidden, or a graphic covers it)
+    if (S.sb && !T.sb) return sbOut().then(function () { return true; });
+    // 3. the board's entrance again
+    if (S.sb && T.sb && S.sbReplay !== T.sbReplay) return sbOut().then(function () { return true; });
+    // 4. the board changes size: the morph
+    if (S.sb && T.sb && S.sb !== T.sb) return sbMorph(T.sb).then(function () { return true; });
+    // 5. a graphic comes in
+    if (!S.gfx && T.gfx) return gfxIn(T.gfx).then(function () { return true; });
+    // 6. the board comes in
+    if (!S.sb && T.sb) { S.sbReplay = T.sbReplay; return sbIn(T.sb).then(function () { return true; }); }
+    // 7. the graphic on screen changes in place
+    if (S.gfx && T.gfx && T.gfx.rev !== S.gfx.rev) {
+      var rev = T.gfx.rev;
+      counts.updates++;
+      return Promise.resolve(S.gfx.ctrl.update(T.gfx)).then(function () { if (S.gfx) S.gfx.rev = rev; return true; });
+    }
+    return Promise.resolve(false);
+  }
+  function gfxIn(g) {
+    var ctrl;
+    try {
+      ctrl = g.scene === 'lineup' ? new LineupScene(g) : g.scene === 'intro' ? new IntroScene(g) : new SetPiece(g);
+      ctrl.mount();
+    } catch (e) {
+      console.error(e);
+      counts.failed++;
+      O.failed = { id: g.id, error: String(e && e.message || e).slice(0, 150) };
+      S.gfx = { id: g.id, scene: g.scene, rev: g.rev, replay: g.replay || 0, ctrl: { exit: function () { return Promise.resolve(); }, destroy: function () {}, update: function () { return Promise.resolve(); }, media: function () { return null; } } };
+      S.gfxState = 'IDLE';
+      return Promise.resolve();
+    }
+    S.gfx = { id: g.id, scene: g.scene, rev: g.rev, replay: g.replay || 0, ctrl: ctrl };
+    S.gfxState = 'ENTERING'; report();
+    var fonts = document.fonts && !O.fontsReady ? within(document.fonts.ready, 1200).then(function () { O.fontsReady = true; }) : Promise.resolve();
+    return fonts.then(function () { return ctrl.enter(); }).then(function () {
+      S.gfxState = 'VISIBLE'; counts.gfxIn++;
+      // the data moved on while it came in: catch up now
+      var T = target();
+      if (T.gfx && T.gfx.id === g.id && T.gfx.rev !== g.rev) return Promise.resolve(ctrl.update(T.gfx)).then(function () { if (S.gfx) S.gfx.rev = T.gfx.rev; });
+    });
+  }
+
+  /* ================================================================ THE CONNECTION */
+  function setAir(a, fromJoin) {
+    if (!a || typeof a.seq !== 'number') return;
+    if (a.seq < O.air.seq || (a.seq === O.air.seq && !fromJoin)) return;
+    O.air = G.cleanAir(a);
+    request();
+  }
+  function setView(v) {
+    var first = !O.view;
+    O.view = v;
+    applyStyle();
+    paintBoard();
+    paintClock(true);
+    if (!first && S.gfx && S.gfx.ctrl && S.gfx.ctrl.refresh && S.gfxState === 'VISIBLE') S.gfx.ctrl.refresh();
+    var urls = [];
+    ['A', 'B'].forEach(function (s) { var t = v.teams && v.teams[s]; if (t && t.logo) urls.push(t.logo); });
+    if (v.competition && v.competition.logo) urls.push(v.competition.logo);
+    urls.forEach(function (u) { preloadImg(u).then(function (ok) { if (!ok) paintBoard(); }); });
+  }
+  var lastReport = '';
+  function report(force) {
+    if (O.preview || !O.socket || !O.joined) return;
+    var m = S.gfx && S.gfx.ctrl && S.gfx.ctrl.media ? S.gfx.ctrl.media() : null;
+    var o = {
+      matchId: O.matchId, outputId: O.outputId, monitor: O.monitor,
+      sb: S.sb, sbState: S.sbState, gfxId: S.gfx ? S.gfx.id : null, scene: S.gfx ? S.gfx.scene : null, gfxState: S.gfxState,
+      playerId: m ? m.playerId : null, video: m ? m.state : null, failed: O.failed, airSeq: O.air.seq, w: window.innerWidth, h: window.innerHeight,
+      diag: O.diag
+    };
+    var k = JSON.stringify(o);
+    if (!force && k === lastReport) return;
+    lastReport = k;
+    O.socket.emit('fg:output', o);
+  }
+  setInterval(function () { report(true); }, 15000);
+  setInterval(function () { if (S.gfx && S.gfx.ctrl && S.gfx.ctrl.media) report(); }, 1000);
+
+  function connect() {
+    if (!O.matchId) { diag('No match in the link (?match=…)'); return; }
+    if (typeof io !== 'function') { diag('The live connection script did not load — retrying'); setTimeout(connect, 3000); return; }
+    var s = io('/football-graphics', { transports: ['websocket', 'polling'], reconnectionDelay: 500, reconnectionDelayMax: 4000 });
+    O.socket = s;
+    var join = function () {
+      var t0 = G.monoNow();
+      s.emit('fg:join', { matchId: O.matchId, key: O.key }, function (r) {
+        var t1 = G.monoNow();
+        if (!r || !r.ok) {
+          O.joined = false;
+          diag(r && r.error === 'not-authorised' ? 'This overlay link has the wrong key' : r && r.error === 'not-found' ? 'No such match' : 'Could not join — retrying');
+          setTimeout(join, r && r.error === 'not-found' ? 8000 : 3000);
+          return;
+        }
+        O.joined = true;
+        diag('live');
+        ST.add(t0, t1, r.now);   // the join is a round trip too
+        setView(r.view);
+        // joining again: the score rolls only if it changed while this page was away (never on the first join)
+        O.score = G.cleanScore(r.score); paintScore(shownScore != null);
+        O.clock = G.cleanClock(r.clock); clockChanged();
+        if (!O.preview) setAir(r.air, true);
+        report(true);
+        syncBurst(5);
+      });
+    };
+    s.on('connect', join);
+    s.on('disconnect', function () { O.joined = false; diag('reconnecting… (graphics stay as they are)'); });
+    s.on('fg:air', function (d) { if (d && d.matchId === O.matchId && !O.preview) setAir(d.air, false); });
+    s.on('fg:view', function (d) { if (d && d.matchId === O.matchId) setView(d.view); });
+    s.on('fg:score', function (d) { if (d && d.matchId === O.matchId) { O.score = G.cleanScore(d.score); paintScore(true); } });
+    s.on('fg:clock', function (d) { if (d && d.matchId === O.matchId) { O.clock = G.cleanClock(d.clock); clockChanged(); } });
+    s.on('fg:diag', function (d) { if (d && d.matchId === O.matchId && !O.preview) DIAG.measure(d.sec); });
+    s.on('fg:gone', function (d) { if (d && d.matchId === O.matchId) { O.air = G.cleanAir({ seq: O.air.seq + 1 }); request(); diag('This match was removed'); } });
+  }
+
+  // the panel's preview: it hands this page a state to draw (never what is on air)
+  if (O.preview) {
+    window.addEventListener('message', function (e) {
+      if (e.origin !== location.origin) return;
+      var m = e.data;
+      if (!m || m.type !== 'fg-preview') return;
+      if (m.view) setView(m.view);
+      if (m.score) { O.score = G.cleanScore(m.score); paintScore(true); }
+      if (m.clock) { O.clock = G.cleanClock(m.clock); clockChanged(); }
+      if (m.air) { var a = G.cleanAir(m.air); a.seq = O.air.seq + 1; O.air = a; request(); }
+    });
+    if (window.parent !== window) window.parent.postMessage({ type: 'fg-preview-ready' }, location.origin);
+  }
+
+  /* ================================================================ DIAGNOSTICS (engineering only — never on air)
+     Measured, never estimated or simulated:
+       · frames — the intervals between requestAnimationFrame callbacks: the
+         rate this browser (vMix's, OBS's) really runs the page at, its
+         cadence (hz) and the slow frames (over 1.5× the usual interval);
+       · long tasks — the browser's own PerformanceObserver ('longtask', and
+         'long-animation-frame' where the browser has it);
+       · memory — performance.memory (Chromium);
+       · the renderer — WebGL's renderer string: SwiftShader, llvmpipe or
+         Microsoft Basic Render mean the CPU draws (no GPU);
+       · the clock — the error bound of the server's time here, and how late
+         each second of the match clock was drawn.
+     ?diag=1 shows them live in a corner. The panel's Measure asks every
+     output for a timed measurement and lists what each one reports. */
+  var DIAG = (function () {
+    var errors = [], lt = { n: 0, ms: 0, ok: false }, loaf = { n: 0, ok: false };
+    window.addEventListener('error', function (e) { errors.push(String((e && e.message) || 'error').slice(0, 160)); if (errors.length > 3) errors.shift(); });
+    var types = (window.PerformanceObserver && PerformanceObserver.supportedEntryTypes) || [];
+    try { if (window.PerformanceObserver) { new PerformanceObserver(function (l) { l.getEntries().forEach(function (e) { lt.n++; lt.ms += e.duration; }); }).observe({ entryTypes: ['longtask'] }); lt.ok = true; } } catch (e) { /* not in this browser */ }
+    try { if (types.indexOf('long-animation-frame') >= 0) { new PerformanceObserver(function (l) { loaf.n += l.getEntries().length; }).observe({ type: 'long-animation-frame' }); loaf.ok = true; } } catch (e) { /* not in this browser */ }
+    var gpu = null;
+    function renderer() {
+      if (gpu) return gpu;
+      gpu = { name: 'unknown', software: null };
+      try {
+        var c = document.createElement('canvas'), gl = c.getContext('webgl') || c.getContext('experimental-webgl');
+        if (!gl) { gpu = { name: 'WebGL unavailable here', software: null }; return gpu; }
+        var ext = gl.getExtension('WEBGL_debug_renderer_info');
+        var name = String((ext ? gl.getParameter(ext.UNMASKED_RENDERER_WEBGL) : gl.getParameter(gl.RENDERER)) || '');
+        gpu = { name: name.slice(0, 140), software: /swiftshader|llvmpipe|softpipe|basic render|software/i.test(name) };
+        var lose = gl.getExtension('WEBGL_lose_context'); if (lose) lose.loseContext();
+      } catch (e) { /* keep unknown */ }
+      return gpu;
+    }
+    function q(a, p) { if (!a.length) return null; var s = a.slice().sort(function (x, y) { return x - y; }); return s[Math.min(s.length - 1, Math.round(p * (s.length - 1)))]; }
+    function max(a) { var m = null; for (var i = 0; i < a.length; i++) if (m == null || a[i] > m) m = a[i]; return m; }
+    function min(a) { var m = null; for (var i = 0; i < a.length; i++) if (m == null || a[i] < m) m = a[i]; return m; }
+    var chrome = (/(?:Chrome|Chromium)\/(\d+(?:\.\d+)*)/.exec(navigator.userAgent) || [])[1] || '';
+    function env(r) {
+      var g = renderer(), si = ST.info(), mem = performance.memory;
+      r.chrome = chrome; r.gpu = g.name; r.software = g.software;
+      r.memMb = mem && mem.usedJSHeapSize ? mem.usedJSHeapSize / 1048576 : null;
+      r.w = window.innerWidth; r.h = window.innerHeight; r.dpr = window.devicePixelRatio || 1; r.cores = navigator.hardwareConcurrency || null;
+      r.hidden = !!document.hidden;
+      r.clock = { errMs: si.errMs, rttMs: si.rttMs, lateP95: q(tick.late, 0.95), lateMax: max(tick.late) };
+      r.errors = errors.slice();
+      return r;
+    }
+    // frames for `sec` seconds → the report
+    function frames(sec, cb) {
+      var iv = [], last = 0, first = 0, win = [], wStart = 0, wN = 0, over = false;
+      var lt0 = lt.n, ltm0 = lt.ms, lf0 = loaf.n, end = G.monoNow() + sec * 1000;
+      function finish() {
+        if (over) return; over = true;
+        var span = last && first ? (last - first) / 1000 : 0, p50 = q(iv, 0.5);
+        cb(env({
+          state: 'done', sec: sec, frames: iv.length + (first ? 1 : 0), fps: span > 0 ? iv.length / span : 0, fpsMin: min(win),
+          hz: p50 ? 1000 / p50 : null, p50: p50, p95: q(iv, 0.95), p99: q(iv, 0.99), maxMs: max(iv),
+          janks: p50 ? iv.filter(function (x) { return x > p50 * 1.5; }).length : null,
+          longTasks: lt.ok ? lt.n - lt0 : null, longTaskMs: lt.ok ? lt.ms - ltm0 : null, loafs: loaf.ok ? loaf.n - lf0 : null
+        }));
+      }
+      function frame(t) {
+        if (over) return;
+        if (!first) { first = t; wStart = t; } else iv.push(t - last);
+        last = t; wN++;
+        if (t - wStart >= 1000) { win.push((wN - 1) * 1000 / (t - wStart)); wStart = t; wN = 1; }
+        if (G.monoNow() < end) requestAnimationFrame(frame); else finish();
+      }
+      requestAnimationFrame(frame);
+      setTimeout(finish, sec * 1000 + 3000);   // a hidden page draws no frames: it says so (frames 0, hidden)
+    }
+    var hudEl = null;
+    function hud() {
+      hudEl = document.createElement('div'); hudEl.id = 'dhud'; document.body.appendChild(hudEl);
+      var iv = [], last = 0, n0 = lt.n;
+      (function loop(t) {
+        if (last) { iv.push(t - last); if (iv.length > 240) iv.shift(); }
+        last = t;
+        requestAnimationFrame(loop);
+      })(0);
+      setInterval(function () {
+        var p50 = q(iv, 0.5), recent = iv.slice(-60), sum = 0;
+        recent.forEach(function (x) { sum += x; });
+        var g = renderer(), si = ST.info(), mem = performance.memory;
+        hudEl.textContent = 'DIAGNOSTICS · not for air\n' +
+          'fps ' + (sum ? (recent.length * 1000 / sum).toFixed(1) : '–') + '   cadence ' + (p50 ? (1000 / p50).toFixed(1) + ' Hz' : '–') + '\n' +
+          'frame p95 ' + (q(iv, 0.95) || 0).toFixed(1) + ' ms   max ' + (max(iv) || 0).toFixed(1) + ' ms\n' +
+          'slow frames ' + (p50 ? iv.filter(function (x) { return x > p50 * 1.5; }).length : 0) + '/' + iv.length + '   long tasks ' + (lt.ok ? lt.n - n0 : 'n/a') + '\n' +
+          'memory ' + (mem ? (mem.usedJSHeapSize / 1048576).toFixed(0) + ' MB' : 'n/a') + '   Chrome ' + (chrome || '?') + '\n' +
+          'renderer ' + g.name + (g.software ? '  (CPU — no GPU)' : '') + '\n' +
+          'server time ±' + (si.errMs == null ? '?' : si.errMs) + ' ms (rtt ' + (si.rttMs == null ? '?' : si.rttMs) + ')   second drawn late p95 ' + (q(tick.late, 0.95) || 0).toFixed(0) + ' ms';
+      }, 1000);
+    }
+    if (qs.get('diag') === '1') hud();
+    return {
+      measure: function (sec) {
+        sec = Math.max(5, Math.min(60, Math.round(+sec || 15)));
+        O.diag = { state: 'measuring', sec: sec };
+        report(true);
+        frames(sec, function (r) { O.diag = r; report(true); });
+      },
+      now: function () { return env({ state: 'live' }); }
+    };
+  })();
+
+  // test and diagnostics hook (read-only)
+  window.__fg = {
+    state: function () { var m = S.gfx && S.gfx.ctrl && S.gfx.ctrl.media ? S.gfx.ctrl.media() : null; return { sb: S.sb, sbState: S.sbState, gfxId: S.gfx ? S.gfx.id : null, scene: S.gfx ? S.gfx.scene : null, gfxState: S.gfxState, airSeq: O.air.seq, joined: O.joined, media: m, busy: busy }; },
+    counts: function () { return Object.assign({}, counts); },
+    clock: function () { return $('#time').textContent; },
+    offset: function () { return serverNow() - Date.now(); },
+    sync: function () { return ST.info(); },
+    late: function () { return tick.late.slice(); },
+    score: function () { return [rolls.A.val, rolls.B.val]; },
+    diag: function () { return DIAG.now(); }
+  };
+
+  // names are fitted to their boxes in the broadcast font: fit them again once it has loaded
+  if (document.fonts && document.fonts.ready) document.fonts.ready.then(function () { O.fontsReady = true; if (O.view) { paintBoard(); paintClock(true); } });
+  pingHttp();
+  connect();
+})();
+</script>
+</body>
+</html>
