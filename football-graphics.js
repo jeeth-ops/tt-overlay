@@ -430,7 +430,7 @@
   /* The competition emblem: the default (the NFL's, built in, which builds itself in the intro), the
      operator's own upload, or none. A match that never chose keeps its upload if it has one, otherwise
      the default. */
-  var DEFAULT_EMBLEM = { id: 'nfl', name: 'NFL', base: '/assets/football/nfl/', url: '/assets/football/nfl/nfl-logo.png?v=1',
+  var DEFAULT_EMBLEM = { id: 'nfl', name: 'NFL', base: '/assets/football/nfl/', url: '/assets/football/nfl/nfl-logo.png?v=2', v: 2,
     meta: { w: 422, h: 171, trim: [0.0332, 0.1228, 0.9218, 0.7076], bg: null, alpha: true } };
   var EMBLEM_MODES = ['nfl', 'custom', 'none'];
   function emblemMode(comp) {
