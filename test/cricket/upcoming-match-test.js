@@ -191,7 +191,7 @@ async function panelSuite(file, label){
   click(P, P.$('#te-save'));
   await sleep(60);
   const tp = srv.teamPosts.slice(-1)[0];
-  eq(`${label}: team saved with name, logo, colour, players (+ ids)`, tp && [tp.team.name, tp.team.short, tp.team.color, tp.team.logoUrl === LOGO, tp.team.players, tp.team.teamId], ['Mumbai Warriors', 'MW', '#dc2626', true, [{ id: 'gp_karan', name: 'Karan Shah', isXI: true }, { id: null, name: 'New Guy Jr', isXI: true }], null]);
+  eq(`${label}: team saved with name, logo, colour, players (+ ids)`, tp && [tp.team.name, tp.team.short, tp.team.color, tp.team.logoUrl === LOGO, tp.team.players, tp.team.teamId], ['Mumbai Warriors', 'MW', '#dc2626', true, [{ id: 'gp_karan', name: 'Karan Shah', isXI: false }, { id: null, name: 'New Guy Jr', isXI: false }], null]);   // (a new player starts unselected — ticked in Team Squads)
   const sideB = P.$('#um-overlay .um-side[data-side="B"]');
   eq(`${label}: Team B is the new team`, [P.$('#te-overlay').classList.contains('show'), sideB.querySelector('.um-team-name').textContent, sideB.style.getPropertyValue('--c'), !!sideB.querySelector('.um-logo img')], [false, 'Mumbai Warriors', '#dc2626', true]);
   eq(`${label}: …and is now an Existing Team`, P.E(`umTeams.map(t => t.key)`), ['d y patil', 'lions', 'mumbai warriors', 'tigers']);

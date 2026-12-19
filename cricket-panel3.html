@@ -13560,6 +13560,13 @@ function genMatchRoomId(){
 }
 function teamObj(key){ return key === 'A' ? state.teamA : state.teamB; }
 function rosterPlayers(key){ return teamObj(key).players || []; }
+// 🏏 In the Playing XI, for the scoring pickers (fielders, the next batter,
+// a ball's bowler, the cards' "yet to bat"): the ticked players — or, while
+// no one in that squad is ticked at all, the whole squad, as it was before a
+// new player started unticked. (The squad graphic never falls back like
+// this: it sends only ticked players — see bcgLineup.)
+function xiChosen(key){ return rosterPlayers(key).some(p => p && p.isXI !== false); }
+function inPlayingXI(key, p){ return !!p && (p.isXI !== false || !xiChosen(key)); }
 function findPlayerById(key, id){
   if(!id) return null;
   return rosterPlayers(key).find(p => p.id === id) || null;
@@ -17678,7 +17685,7 @@ function bcgInfo(){
 // The innings a match of this format can have, and which have been played.
 function bcgInningsList(){
   const played = matchInningsList();
-  const count = Math.max((FORMAT_RULES[state.format] || FORMAT_RULES.T20).inningsCount || 2, ...played.map(e => e.no));
+  const count = Math.max(matchRules().inningsCount || 2, ...played.map(e => e.no));
   return Array.from({ length: Math.min(4, count) }, (_, i) => ({ no: i + 1, entry: played.find(e => e.no === i + 1) || null }));
 }
 // the innings a scorecard shows: the one picked, else the live one
@@ -20162,10 +20169,10 @@ function openBowlerAssignModal(opts){
     }).join('');
     const bsel = document.getElementById('ba-bowler-select');
     const input = document.getElementById('ba-bowler-input');
-    const roster = rosterPlayers(bowlingTeamKey()).filter(p => p.isXI !== false);
+    const roster = rosterPlayers(bowlingTeamKey()).filter(p => inPlayingXI(bowlingTeamKey(), p));
     if(roster.length){
       fillPlayerSelect(bsel, roster, { teamKey: bowlingTeamKey(), keepValue: false });
-      if(!baBowlerDD) baBowlerDD = makeProDropdown(bsel, { placeholder: '— choose bowler —', getItems: () => rosterPlayers(bowlingTeamKey()).filter(p => p.isXI !== false).map(p => ({ id: p.id, label: p.name, sub: bowlerFiguresLabel(bowlingTeamKey(), p.id) })) });
+      if(!baBowlerDD) baBowlerDD = makeProDropdown(bsel, { placeholder: '— choose bowler —', getItems: () => rosterPlayers(bowlingTeamKey()).filter(p => inPlayingXI(bowlingTeamKey(), p)).map(p => ({ id: p.id, label: p.name, sub: bowlerFiguresLabel(bowlingTeamKey(), p.id) })) });
       bsel.value = '';
       baBowlerDD.refreshLabel();
       baBowlerDD.wrap.style.display = 'block';
@@ -23481,7 +23488,7 @@ document.getElementById('hide-current-card-btn').addEventListener('click', hideA
 function lineupRest(teamKey, rows, exclude){
   const has = (p) => rows.some(r => (p.id && r.id && String(r.id) === String(p.id)) || (r.name && p.name && r.name.trim().toLowerCase() === p.name.trim().toLowerCase()))
     || (exclude || []).some(x => x && ((p.id && x.id && String(x.id) === String(p.id)) || (x.name && x.name === p.name)));
-  return rosterPlayers(teamKey).filter(p => p && p.name && p.isXI !== false && !has(p) && !impactBlocked(p, 'bat', teamKey));
+  return rosterPlayers(teamKey).filter(p => p && p.name && inPlayingXI(teamKey, p) && !has(p) && !impactBlocked(p, 'bat', teamKey));
 }
 const yetToBatRow = (p) => ({ name: p.name, id: p.id || null, runs: null, balls: null, fours: null, sixes: null, sr: null,
   striker: false, nonStriker: false, out: false, howOut: 'yet to bat', status: 'yet', yetToBat: true });
@@ -26476,7 +26483,7 @@ function wdEligibleNewBatters(snap, extraExclude){
   // By id: a name only stands in for a batter at the crease who has none
   // (two players called "Rahul" are two players).
   return eligibleBatters(key, { excludeIds: [snap.strikerId, snap.nonStrikerId, extraExclude].filter(Boolean) })
-    .filter(p => p.isXI !== false && !(!snap.strikerId && p.name === snap.strikerName) && !(!snap.nonStrikerId && p.name === snap.nonStrikerName));
+    .filter(p => inPlayingXI(key, p) && !(!snap.strikerId && p.name === snap.strikerName) && !(!snap.nonStrikerId && p.name === snap.nonStrikerName));
 }
 function wdChip(label, sub, on, attrs, extraCls){
   return `<button type="button" class="wd-chip${on ? ' on' : ''}${extraCls ? ' ' + extraCls : ''}" ${attrs || ''}>${escapeHtmlPanel(label)}${sub ? `<small>${escapeHtmlPanel(sub)}</small>` : ''}</button>`;
@@ -27048,7 +27055,7 @@ function ensureBowlerDropdowns(){
 // Any current fielding-side player, for catch/run-out fielder pickers —
 // unlike batting-side pickers this never excludes anyone (a fielder can
 // take multiple catches/run-outs across an innings).
-function fieldingSidePlayers(){ return rosterPlayers(bowlingTeamKey()).filter(p => p.isXI !== false && !impactBlocked(p, 'field')); }
+function fieldingSidePlayers(){ const k = bowlingTeamKey(); return rosterPlayers(k).filter(p => inPlayingXI(k, p) && !impactBlocked(p, 'field')); }
 function fielderDropdownItems(){
   const key = bowlingTeamKey();
   return fieldingSidePlayers().map(p => ({ id: p.id, label: p.name + playerBadge(key, p.id) }));
@@ -28807,7 +28814,7 @@ function mrSnapshot(){
   const teams = {}, hands = {};
   ['A', 'B'].forEach(k => {
     const t = k === 'A' ? state.teamA : state.teamB;
-    const players = rosterPlayers(k).filter(p => p && p.name && p.isXI !== false);
+    const players = rosterPlayers(k).filter(p => p && p.name && inPlayingXI(k, p));
     teams[k] = { name: t.name || `Team ${k}`, short: t.short || '', color: t.color || '', logo: t.logoUrl || '',
       captain: mrPlayerName(k, t.captainId), keeper: mrPlayerName(k, t.wkId), players: players.map(p => ({ name: p.name })) };
     rosterPlayers(k).forEach(p => { if(p && p.name) hands[p.name] = batHandOf(p); });

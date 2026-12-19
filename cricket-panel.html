@@ -12635,8 +12635,8 @@ function isMultiInnings(){ return state.format === 'Test' || (state.format === '
    completed innings, plus the innings in play), so a correction to any
    earlier innings, a penalty, an undo, a declaration or an all-out all
    change it the same way. The panel's own Situation box and the overlay
-   both show what this returns (it goes to the overlay with the state as
-   state.situation), so the two can never disagree.
+   both show what this returns (send() adds it to the state it sends, as
+   situation — it is never kept in the state), so the two can never disagree.
      lead   — the batting side against the other side, over every innings
               both have batted (innings 2 and 3 of a two-innings-a-side
               match); none in the 1st innings or once a target is set
@@ -13380,6 +13380,8 @@ function mergeWithDefaults(saved){
   // Shallow merge for top-level fields, but deep-merge every nested object so
   // old/partial localStorage data (saved before a field like "theme" existed)
   // can never leave a nested key undefined and crash init()/renderPanel().
+  const { situation, ...kept } = saved;   // (sent with the score, never kept — see send)
+  saved = kept;
   return {
     ...def, ...saved,
     // Survives a reload so a refresh mid-outage doesn't reset our revision
@@ -13458,6 +13460,13 @@ function genMatchRoomId(){
 }
 function teamObj(key){ return key === 'A' ? state.teamA : state.teamB; }
 function rosterPlayers(key){ return teamObj(key).players || []; }
+// 🏏 In the Playing XI, for the scoring pickers (fielders, the next batter,
+// a ball's bowler, the cards' "yet to bat"): the ticked players — or, while
+// no one in that squad is ticked at all, the whole squad, as it was before a
+// new player started unticked. (The squad graphic never falls back like
+// this: it sends only ticked players — see bcgLineup.)
+function xiChosen(key){ return rosterPlayers(key).some(p => p && p.isXI !== false); }
+function inPlayingXI(key, p){ return !!p && (p.isXI !== false || !xiChosen(key)); }
 function findPlayerById(key, id){
   if(!id) return null;
   return rosterPlayers(key).find(p => p.id === id) || null;
@@ -15695,6 +15704,14 @@ function ownEcho(s){
   return 'echo';
 }
 function send(obj){
+  // 📊 the score goes out with its match situation (matchSituation) — worked
+  // out here, from this very state, and never kept in the state itself, so
+  // Undo, saves and the server's copy hold only what was scored
+  if(obj === state){
+    let situation = null;
+    try { situation = matchSituation(); } catch(e){}
+    obj = Object.assign({}, state, { situation });
+  }
   // ⚡ once the server has said it takes them, only what changed goes up
   // (see /live-sync.js) — the server rebuilds the whole state from it
   if(socket && socket.connected){
@@ -15722,8 +15739,7 @@ function pushState(immediate, force){
   // to an earlier innings total first (see recomputeTarget).
   try {
     if(isMultiInnings() && state.inningsNumber === 4 && !inSuperOver()) recomputeTarget();
-    state.situation = matchSituation();
-  } catch(e){ state.situation = null; }
+  } catch(e){}
   // ⚡ The score leaves for the overlay FIRST, and this laptop's own work
   // comes after it: saving the match here, redrawing the panel. In a long
   // match (a Test's ball log runs past 1 MB) that work took 25 ms a ball on
@@ -18938,10 +18954,10 @@ function openBowlerAssignModal(opts){
     }).join('');
     const bsel = document.getElementById('ba-bowler-select');
     const input = document.getElementById('ba-bowler-input');
-    const roster = rosterPlayers(bowlingTeamKey()).filter(p => p.isXI !== false);
+    const roster = rosterPlayers(bowlingTeamKey()).filter(p => inPlayingXI(bowlingTeamKey(), p));
     if(roster.length){
       fillPlayerSelect(bsel, roster, { teamKey: bowlingTeamKey(), keepValue: false });
-      if(!baBowlerDD) baBowlerDD = makeProDropdown(bsel, { placeholder: '— choose bowler —', getItems: () => rosterPlayers(bowlingTeamKey()).filter(p => p.isXI !== false).map(p => ({ id: p.id, label: p.name, sub: bowlerFiguresLabel(bowlingTeamKey(), p.id) })) });
+      if(!baBowlerDD) baBowlerDD = makeProDropdown(bsel, { placeholder: '— choose bowler —', getItems: () => rosterPlayers(bowlingTeamKey()).filter(p => inPlayingXI(bowlingTeamKey(), p)).map(p => ({ id: p.id, label: p.name, sub: bowlerFiguresLabel(bowlingTeamKey(), p.id) })) });
       bsel.value = '';
       baBowlerDD.refreshLabel();
       baBowlerDD.wrap.style.display = 'block';
@@ -22041,7 +22057,7 @@ function refreshLiveStatCards(){
 function lineupRest(teamKey, rows, exclude){
   const has = (p) => rows.some(r => (p.id && r.id && String(r.id) === String(p.id)) || (r.name && p.name && r.name.trim().toLowerCase() === p.name.trim().toLowerCase()))
     || (exclude || []).some(x => x && ((p.id && x.id && String(x.id) === String(p.id)) || (x.name && x.name === p.name)));
-  return rosterPlayers(teamKey).filter(p => p && p.name && p.isXI !== false && !has(p) && !impactBlocked(p, 'bat', teamKey));
+  return rosterPlayers(teamKey).filter(p => p && p.name && inPlayingXI(teamKey, p) && !has(p) && !impactBlocked(p, 'bat', teamKey));
 }
 const yetToBatRow = (p) => ({ name: p.name, id: p.id || null, runs: null, balls: null, fours: null, sixes: null, sr: null,
   striker: false, nonStriker: false, out: false, howOut: 'yet to bat', status: 'yet', yetToBat: true });
@@ -22127,8 +22143,8 @@ function superOverLiveCardRows(battingKey, bowlingKey){
    scored (overHistory, the state push: nothing here waits); the overlay's
    strip shows that over's six balls, last one included, until the graphic
    takes the bar off air (overEndStrip in cricket-overlay.html). Only the
-   automatic between-overs graphic — Over Summary, Batting card, Bowling card,
-   one per over (the overlay rotates them, see overFlow in cricket-overlay.html)
+   automatic between-overs graphic — the over, then the two batters, then the
+   bowler of that over, in one panel (see overFlow in cricket-overlay.html)
    — goes on air OVER_END_GRAPHICS_DELAY_MS later, painted from the payload
    frozen at the over's end, so it can never show a later state. Just before
    it goes it checks the over still stands: the same match, the same innings,
@@ -24700,7 +24716,7 @@ function wdEligibleNewBatters(snap, extraExclude){
   // By id: a name only stands in for a batter at the crease who has none
   // (two players called "Rahul" are two players).
   return eligibleBatters(key, { excludeIds: [snap.strikerId, snap.nonStrikerId, extraExclude].filter(Boolean) })
-    .filter(p => p.isXI !== false && !(!snap.strikerId && p.name === snap.strikerName) && !(!snap.nonStrikerId && p.name === snap.nonStrikerName));
+    .filter(p => inPlayingXI(key, p) && !(!snap.strikerId && p.name === snap.strikerName) && !(!snap.nonStrikerId && p.name === snap.nonStrikerName));
 }
 function wdChip(label, sub, on, attrs, extraCls){
   return `<button type="button" class="wd-chip${on ? ' on' : ''}${extraCls ? ' ' + extraCls : ''}" ${attrs || ''}>${escapeHtmlPanel(label)}${sub ? `<small>${escapeHtmlPanel(sub)}</small>` : ''}</button>`;
@@ -25272,7 +25288,7 @@ function ensureBowlerDropdowns(){
 // Any current fielding-side player, for catch/run-out fielder pickers —
 // unlike batting-side pickers this never excludes anyone (a fielder can
 // take multiple catches/run-outs across an innings).
-function fieldingSidePlayers(){ return rosterPlayers(bowlingTeamKey()).filter(p => p.isXI !== false && !impactBlocked(p, 'field')); }
+function fieldingSidePlayers(){ const k = bowlingTeamKey(); return rosterPlayers(k).filter(p => inPlayingXI(k, p) && !impactBlocked(p, 'field')); }
 function fielderDropdownItems(){
   const key = bowlingTeamKey();
   return fieldingSidePlayers().map(p => ({ id: p.id, label: p.name + playerBadge(key, p.id) }));
@@ -26982,7 +26998,7 @@ function mrSnapshot(){
   const teams = {}, hands = {};
   ['A', 'B'].forEach(k => {
     const t = k === 'A' ? state.teamA : state.teamB;
-    const players = rosterPlayers(k).filter(p => p && p.name && p.isXI !== false);
+    const players = rosterPlayers(k).filter(p => p && p.name && inPlayingXI(k, p));
     teams[k] = { name: t.name || `Team ${k}`, short: t.short || '', color: t.color || '', logo: t.logoUrl || '',
       captain: mrPlayerName(k, t.captainId), keeper: mrPlayerName(k, t.wkId), players: players.map(p => ({ name: p.name })) };
     rosterPlayers(k).forEach(p => { if(p && p.name) hands[p.name] = batHandOf(p); });

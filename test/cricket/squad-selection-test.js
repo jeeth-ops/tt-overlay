@@ -108,6 +108,12 @@ async function run(file){
   const after = P.sent.filter(([ev]) => /PlayingXI|playingXI|Lineup|broadcastGraphic/i.test(ev)).length;
   eq('4 the PLAYING XI button sends nothing then', after - before, 0);
   eq('4 …and says why', /Tigers/.test(P.d.getElementById('bcg-msg').textContent) && !P.d.getElementById('bcg-msg').hidden, true);
+  // the scoring pickers are not the graphic: a squad with no one ticked yet
+  // still fields, bats and bowls — everyone, as before; once ticks are given,
+  // the ticked players
+  const pick = (k) => JSON.parse(P.E(`(() => { const was = state.battingTeam; state.battingTeam = '${k === 'B' ? 'A' : 'B'}'; const f = fieldingSidePlayers().map(p => p.name); const r = lineupRest('${k}', [], []).map(p => p.name); state.battingTeam = was; return JSON.stringify([f, r]); })()`));
+  eq('4 no one ticked (Tigers): the fielder and next-batter pickers offer the whole squad', pick('B'), [['Tom', 'Uma', 'Vic'], ['Tom', 'Uma', 'Vic']]);
+  eq('4 ticks given (Lions): only the ticked players', pick('A'), [['Ash', 'Cyrus'], ['Ash', 'Cyrus']]);
 
   console.log('=== 5. The ticks survive a refresh ===');
   tick('B', 1, true);

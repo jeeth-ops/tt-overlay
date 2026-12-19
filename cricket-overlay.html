@@ -975,6 +975,117 @@
   .osc-mom-pill.current{ background:var(--osc-accent); border-color:var(--osc-accent); color:#fff; }
   .osc-mom-pill.current .ov{ color:rgba(255,255,255,0.75); }
 
+  /* ---- 🏏 BETWEEN OVERS (overFlow) ----
+     One compact panel in the score bar's own place: the batting (or, for
+     the bowler, the bowling) side's colour on the left, the over / batters
+     / bowler in the white middle, the innings score on the navy right.
+     --bo is one design pixel at 1920 wide, as --bu is in the bar. Only the
+     accent line, the background and the text layers ever move — transform
+     and opacity, nothing else — so a GPU-less browser (vMix) draws it at
+     full frame rate; no clip-path, no blur, no filter. */
+  #bo{
+    --bo: min(1px, 0.0520833vw);
+    --bo-a:#17337a; --bo-a2:#2049a8; --bo-a-ink:#ffffff;
+    --bo-b:#7a1620; --bo-b2:#a8202e; --bo-b-ink:#ffffff;
+    --bo-hi:#1c4fd8;
+    position:absolute; left:calc(50% - 700 * var(--bo)); width:calc(1400 * var(--bo));
+    bottom:2.2vh; height:calc(176 * var(--bo));
+    /* always laid out, only hidden off air — so going on air never pays for
+       a first layout of the whole panel (70 ms on a throttled CPU) */
+    display:block; visibility:hidden; pointer-events:none; z-index:4;
+    font-family:var(--font-ui); color:var(--ink);
+  }
+  #bo.on-air{ visibility:visible; }
+  #bo i, #bo em{ font-style:normal; }
+  .bo-accent{ position:absolute; left:0; right:0; top:calc(-9 * var(--bo)); height:calc(4 * var(--bo)); border-radius:99px;
+    background:var(--badge); transform-origin:left center; will-change:transform, opacity; opacity:0; }
+  .bo-bg{ position:absolute; inset:0; display:flex; border-radius:calc(14 * var(--bo)); overflow:hidden;
+    box-shadow:0 calc(10 * var(--bo)) calc(24 * var(--bo)) rgba(0,0,0,.26);
+    transform-origin:left center; will-change:transform, opacity; opacity:0; }
+  .bo-bg-tag{ position:relative; flex:none; width:calc(300 * var(--bo)); }
+  .bo-bg-tag i{ position:absolute; inset:0; display:block; }
+  .bo-bg-tag i.a{ background:linear-gradient(120deg, var(--bo-a) 0%, var(--bo-a2) 100%); }
+  .bo-bg-tag i.b{ background:linear-gradient(120deg, var(--bo-b) 0%, var(--bo-b2) 100%); opacity:0; }
+  .bo-bg-tag::after{ content:''; position:absolute; right:0; top:0; bottom:0; width:calc(5 * var(--bo)); background:var(--badge); }
+  .bo-bg-mid{ flex:1; background:#ffffff; }
+  .bo-bg-ctx{ flex:none; width:calc(300 * var(--bo)); background:linear-gradient(160deg, #13204d 0%, var(--bottombar) 100%); }
+  /* left: whose figures these are (the batting side; the bowling side for the bowler) */
+  .bo-tag{ position:absolute; left:0; top:0; bottom:0; width:calc(300 * var(--bo)); }
+  .bo-tag-in{ position:absolute; inset:0; display:flex; align-items:center; gap:calc(18 * var(--bo));
+    padding:0 calc(26 * var(--bo)) 0 calc(28 * var(--bo)); color:var(--bo-a-ink); opacity:0; visibility:hidden; }
+  .bo-tag-in[data-side="b"]{ color:var(--bo-b-ink); }
+  .bo-tag-in.on{ visibility:visible; }
+  .bo-logo{ --lgs:calc(84 * var(--bo)); --lg-mw:1.5; --lg-mh:1.15; flex:none; width:calc(84 * var(--bo)); height:calc(84 * var(--bo)); border-radius:50%;
+    background:rgba(255,255,255,.16); display:flex; align-items:center; justify-content:center;
+    font-family:var(--font-num); font-weight:800; font-size:calc(26 * var(--bo)); letter-spacing:calc(1 * var(--bo)); }
+  .bo-logo.none{ display:none; }
+  .bo-tag-txt{ min-width:0; }
+  .bo-tag-short{ font-family:var(--font-num); font-weight:800; font-size:calc(40 * var(--bo)); line-height:1; letter-spacing:calc(1 * var(--bo)); white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+  .bo-tag-role{ margin-top:calc(8 * var(--bo)); font-weight:800; font-size:calc(17 * var(--bo)); letter-spacing:calc(3 * var(--bo)); opacity:.86; }
+  /* middle: the three faces, one at a time, in the same box */
+  .bo-body{ position:absolute; left:calc(300 * var(--bo)); right:calc(300 * var(--bo)); top:0; bottom:0; }
+  .bo-face{ position:absolute; inset:0; padding:calc(20 * var(--bo)) calc(40 * var(--bo)) calc(18 * var(--bo)) calc(44 * var(--bo));
+    display:flex; flex-direction:column; visibility:hidden; }
+  .bo-face.on{ visibility:visible; }
+  .bo-k{ display:flex; align-items:baseline; gap:calc(12 * var(--bo)); font-weight:800; font-size:calc(18 * var(--bo)); line-height:calc(26 * var(--bo));
+    letter-spacing:calc(2.6 * var(--bo)); color:var(--ink-dim); text-transform:uppercase; }
+  .bo-k b{ font-family:var(--font-num); font-weight:800; font-size:calc(26 * var(--bo)); letter-spacing:calc(.5 * var(--bo)); color:var(--bo-hi); }
+  .bo-sum{ flex:1; display:flex; align-items:center; gap:calc(34 * var(--bo)); min-height:0; }
+  .bo-pips{ display:flex; align-items:center; gap:calc(12 * var(--bo)); flex-wrap:nowrap; min-width:0; }
+  .bo-pip{ flex:none; width:calc(58 * var(--bo)); height:calc(58 * var(--bo)); border-radius:50%;
+    display:flex; align-items:center; justify-content:center;
+    font-family:var(--font-num); font-weight:800; font-size:calc(24 * var(--bo)); color:var(--ink);
+    background:#ffffff; border:calc(2 * var(--bo)) solid #c9d2e3; }
+  .bo-pip.four{ background:#22a35a; border-color:#22a35a; color:#fff; }
+  .bo-pip.six{ background:#e8a91c; border-color:#e8a91c; color:#fff; }
+  .bo-pip.wicket{ background:#d3253a; border-color:#d3253a; color:#fff; }
+  .bo-pip.extra{ color:#1c4fd8; border-color:#1c4fd8; font-size:calc(17 * var(--bo)); }
+  .bo-pip.zero{ background:#1c2437; border-color:#1c2437; color:#fff; font-size:calc(28 * var(--bo)); }
+  .bo-pips.many .bo-pip{ width:calc(48 * var(--bo)); height:calc(48 * var(--bo)); font-size:calc(20 * var(--bo)); }
+  .bo-pips.many .bo-pip.extra{ font-size:calc(15 * var(--bo)); }
+  .bo-pips.many{ gap:calc(8 * var(--bo)); }
+  .bo-sum-figs{ flex:none; margin-left:auto; display:flex; flex-direction:column; align-items:flex-start; gap:calc(4 * var(--bo)); padding-left:calc(30 * var(--bo)); border-left:calc(2 * var(--bo)) solid var(--hairline); }
+  .bo-fig-w{ font-weight:800; font-size:calc(19 * var(--bo)); letter-spacing:calc(1.6 * var(--bo)); color:#d3253a; white-space:nowrap; }
+  .bo-fig-w b{ font-family:var(--font-num); font-size:calc(22 * var(--bo)); }
+  .bo-pips.lots{ gap:calc(6 * var(--bo)); }
+  .bo-pips.lots .bo-pip{ width:calc(40 * var(--bo)); height:calc(40 * var(--bo)); font-size:calc(17 * var(--bo)); }
+  .bo-pips.lots .bo-pip.extra{ font-size:calc(13 * var(--bo)); }
+  .bo-fig{ display:flex; align-items:baseline; gap:calc(9 * var(--bo)); }
+  .bo-fig b{ font-family:var(--font-num); font-weight:800; font-size:calc(54 * var(--bo)); line-height:1; color:var(--ink); }
+  .bo-fig span{ font-weight:800; font-size:calc(18 * var(--bo)); letter-spacing:calc(2 * var(--bo)); color:var(--ink-dim); }
+  #bo-ov-wkts-w[hidden]{ display:none; }
+  .bo-k2{ font-weight:700; font-size:calc(18 * var(--bo)); line-height:calc(24 * var(--bo)); letter-spacing:calc(1.2 * var(--bo)); color:var(--ink-dim); text-transform:uppercase; white-space:nowrap; }
+  .bo-k2 b{ font-family:var(--font-num); font-weight:800; color:var(--ink); }
+  .bo-k2:empty{ display:none; }
+  /* batters and bowler: a name and its figures, the main figure heavier */
+  .bo-grid{ display:grid; grid-template-columns:minmax(0, 1fr) calc(92 * var(--bo)) calc(76 * var(--bo)) calc(62 * var(--bo)) calc(62 * var(--bo)) calc(104 * var(--bo)); column-gap:calc(8 * var(--bo)); align-items:baseline; }
+  .bo-grid-bowl{ grid-template-columns:minmax(0, 1fr) calc(76 * var(--bo)) calc(52 * var(--bo)) calc(72 * var(--bo)) calc(58 * var(--bo)) calc(102 * var(--bo)); }
+  .bo-grid > i, .bo-grid > b{ text-align:right; }
+  .bo-k.bo-grid{ gap:0; column-gap:calc(8 * var(--bo)); letter-spacing:calc(1.6 * var(--bo)); }
+  .bo-k.bo-grid > span{ letter-spacing:calc(2.6 * var(--bo)); }
+  .bo-row{ flex:1; align-items:center; min-height:0; border-top:calc(1 * var(--bo)) solid var(--hairline); }
+  .bo-row > b{ font-family:var(--font-num); font-weight:800; font-size:calc(36 * var(--bo)); line-height:1; color:var(--ink); }
+  .bo-row > i{ font-family:var(--font-num); font-weight:700; font-size:calc(27 * var(--bo)); line-height:1; color:#33405e; }
+  .bo-name{ display:flex; align-items:baseline; gap:calc(8 * var(--bo)); min-width:0; font-weight:700; font-size:calc(30 * var(--bo)); line-height:1.1; color:var(--ink); }
+  .bo-name-txt{ min-width:0; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+  .bo-star{ flex:none; font-weight:800; color:var(--bo-hi); }
+  .bo-row:not(.st) .bo-star{ display:none; }
+  .bo-row[hidden]{ display:none; }
+  .bo-row-big .bo-name{ font-size:calc(34 * var(--bo)); }
+  .bo-row-big > b{ font-size:calc(46 * var(--bo)); color:#d3253a; }
+  .bo-row-big > i{ font-size:calc(32 * var(--bo)); }
+  /* right: the innings so far, and what the match situation is */
+  .bo-ctx{ position:absolute; right:0; top:0; bottom:0; width:calc(300 * var(--bo)); padding:0 calc(30 * var(--bo));
+    display:flex; flex-direction:column; justify-content:center; gap:calc(6 * var(--bo)); color:#ffffff; }
+  .bo-ctx-score{ display:flex; align-items:baseline; gap:calc(10 * var(--bo)); white-space:nowrap; }
+  .bo-ctx-score b{ font-family:var(--font-num); font-weight:800; font-size:calc(52 * var(--bo)); line-height:1; }
+  .bo-ctx-score span{ font-family:var(--font-num); font-weight:700; font-size:calc(20 * var(--bo)); color:rgba(255,255,255,.78); }
+  .bo-ctx-line{ font-weight:700; font-size:calc(18 * var(--bo)); line-height:calc(24 * var(--bo)); letter-spacing:calc(1.4 * var(--bo)); color:rgba(255,255,255,.82);
+    text-transform:uppercase; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+  .bo-ctx-line b{ font-family:var(--font-num); font-weight:800; color:#ffffff; }
+  .bo-ctx-line.hi b{ color:var(--progress); }
+  .bo-ctx-line:empty{ display:none; }
+
   /* ---- 🏏 BATTING / BOWLING SCORECARD GRAPHICS ----
      The two cards that alternate with the over summary between overs (see
      the CYCLE table in the over-summary sequencer). Same .cycle-card shell
@@ -3115,117 +3226,49 @@
     </div>
   </div>
 
-  <!-- 🏏 AUTOMATIC RECENT OVER SUMMARY — fires once per genuinely-completed
-       over (see cricketOverSummary in cricket-panel.html's recordBall()).
-       Centred, same .summary-card/.sc-* shell as the innings/match summary
-       and team-stat cards — team badge + name + format header, current
-       batters table, overs/total footer, a thin ball-by-ball strip and a
-       last-5-overs momentum row. -->
-  <div id="over-summary-card" class="summary-card cycle-card">
-    <div class="sc-header osc-vs-header">
-      <div class="osc-vs-side">
-        <div class="sc-badge" id="osc-badge-a">TM</div>
-        <div class="osc-vs-short" id="osc-short-a">TM</div>
-      </div>
-      <div class="osc-vs-mid">
-        <div class="osc-vs-word">VS</div>
-        <div class="sc-sub" id="osc-format">T20</div>
-      </div>
-      <div class="osc-vs-side">
-        <div class="sc-badge" id="osc-badge-b">TM</div>
-        <div class="osc-vs-short" id="osc-short-b">TM</div>
-      </div>
+  <!-- 🏏 BETWEEN OVERS — one compact panel in the score bar's place, on air
+       a moment after each completed over (cricketOverSummary): the over
+       (ball by ball, runs, wickets), then the two batters, then the bowler
+       of that over, all painted from the payload the panel froze at the
+       over's end. One background for all three, so the panel is never
+       empty between them. Run by overFlow (script). -->
+  <div id="bo" aria-hidden="true">
+    <i class="bo-accent"></i>
+    <div class="bo-bg">
+      <div class="bo-bg-tag"><i class="a"></i><i class="b"></i></div>
+      <div class="bo-bg-mid"></div>
+      <div class="bo-bg-ctx"></div>
     </div>
-    <div class="osc-overband">
-      <span class="lbl">OVER <span id="osc-over-num">1</span></span>
-      <div class="osc-balls" id="osc-balls"></div>
-      <span class="runs" id="osc-runs">0 RUNS</span>
+    <div class="bo-tag">
+      <div class="bo-tag-in" data-side="a"><div class="bo-logo" id="bo-logo-a"></div><div class="bo-tag-txt"><div class="bo-tag-short" id="bo-short-a"></div><div class="bo-tag-role">BATTING</div></div></div>
+      <div class="bo-tag-in" data-side="b"><div class="bo-logo" id="bo-logo-b"></div><div class="bo-tag-txt"><div class="bo-tag-short" id="bo-short-b"></div><div class="bo-tag-role">BOWLING</div></div></div>
     </div>
-    <div class="sc-rows">
-      <div class="sc-row sc-row-head">
-        <span>BATTER</span><span class="sc-c-num">R</span><span class="sc-c-num">B</span>
-        <span class="sc-c-num">4S</span><span class="sc-c-num">6S</span><span class="sc-c-num">SR</span>
-      </div>
-      <div class="sc-row" id="osc-row-striker">
-        <span class="sc-c-name osc-name"><span class="osc-name-txt" id="osc-striker-name">—</span><span class="osc-star" aria-hidden="true">*</span></span>
-        <span class="sc-c-num" id="osc-striker-r">0</span><span class="sc-c-num" id="osc-striker-b">0</span>
-        <span class="sc-c-num" id="osc-striker-4s">0</span><span class="sc-c-num" id="osc-striker-6s">0</span>
-        <span class="sc-c-num" id="osc-striker-sr">0.0</span>
-      </div>
-      <div class="sc-row sc-row-alt" id="osc-row-nonstriker">
-        <span class="sc-c-name osc-name"><span class="osc-name-txt" id="osc-nonstriker-name">—</span></span>
-        <span class="sc-c-num" id="osc-nonstriker-r">0</span><span class="sc-c-num" id="osc-nonstriker-b">0</span>
-        <span class="sc-c-num" id="osc-nonstriker-4s">0</span><span class="sc-c-num" id="osc-nonstriker-6s">0</span>
-        <span class="sc-c-num" id="osc-nonstriker-sr">0.0</span>
-      </div>
+    <div class="bo-body">
+      <section class="bo-face" data-face="sum">
+        <div class="bo-k"><span>END OF OVER</span><b id="bo-over-n">1</b></div>
+        <div class="bo-sum">
+          <div class="bo-pips" id="bo-pips"></div>
+          <div class="bo-sum-figs bo-n">
+            <div class="bo-fig"><b id="bo-ov-runs">0</b><span id="bo-ov-runs-l">RUNS</span></div>
+            <div class="bo-fig-w" id="bo-ov-wkts-w"><b id="bo-ov-wkts">0</b> <span id="bo-ov-wkts-l">WICKET</span></div>
+          </div>
+        </div>
+        <div class="bo-k2" id="bo-pship"></div>
+      </section>
+      <section class="bo-face" data-face="bat">
+        <div class="bo-k bo-grid"><span>AT THE CREASE</span><i>R</i><i>B</i><i>4s</i><i>6s</i><i>SR</i></div>
+        <div class="bo-row bo-grid bo-n" id="bo-bat-0"><span class="bo-name"><span class="bo-name-txt"></span><em class="bo-star">*</em></span><b></b><i></i><i></i><i></i><i></i></div>
+        <div class="bo-row bo-grid bo-n" id="bo-bat-1"><span class="bo-name"><span class="bo-name-txt"></span><em class="bo-star">*</em></span><b></b><i></i><i></i><i></i><i></i></div>
+      </section>
+      <section class="bo-face" data-face="bowl">
+        <div class="bo-k bo-grid bo-grid-bowl"><span>BOWLER</span><i>O</i><i>M</i><i>R</i><i>W</i><i>ECON</i></div>
+        <div class="bo-row bo-row-big bo-grid bo-grid-bowl bo-n" id="bo-bowl-0"><span class="bo-name"><span class="bo-name-txt"></span></span><i></i><i></i><i></i><b></b><i></i></div>
+      </section>
     </div>
-    <div id="osc-bowler-line">
-      <span class="osc-bw-lbl">BOWLER</span>
-      <span class="osc-bw-name" id="osc-bowler-name">—</span>
-      <span class="osc-bw-figs" id="osc-bowler-figs"></span>
-    </div>
-    <div class="sc-footer">
-      <div id="osc-overs-total">OVERS 0.0</div>
-      <div id="osc-score" style="text-align:right;">TOTAL 0-0</div>
-    </div>
-    <div class="osc-momentum">
-      <div class="osc-momentum-label">LAST 5 OVERS</div>
-      <div class="osc-momentum-row" id="osc-momentum-row"></div>
-    </div>
-  </div>
-
-  <!-- 🏏 BATTING SCORECARD GRAPHIC — the second face of the between-overs
-       cycle (over summary -> batting card -> bowling card -> repeat, see the
-       CYCLE table in the over-summary sequencer). Same .cycle-card shell and
-       therefore the exact same box as the over summary; headed by the
-       BATTING team's logo / name / colour. Rows are built in JS from the
-       frozen over-summary payload's `batsmen` array. -->
-  <div id="batting-card-graphic" class="summary-card cycle-card cardg">
-    <div class="sc-header cardg-head">
-      <div class="sc-badge" id="bat-card-badge">TM</div>
-      <div class="sc-header-text">
-        <div class="cardg-kicker"><span class="cardg-pill" id="bat-card-kicker">BATTING</span><span class="cardg-subtxt" id="bat-card-sub">BATTING</span></div>
-        <div class="sc-title" id="bat-card-team">TEAM</div>
-        <div class="cardg-venue" id="bat-card-venue" hidden><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2a7 7 0 0 0-7 7c0 5.25 7 13 7 13s7-7.75 7-13a7 7 0 0 0-7-7Zm0 9.5A2.5 2.5 0 1 1 12 6.5a2.5 2.5 0 0 1 0 5Z"/></svg><span id="bat-card-venue-t"></span></div>
-      </div>
-      <div class="cardg-score">
-        <div class="cardg-vs" id="bat-card-vs" hidden></div>
-        <div class="big" id="bat-card-total">0-0</div>
-        <div class="sml" id="bat-card-overs">0.0 OVERS</div>
-        <div class="cardg-rr" id="bat-card-rr" hidden></div>
-      </div>
-    </div>
-    <div class="sc-rows" id="bat-card-rows"></div>
-    <div class="cardg-foot">
-      <div class="cardg-tile"><span class="k">EXTRAS</span><span class="v" id="bat-card-extras">0</span><span class="x" id="bat-card-extras-x"></span></div>
-      <div class="cardg-tile"><span class="k">OVERS</span><span class="v" id="bat-card-foot-l">0.0</span><span class="x" id="bat-card-foot-x"></span></div>
-      <div class="cardg-tile total"><span class="k">TOTAL</span><span class="v" id="bat-card-foot-r">0-0</span><span class="x" id="bat-card-foot-t"></span></div>
-    </div>
-  </div>
-
-  <!-- 🏏 BOWLING SCORECARD GRAPHIC — third face of the same cycle, headed by
-       the BOWLING team's logo / name / colour, rows built from the frozen
-       payload's `bowlers` array. -->
-  <div id="bowling-card-graphic" class="summary-card cycle-card cardg">
-    <div class="sc-header cardg-head">
-      <div class="sc-badge" id="bowl-card-badge">TM</div>
-      <div class="sc-header-text">
-        <div class="cardg-kicker"><span class="cardg-pill" id="bowl-card-kicker">BOWLING</span><span class="cardg-subtxt" id="bowl-card-sub">BOWLING</span></div>
-        <div class="sc-title" id="bowl-card-team">TEAM</div>
-        <div class="cardg-venue" id="bowl-card-venue" hidden><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2a7 7 0 0 0-7 7c0 5.25 7 13 7 13s7-7.75 7-13a7 7 0 0 0-7-7Zm0 9.5A2.5 2.5 0 1 1 12 6.5a2.5 2.5 0 0 1 0 5Z"/></svg><span id="bowl-card-venue-t"></span></div>
-      </div>
-      <div class="cardg-score">
-        <div class="cardg-vs" id="bowl-card-vs" hidden></div>
-        <div class="big" id="bowl-card-total">0-0</div>
-        <div class="sml" id="bowl-card-overs">0.0 OVERS</div>
-        <div class="cardg-rr" id="bowl-card-rr" hidden></div>
-      </div>
-    </div>
-    <div class="sc-rows" id="bowl-card-rows"></div>
-    <div class="cardg-foot">
-      <div class="cardg-tile"><span class="k">EXTRAS</span><span class="v" id="bowl-card-extras">0</span><span class="x" id="bowl-card-extras-x"></span></div>
-      <div class="cardg-tile"><span class="k">OVERS</span><span class="v" id="bowl-card-foot-l">0.0</span><span class="x" id="bowl-card-foot-x"></span></div>
-      <div class="cardg-tile total"><span class="k">TOTAL</span><span class="v" id="bowl-card-foot-r">0-0</span><span class="x" id="bowl-card-foot-t"></span></div>
+    <div class="bo-ctx">
+      <div class="bo-ctx-score bo-n"><b id="bo-score">0-0</b><span id="bo-overs">0.0 OV</span></div>
+      <div class="bo-ctx-line" id="bo-ctx-1"></div>
+      <div class="bo-ctx-line" id="bo-ctx-2"></div>
     </div>
   </div>
 
@@ -4405,6 +4448,7 @@ function renderState(s){
   // Any innings with a real target to chase: a limited-overs 2nd innings,
   // a Super Over's 2nd, a Test's 4th (no overs limit: runs and wickets
   // left instead of balls and a rate). Derived in one go — see chaseView.
+  lastChaseOpts = { inSO, matchOver, tiePending, ballsLimit: inningsBallsLimit, wicketLimit };   // (the between-overs panel's situation line)
   renderChase(chaseView(s, { inSO, matchOver, tiePending, ballsLimit: inningsBallsLimit, ballsBowled: totalBalls, wicketLimit }), s, barEntering,
     breakMode ? null : leadViewOf(s, { inSO, matchOver, tiePending }));
 
@@ -7842,101 +7886,14 @@ function renderOverSummaryCard(d){
   gateOverSummary(d);   // after the over's six balls have had their time on the bar (see overEndStrip)
 }
 
-// Paints the card ONLY from the payload it is handed (a snapshot the panel
-// froze at the instant the over ended) — never from lastState / the live bar
-// — so the just-finished over's bowler, batters and figures stay correct even
-// while newer liveCricketScore updates (new bowler, new over) arrive during
-// the 4 seconds it is on air.
-function fillOverSummaryCard(d){
-  const card = document.getElementById('over-summary-card');
-  card.style.setProperty('--osc-accent', d.teamColor || 'var(--bc-blue,#0b3d91)');
-  // 🎨 Soft blend of BOTH teams' colours behind the card (see the
-  // "TEAM A ambient — neutral surface — TEAM B ambient" design language
-  // used for team-colour contrast elsewhere) — batting team's glow on the
-  // left, bowling team's on the right, low-opacity so it never competes
-  // with the table underneath.
-  card.style.setProperty('--osc-glow-a', d.teamColor ? ambientTeamColor(d.teamColor, 0.30) : 'rgba(11,61,145,0.30)');
-  card.style.setProperty('--osc-glow-b', d.oppTeamColor ? ambientTeamColor(d.oppTeamColor, 0.30) : 'rgba(122,22,32,0.30)');
-  card.style.setProperty('--osc-accent-b', d.oppTeamColor || 'var(--bc-red,#7a1620)');
-
-  // Header never names a single team — just both sides' short codes with
-  // VS between them, so the card reads as "this match" not "this team".
-  // The short-code label under a badge only shows when that badge has a
-  // real logo photo — with no logo, the badge circle itself already
-  // falls back to showing the short code, so a second copy underneath
-  // would just repeat the same text.
-  setBadge(document.getElementById('osc-badge-a'), d.teamLogo, badgeText(d.teamShort, d.teamName));
-  const shortA = document.getElementById('osc-short-a');
-  shortA.textContent = (d.teamShort || badgeText(d.teamShort, d.teamName) || '—').toUpperCase();
-  shortA.style.display = d.teamLogo ? 'block' : 'none';
-  setBadge(document.getElementById('osc-badge-b'), d.oppTeamLogo, badgeText(d.oppTeamShort, d.oppTeamName));
-  const shortB = document.getElementById('osc-short-b');
-  shortB.textContent = (d.oppTeamShort || badgeText(d.oppTeamShort, d.oppTeamName) || '—').toUpperCase();
-  shortB.style.display = d.oppTeamLogo ? 'block' : 'none';
-  document.getElementById('osc-format').textContent = (d.format || '').toUpperCase();
-
-  document.getElementById('osc-over-num').textContent = d.overNumber != null ? d.overNumber : '—';
-  const runs = d.overRuns || 0;
-  document.getElementById('osc-runs').textContent = `${runs} RUN${runs === 1 ? '' : 'S'}${d.overWickets ? ` · ${d.overWickets} WKT${d.overWickets === 1 ? '' : 's'}` : ''}`;
-
-  const ballsWrap = document.getElementById('osc-balls');
-  ballsWrap.innerHTML = '';
-  (d.balls || []).forEach(token => ballsWrap.appendChild(buildOverBallPip(String(token))));
-
-  const striker = d.striker || {}, nonStriker = d.nonStriker || {}, bowler = d.bowler || {};
-  const fillBatterRow = (prefix, p) => {
-    document.getElementById(`${prefix}-name`).textContent = p.name || '—'; // (the striker's * is its own mark beside the name — it never wraps under it)
-    document.getElementById(`${prefix}-r`).textContent = p.runs ?? 0;
-    document.getElementById(`${prefix}-b`).textContent = p.balls ?? 0;
-    document.getElementById(`${prefix}-4s`).textContent = p.fours ?? 0;
-    document.getElementById(`${prefix}-6s`).textContent = p.sixes ?? 0;
-    document.getElementById(`${prefix}-sr`).textContent = p.sr ?? '0.0';
-  };
-  fillBatterRow('osc-striker', striker);
-  fillBatterRow('osc-nonstriker', nonStriker);
-
-  // The bowler of the over just bowled: the name, then O · M · R · W — each
-  // figure in heavy type with its own small label, instead of one long thin
-  // grey line. (textContent only: the name is operator-typed.)
-  document.getElementById('osc-bowler-name').textContent = bowler.name || '—';
-  const figs = document.getElementById('osc-bowler-figs');
-  figs.innerHTML = '';
-  if(bowler.name){
-    [[`${bowler.overs ?? 0}.${bowler.balls ?? 0}`, 'O'], [bowler.maidens ?? 0, 'M'], [bowler.runs ?? 0, 'R'], [bowler.wickets ?? 0, 'W']].forEach(([v, l]) => {
-      const f = document.createElement('span');
-      f.className = 'osc-fig';
-      const b = document.createElement('b');
-      b.textContent = String(v);
-      const i = document.createElement('i');
-      i.textContent = l;
-      f.append(b, i);
-      figs.appendChild(f);
-    });
-  }
-
-  document.getElementById('osc-overs-total').textContent = `OVERS ${d.overs ?? 0}.${d.ballsIntoOver ?? 0}`;
-  document.getElementById('osc-score').textContent = `TOTAL ${d.score ?? 0}-${d.wickets ?? 0}`;
-
-  const momentumRow = document.getElementById('osc-momentum-row');
-  momentumRow.innerHTML = '';
-  const recent = d.recentOvers || [];
-  recent.forEach((o, i) => {
-    const pill = document.createElement('div');
-    pill.className = 'osc-mom-pill' + (i === recent.length - 1 ? ' current' : '');
-    pill.innerHTML = `<span class="ov">OV ${o.overNumber}</span>${o.runs}${o.wickets ? `-${o.wickets}` : ''}`;
-    momentumRow.appendChild(pill);
-  });
-
-}
-
 /* ============================================================
    🏏 BATTING / BOWLING SCORECARD GRAPHICS
-   The two cards that alternate with the over summary between overs. Both are
-   painted from the SAME frozen cricketOverSummary payload the over summary
-   uses (d.batsmen / d.bowlers, added by buildLiveInningsCardRows() in
-   cricket-panel.html), so all three faces of the cycle describe the same
-   instant — the moment that over ended — even though they go on air one over
-   apart and newer liveCricketScore updates keep arriving in between.
+   The full batting and bowling cards, painted from a card payload (d.batsmen
+   / d.bowlers, as buildLiveInningsCardRows() in cricket-panel.html builds
+   them) into the card named by cardId — the innings summaries' batting and
+   bowling cards (innings-batting-summary-card, innings-summary-card). (They
+   used to be two of the three faces between overs too; that is now the
+   compact BETWEEN OVERS panel, see overFlow.)
 
    Rows are built with createElement/textContent rather than innerHTML:
    player and dismissal text is operator-typed, so it is never parsed as
@@ -7965,7 +7922,7 @@ const CYC_MIN = 0.5;   // floor: past this the type stops being broadcast-legibl
 // the ellipsis. Run once the card is laid out.
 function fitCardNames(card){
   const over = (el) => el.scrollWidth > el.clientWidth + 0.5;
-  card.querySelectorAll('.cardg-name-txt, .osc-name-txt, .osc-bw-name').forEach(el => {
+  card.querySelectorAll('.cardg-name-txt, .osc-name-txt, .osc-bw-name, .bo-name-txt').forEach(el => {
     el.style.fontSize = '';
     if(!over(el)) return;
     const full = el.textContent;
@@ -8122,7 +8079,7 @@ function paintCardHeader(cardId, prefix, d, team, label){
   return card;
 }
 
-function fillBattingCardGraphic(d, cardId = 'batting-card-graphic', prefix = 'bat-card', label = 'BATTING'){
+function fillBattingCardGraphic(d, cardId, prefix, label = 'BATTING'){
   const card = paintCardHeader(cardId, prefix, d, {
     name: d.teamName, short: d.teamShort, color: d.teamColor, logo: d.teamLogo
   }, label);
@@ -8200,7 +8157,7 @@ function bowledRows(d){
   return (d.bowlers || []).filter(b => b && b.name && (b.current
     || (parseFloat(b.overs) || 0) > 0 || (Number(b.runs) || 0) > 0 || (Number(b.wickets) || 0) > 0));
 }
-function fillBowlingCardGraphic(d, cardId = 'bowling-card-graphic', prefix = 'bowl-card', label = 'BOWLING'){
+function fillBowlingCardGraphic(d, cardId, prefix, label = 'BOWLING'){
   // The BOWLING side's own identity: its colour, its logo, its name.
   const card = paintCardHeader(cardId, prefix, d, {
     name: d.oppTeamName, short: d.oppTeamShort, color: d.oppTeamColor, logo: d.oppTeamLogo
@@ -8249,153 +8206,322 @@ function fillBowlingCardGraphic(d, cardId = 'bowling-card-graphic', prefix = 'bo
 }
 
 /* ============================================================
-   🏏 OVER-SUMMARY SEQUENCER  (state machine, event-driven, no polling)
+   🏏 BETWEEN OVERS — the over, the batters, the bowler
+   (state machine, wall-clock timers)
 
-     LAST BALL -> cricketOverSummary arrives
-       idle -> entering : bar animates OUT, the card animates IN (same instant)
-       entering -> holding : card fully in
-       holding : EXACTLY OVER_SUMMARY_HOLD_MS (4000 ms) of full visibility
-       holding -> exiting : card animates OUT, bar animates back IN
+     LAST BALL -> cricketOverSummary arrives (after the over-end strip)
+       idle -> entering  : the bar goes off air; once it is gone the panel
+                           builds in its place (BAR_OUT_MS)
+       entering -> holding : panel fully in
+       holding  : the over (OVER_SUMMARY_HOLD_MS), then the two batters, then
+                  the bowler of that over (BO_FACE_HOLD_MS each) — one face
+                  turning into the next inside the same panel (FACE_SWAP_MS);
+                  a face this payload cannot fill is left out
+       holding -> exiting : the panel takes itself down, the bar comes back
        exiting -> settling -> idle
 
-   WHICH card goes on air rotates over by over (see CYCLE below):
+   Every face is painted from the SAME payload, frozen by the panel at the
+   instant the over ended (striker / non-striker after the over's strike
+   change, the bowler who bowled it) — never from the live state, which has
+   moved on to the next over and its new bowler by the time the bowler face
+   is up.
 
-       over 1 -> OVER SUMMARY
-       over 2 -> BATTING SCORECARD
-       over 3 -> BOWLING SCORECARD
-       over 4 -> OVER SUMMARY ... and so on, forever
+   Entrance, in order: the accent line draws -> the background opens -> the
+   three sections come in, one after another -> names and figures -> the
+   ball-by-ball pips -> settled. Exit, the other way: the pips and labels go
+   -> the names and figures -> the background closes -> the accent line
+   runs out. Only transform and opacity are ever moved; the bar is off air
+   before the panel comes and the panel is gone before the bar returns, so
+   the two never overlap.
 
-   All three are .cycle-card, i.e. literally the same box (size, position,
-   radius, shadow) — only the contents change — and every one of them gets
-   the identical enter / 4 s hold / exit treatment, with the score bar taken
-   off air for the whole sequence and animated back as the card leaves. From
-   the viewer's side it reads as one recurring graphic that shows a different
-   page each over, which is the point.
-
-   All three faces are painted from the SAME frozen payload, so the batting
-   and bowling cards describe the over that just ended rather than the live
-   state that has moved on since.
-
-   Timing is wall-clock (setTimeout armed ONCE per sequence, all handles in
-   one list), deliberately NOT a GSAP timeline position: GSAP's ticker can
-   stretch under load / a throttled tab, a setTimeout cannot be extended by
-   re-renders, socket traffic, or duplicate events. GSAP only does the
-   pictures. Re-triggering while a sequence is live is IGNORED (same over) or
-   cleanly SUPERSEDES (different over) — it never restarts the 4 s clock of
-   the over that is already on screen.
+   Timing is wall-clock (setTimeout, all handles in one list), deliberately
+   NOT a GSAP timeline position: GSAP's ticker can stretch under load / a
+   throttled tab, a setTimeout cannot be extended by re-renders, socket
+   traffic, or duplicate events. GSAP only does the pictures.
 
    Dedupe: payload.eventId (unique per panel emission) drops exact duplicate
-   deliveries; payload key (innings:battingTeam:over) drops a repeat of the
-   over already on screen. An Undo + re-bowl of the last ball carries a NEW
-   eventId, so it is honoured once the previous sequence has finished.
+   deliveries. The same over sent again while it is on air (a correction:
+   Undo + the last ball re-scored) changes the figures where they stand —
+   no second entrance, no restart of its clock. A different over supersedes
+   cleanly. The next over's first ball waiting (a ball graphic queued, or a
+   newer score) cuts the rest of the sequence short: live play always wins.
 
    Debug: open the overlay with ?debug=1 to log every phase change with
    timestamps (also kept in window.__overlayDebug.overFlow.trace).
    ============================================================ */
-const OVER_SUMMARY_HOLD_MS = 4000;
-const overFlow = (() => {
-  const ENTER_MS = () => reduceMotion() ? 260 : 700;          // card fully in
-  const EXIT_MS = () => reduceMotion() ? 260 : 450;           // card fully out
-  const BAR_RETURN_LEAD_MS = () => reduceMotion() ? 0 : 150;   // bar starts back this long after the card starts leaving
-  const BAR_SETTLE_MS = () => reduceMotion() ? 300 : 1500;    // bar's own entrance animation (animateEntry: content in by ~1.45 s)
-  const LEGACY_DUP_WINDOW_MS = 8000;                           // only used when a payload has no eventId
+const OVER_SUMMARY_HOLD_MS = 4000;   // the over itself
+const BO_FACE_HOLD_MS = 3200;        // the batters; the bowler
+let lastChaseOpts = null;            // renderState's chase limits, for the panel's situation line
 
-  // The rotation. `has` lets a face be skipped when this payload cannot fill
-  // it (an older panel build that emits no batsmen/bowlers arrays, or the very
-  // first over of an innings where nobody has bowled yet) — the cycle then
-  // simply moves on to the next face that CAN be filled rather than showing an
-  // empty card or dropping the graphic for that over entirely.
-  const CYCLE = [
-    { id: 'over-summary-card',    fill: fillOverSummaryCard,    has: () => true },
-    { id: 'batting-card-graphic', fill: fillBattingCardGraphic, has: (d) => Array.isArray(d.batsmen) && d.batsmen.length > 0 },
-    { id: 'bowling-card-graphic', fill: fillBowlingCardGraphic, has: (d) => Array.isArray(d.bowlers) && bowledRows(d).length > 0 }
-  ];
-  let cycleIdx = 0;         // which face the NEXT accepted over gets
-  let face = CYCLE[0];      // the face this sequence is showing
+// The batters still in after the over (striker first): a name the payload's
+// card lists only as out — the last ball's wicket, no new batter in yet —
+// is left out, never shown as batting.
+function boBatters(d){
+  const card = Array.isArray(d.batsmen) ? d.batsmen : [];
+  const outOnly = (n) => card.some(b => b && b.name === n && b.out) && !card.some(b => b && b.name === n && !b.out);
+  return [[d.striker, true], [d.nonStriker, false]]
+    .filter(([p]) => p && String(p.name || '').trim() && !outOnly(p.name))
+    .map(([p, st]) => Object.assign({}, p, { st }));
+}
+function boBowler(d){
+  const b = d.bowler;
+  if(!b || !String(b.name || '').trim()) return null;
+  // the card's own row for this bowler (the panel's overs and economy, as on
+  // the scorecard) — only while it agrees with the bowler's figures
+  const row = (Array.isArray(d.bowlers) ? d.bowlers : []).find(r => r && r.name === b.name && r.current
+    && Number(r.runs) === Number(b.runs) && Number(r.wickets) === Number(b.wickets)) || null;
+  const ov = Number(b.overs) || 0, bl = Number(b.balls) || 0, balls = ov * 6 + bl;
+  return {
+    name: b.name,
+    overs: row && row.overs != null && row.overs !== '' ? String(row.overs) : (bl ? `${ov}.${bl}` : String(ov)),
+    maidens: b.maidens ?? 0, runs: b.runs ?? 0, wickets: b.wickets ?? 0,
+    econ: row && row.econ != null && row.econ !== '' ? String(row.econ) : (balls ? ((Number(b.runs) || 0) * 6 / balls).toFixed(2) : '—')
+  };
+}
+function boFacesOf(d){
+  const f = ['sum'];
+  if(boBatters(d).length) f.push('bat');
+  if(boBowler(d)) f.push('bowl');
+  return f;
+}
+// The situation line on the right: the chase (target, need) or the lead,
+// only where Match Setup lets them on air — else the run rate.
+function boSituation(d){
+  const s = lastState || {};
+  const crr = d.crr != null && d.crr !== '' ? String(d.crr) : '';
+  const lines = [];
+  const sx = Object.assign({}, s, { target: d.target, inningsNumber: d.inningsNo || s.inningsNumber,
+    score: { runs: d.score ?? 0, wickets: d.wickets ?? 0, overs: d.overs ?? 0, balls: d.ballsIntoOver ?? 0 } });
+  let v = null;
+  try { if(lastChaseOpts && d.target) v = chaseView(sx, Object.assign({}, lastChaseOpts, { ballsBowled: (d.overs ?? 0) * 6 + (d.ballsIntoOver ?? 0) })); } catch(e){ v = null; }
+  if(v){
+    lines.push({ html: `TARGET <b>${escapeHtml(v.target)}</b>` });
+    if(v.phase === 'reached') lines.push({ html: 'TARGET <b>REACHED</b>', hi: true });
+    else if(v.phase === 'live' && v.sub && v.sub.n != null && v.sub.a) lines.push({ html: `NEED <b>${escapeHtml(v.need)}</b> FROM <b>${escapeHtml(v.sub.n)}</b>`, hi: true });
+    else if(v.phase === 'live' && v.sub && v.sub.n != null) lines.push({ html: `NEED <b>${escapeHtml(v.need)}</b> · <b>${escapeHtml(v.sub.n)}</b> ${escapeHtml(v.sub.b)}`, hi: true });
+    else if(v.phase === 'live') lines.push({ html: `NEED <b>${escapeHtml(v.need)}</b> ${escapeHtml(v.sub && v.sub.a ? v.sub.a : '')}`, hi: true });
+    return lines;
+  }
+  if(crr) lines.push({ html: `CRR <b>${escapeHtml(crr)}</b>` });
+  const sit = situationOf(s);
+  if(sit && sit.lead && leadOnAir(s) && !s.target && (s.inningsNumber || 1) === (d.inningsNo || s.inningsNumber || 1)){
+    const n = Math.max(0, Math.round(Number(sit.lead.runs) || 0));
+    if(sit.lead.state === 'LEVEL') lines.push({ html: 'SCORES <b>LEVEL</b>', hi: true });
+    else lines.push({ html: `${escapeHtml(teamShortOf(s, sit.lead.team === 'B' ? 'B' : 'A').slice(0, 6))} ${sit.lead.state === 'LEAD' ? 'LEAD' : 'TRAIL'} BY <b>${n}</b>`, hi: true });
+  }
+  return lines;
+}
+// Payload -> DOM, all three faces at once (so a correction refreshes the one
+// on air and the ones still to come). textContent for everything typed by
+// the operator.
+function fillBetweenOvers(d){
+  const $ = (id) => document.getElementById(id);
+  const root = $('bo');
+  const ca = ecSafeColor(d.teamColor) || '#17337a', cb = ecSafeColor(d.oppTeamColor) || '#7a1620';
+  root.style.setProperty('--bo-a', ca); root.style.setProperty('--bo-a2', shade(ca, 14)); root.style.setProperty('--bo-a-ink', idealTextColor(ca));
+  root.style.setProperty('--bo-b', cb); root.style.setProperty('--bo-b2', shade(cb, 14)); root.style.setProperty('--bo-b-ink', idealTextColor(cb));
+  root.style.setProperty('--bo-hi', inkOnWhite(ca) || '#1c4fd8');
+  // the logo, when the team has one (else the short name beside it says it already)
+  [['a', d.teamLogo, d.teamShort, d.teamName], ['b', d.oppTeamLogo, d.oppTeamShort, d.oppTeamName]].forEach(([k, logo, sh, nm]) => {
+    const el = $('bo-logo-' + k);
+    el.classList.toggle('none', !logo);
+    setBadge(el, logo, badgeText(sh, nm));
+  });
+  $('bo-short-a').textContent = String(d.teamShort || badgeText(d.teamShort, d.teamName) || 'BAT').toUpperCase();
+  $('bo-short-b').textContent = String(d.oppTeamShort || badgeText(d.oppTeamShort, d.oppTeamName) || 'BOWL').toUpperCase();
+
+  // the over
+  $('bo-over-n').textContent = d.overNumber != null ? String(d.overNumber) : '—';
+  const pips = $('bo-pips');
+  pips.textContent = '';
+  const toks = Array.isArray(d.balls) ? d.balls : [];
+  toks.forEach(t => { const el = buildOverBallPip(String(t)); el.className = el.className.replace(/\bpip\b/, 'bo-pip'); pips.appendChild(el); });
+  pips.classList.toggle('many', toks.length > 6 && toks.length <= 9);
+  pips.classList.toggle('lots', toks.length > 9);
+  const runs = Number(d.overRuns) || 0, wk = Number(d.overWickets) || 0;
+  $('bo-ov-runs').textContent = String(runs);
+  $('bo-ov-runs-l').textContent = runs === 1 ? 'RUN' : 'RUNS';
+  $('bo-ov-wkts-w').hidden = !wk;
+  $('bo-ov-wkts').textContent = String(wk);
+  $('bo-ov-wkts-l').textContent = wk === 1 ? 'WICKET' : 'WICKETS';
+  const pr = Number(d.partnershipRuns) || 0, pb = Number(d.partnershipBalls) || 0;
+  $('bo-pship').innerHTML = pb > 0 ? `PARTNERSHIP <b>${pr}</b> (${pb})` : '';
+
+  // the batters
+  const bats = boBatters(d);
+  [0, 1].forEach(i => {
+    const row = $('bo-bat-' + i), p = bats[i];
+    row.hidden = !p;
+    if(!p) return;
+    row.classList.toggle('st', !!p.st);
+    row.querySelector('.bo-name-txt').textContent = p.name;
+    const cells = row.querySelectorAll(':scope > b, :scope > i');
+    const sr = p.sr != null && p.sr !== '' ? String(p.sr) : (p.balls > 0 ? ((p.runs / p.balls) * 100).toFixed(1) : '0.0');
+    [p.runs ?? 0, p.balls ?? 0, p.fours ?? 0, p.sixes ?? 0, sr].forEach((v, k) => { cells[k].textContent = String(v); });
+  });
+
+  // the bowler of the over
+  const bw = boBowler(d), brow = $('bo-bowl-0');
+  if(bw){
+    brow.querySelector('.bo-name-txt').textContent = bw.name;
+    const cells = brow.querySelectorAll(':scope > b, :scope > i');
+    [bw.overs, bw.maidens, bw.runs, bw.wickets, bw.econ].forEach((v, k) => { cells[k].textContent = String(v); });
+  }
+
+  // the innings, and the match situation
+  $('bo-score').textContent = `${d.score ?? 0}-${d.wickets ?? 0}`;
+  $('bo-overs').textContent = `${d.overs ?? 0}.${d.ballsIntoOver ?? 0} OV`;
+  const lines = boSituation(d);
+  ['bo-ctx-1', 'bo-ctx-2'].forEach((id, i) => {
+    const el = $(id), l = lines[i];
+    el.innerHTML = l ? l.html : '';
+    el.classList.toggle('hi', !!(l && l.hi));
+  });
+  fitCardNames(root);   // (the panel is always laid out — see #bo — so the names can be measured)
+}
+
+const overFlow = (() => {
+  const RM = () => reduceMotion();
+  const BAR_OUT_MS = () => RM() ? 200 : 840;        // the bar's own exit (animateExit: off by 0.92 s) — the panel's line draws in its last fade, its background after
+  const ENTER_MS = () => RM() ? 260 : 1000;         // panel fully in
+  const FACE_SWAP_MS = () => RM() ? 240 : 640;      // one face into the next
+  const EXIT_MS = () => RM() ? 260 : 700;           // panel fully out
+  const BAR_RETURN_LEAD_MS = () => RM() ? 0 : 560;  // the bar starts back as the background has closed
+  const BAR_SETTLE_MS = () => RM() ? 300 : 1500;    // bar's own entrance animation (animateEntry: content in by ~1.45 s)
+  const FILL_AHEAD_MS = 120;                        // the payload is painted (unseen) this long before the panel comes in
+  const MIN_FACE_MS = 1500;                         // a face cut short for live play is still up this long
+  const LEGACY_DUP_WINDOW_MS = 8000;                // only used when a payload has no eventId
 
   let phase = 'idle';   // idle | entering | holding | exiting | settling
   let run = 0;          // bumped per sequence; every callback checks it, so a stale one can never act
   let barOut = false;   // true from "bar animates out" until "bar animates back in"
   let activeKey = null, lastKey = null, lastStartAt = 0;
+  let faces = ['sum'], fi = 0, cur = null, painted = false;
   let timers = [];
   let tl = null;
   const seenIds = new Map();
   const trace = [];
+  const root = () => document.getElementById('bo');
+  const q = (sel) => root().querySelectorAll(sel);
 
   const mark = (name) => {
     const t = performance.now();
     trace.push([name, Math.round(t)]);
     if(trace.length > 80) trace.shift();
-    if(DEBUG_OVERLAY) console.log('[over-summary] ' + name + ' @' + Math.round(t));
+    if(DEBUG_OVERLAY) console.log('[between-overs] ' + name + ' @' + Math.round(t));
   };
   const later = (fn, ms) => { timers.push(setTimeout(fn, Math.max(0, ms))); };
   const clearAll = () => { timers.forEach(clearTimeout); timers = []; if(tl){ tl.kill(); tl = null; } };
   const keyOf = (d) => [d.inningsNo == null ? '' : d.inningsNo, d.battingKey || '', d.overNumber == null ? '' : d.overNumber].join(':');
+  const holdOf = (f) => f === 'sum' ? OVER_SUMMARY_HOLD_MS : BO_FACE_HOLD_MS;
+  const faceEl = (f) => root().querySelector(`.bo-face[data-face="${f}"]`);
+  const sideOf = (f) => f === 'bowl' ? 'b' : 'a';
+  const tagEl = (side) => root().querySelector(`.bo-tag-in[data-side="${side}"]`);
+  // a face's pieces, in the order they come in: its label, its names and
+  // figures, its indicators (the pips)
+  const partsOf = (f) => { const el = faceEl(f); return { k: el.querySelectorAll('.bo-k, .bo-k2'), n: el.querySelectorAll('.bo-n:not([hidden])'), ind: el.querySelectorAll('.bo-pip, .bo-star') }; };
+  const ALL_TEXT = '.bo-tag-in, .bo-tag-in > *, .bo-face, .bo-k, .bo-k2, .bo-n, .bo-pip, .bo-star, .bo-ctx > *';
 
-  // The row selector spans every band of all three faces, so the same
-  // stagger-in/out runs over whichever card is up without the animation code
-  // needing to know which one that is.
-  const CARD_BANDS = '.sc-header, .osc-overband, .sc-row, #osc-bowler-line, .sc-footer, .osc-momentum, .cardg-extras, .cardg-empty';
-  function cardEls(){
-    const card = document.getElementById(face.id);
-    return { card, rows: card.querySelectorAll(CARD_BANDS) };
+  // Everything back to its unseen resting place — a superseded or finished
+  // sequence never leaves a piece on screen.
+  function reset(){
+    const r = root();
+    gsap.killTweensOf(r.querySelectorAll('.bo-accent, .bo-bg, .bo-bg-tag i, ' + ALL_TEXT));
+    gsap.set(r.querySelectorAll(ALL_TEXT), { clearProps: 'opacity,transform' });
+    gsap.set(r.querySelector('.bo-accent'), { opacity: 0, scaleX: 0 });
+    gsap.set(r.querySelector('.bo-bg'), { opacity: 0, scaleX: 0 });
+    r.querySelectorAll('.bo-face, .bo-tag-in').forEach(el => el.classList.remove('on'));
+    r.classList.remove('on-air');
   }
-  // Hard reset of every face — used when a new over supersedes a sequence
-  // mid-flight, so the outgoing face can never be left on screen underneath
-  // the incoming one.
-  function hideAllFaces(){
-    CYCLE.forEach(f => {
-      const el = document.getElementById(f.id);
-      if(!el) return;
-      gsap.killTweensOf(el); gsap.killTweensOf(el.querySelectorAll(CARD_BANDS));
-      el.style.display = 'none';
-    });
+  function showFace(f){
+    root().querySelectorAll('.bo-face').forEach(el => el.classList.toggle('on', el.dataset.face === f));
+    const side = sideOf(f);
+    root().querySelectorAll('.bo-tag-in').forEach(el => el.classList.toggle('on', el.dataset.side === side));
+    gsap.set(root().querySelector('.bo-bg-tag i.b'), { opacity: side === 'b' ? 1 : 0 });
   }
-  // Next face in the rotation that this payload can actually fill.
-  function pickFace(d){
-    for(let i = 0; i < CYCLE.length; i++){
-      const f = CYCLE[(cycleIdx + i) % CYCLE.length];
-      if(f.has(d)){ cycleIdx = (cycleIdx + i + 1) % CYCLE.length; return f; }
-    }
-    cycleIdx = 1;
-    return CYCLE[0];   // over summary always works — it needs no extra arrays
+  // a face's own pieces coming in: sections, then names/figures, then indicators
+  function faceIn(t, f, at){
+    const p = partsOf(f), u = barUnit();
+    t.fromTo(p.k, { opacity: 0, x: -14 * u }, { opacity: 1, x: 0, duration: 0.3, stagger: 0.06, ease: 'power3.out' }, at)
+     .fromTo(p.n, { opacity: 0, y: 12 * u }, { opacity: 1, y: 0, duration: 0.32, stagger: 0.06, ease: 'power3.out' }, at + 0.1);
+    if(p.ind.length) t.fromTo(p.ind, { opacity: 0, scale: 0.6 }, { opacity: 1, scale: 1, duration: 0.26, stagger: 0.045, ease: 'back.out(2)' }, at + 0.26);
   }
-  function playIn(){
-    const { card, rows } = cardEls();
-    gsap.killTweensOf(card); gsap.killTweensOf(rows);
-    card.style.display = 'flex';
-    fitCycleCard(card);      // lay out -> measure -> shrink to fit, before any tween
-    fitCardNames(card);      // then a name too long for its cell: initials + surname
-    if(reduceMotion()){
-      gsap.set(card, { scale: 1, clipPath: 'inset(0% 0% 0% 0% round 18px)' });
-      gsap.set(rows, { opacity: 1, y: 0 });
-      tl = gsap.fromTo(card, { opacity: 0 }, { opacity: 1, duration: 0.25, ease: 'power1.out' });
+
+  function playIn(f){
+    const r = root(), u = barUnit();
+    reset();
+    r.classList.add('on-air');
+    showFace(f);
+    const tag = tagEl(sideOf(f));
+    if(RM()){
+      gsap.set(r.querySelectorAll('.bo-accent, .bo-bg'), { opacity: 1, scaleX: 1 });
+      gsap.set(r.querySelectorAll('.bo-tag-in, .bo-face'), { opacity: 1 });
+      tl = gsap.fromTo(r, { opacity: 0 }, { opacity: 1, duration: 0.25, ease: 'power1.out' });
       return;
     }
-    gsap.set(card, { opacity: 0, scale: 0.94, clipPath: 'inset(50% 50% 50% 50% round 18px)' });
-    gsap.set(rows, { opacity: 0, y: 14 });
-    const stagger = Math.min(0.045, 0.32 / Math.max(rows.length, 1));
-    tl = gsap.timeline()
-      .to(card, { opacity: 1, scale: 1, clipPath: 'inset(0% 0% 0% 0% round 18px)', duration: 0.5, ease: 'expo.out' }, 0)
-      // the bands move inside the card's own layer (as ROWS_IN / ROWS_OUT)
-      .to(rows, { opacity: 1, y: 0, duration: 0.28, stagger, ease: 'power3.out', force3D: false }, 0.1);
+    gsap.set(r, { opacity: 1 });
+    gsap.set(r.querySelectorAll('.bo-tag-in, .bo-face, .bo-ctx > *'), { opacity: 0 });
+    const t = tl = gsap.timeline();
+    // 1 · the accent line draws  2 · the background opens behind it
+    t.fromTo(r.querySelector('.bo-accent'), { opacity: 1, scaleX: 0, transformOrigin: 'left center' }, { scaleX: 1, duration: 0.34, ease: 'power3.out' }, 0)
+     .fromTo(r.querySelector('.bo-bg'), { opacity: 0, scaleX: 0.06, transformOrigin: 'left center' }, { opacity: 1, scaleX: 1, duration: 0.46, ease: 'expo.out' }, 0.1)
+    // 3 · the sections, one after another: whose figures, the face, the innings
+     .fromTo(tag, { opacity: 0, x: -22 * u }, { opacity: 1, x: 0, duration: 0.34, ease: 'power3.out' }, 0.3)
+     .set(faceEl(f), { opacity: 1 }, 0.36)
+     .fromTo(r.querySelectorAll('.bo-ctx > *'), { opacity: 0, x: 18 * u }, { opacity: 1, x: 0, duration: 0.32, stagger: 0.05, ease: 'power3.out' }, 0.42);
+    // 4 · names and figures  5 · the indicators — then it is settled
+    faceIn(t, f, 0.38);
+  }
+  // one face into the next, in the same panel: the background (and the
+  // innings on the right) stays, so there is never an empty frame
+  function swapTo(f, from){
+    const r = root(), u = barUnit();
+    if(tl){ tl.progress(1).kill(); tl = null; }
+    const out = partsOf(from), sideChange = sideOf(f) !== sideOf(from);
+    if(RM()){ showFace(f); gsap.set(r.querySelectorAll('.bo-tag-in, .bo-face'), { opacity: 1 }); return; }
+    const t = tl = gsap.timeline();
+    t.to([...out.ind, ...out.k], { opacity: 0, duration: 0.16, stagger: 0.015, ease: 'power2.in' }, 0)
+     .to(out.n, { opacity: 0, y: -8 * u, duration: 0.2, stagger: 0.03, ease: 'power2.in' }, 0.04);
+    if(sideChange){
+      t.to(tagEl(sideOf(from)), { opacity: 0, x: -12 * u, duration: 0.2, ease: 'power2.in' }, 0.04)
+       .to(r.querySelector('.bo-bg-tag i.b'), { opacity: sideOf(f) === 'b' ? 1 : 0, duration: 0.3, ease: 'power1.inOut' }, 0.12);
+    }
+    t.add(() => {
+      root().querySelectorAll('.bo-face').forEach(el => el.classList.toggle('on', el.dataset.face === f));
+      if(sideChange) root().querySelectorAll('.bo-tag-in').forEach(el => el.classList.toggle('on', el.dataset.side === sideOf(f)));
+      gsap.set(faceEl(f), { opacity: 1 });
+    }, 0.27);
+    if(sideChange) t.fromTo(tagEl(sideOf(f)), { opacity: 0, x: -22 * u }, { opacity: 1, x: 0, duration: 0.32, ease: 'power3.out' }, 0.28);
+    faceIn(t, f, 0.28);
   }
   function playOut(){
-    const { card, rows } = cardEls();
-    if(tl){ tl.kill(); tl = null; }
-    gsap.killTweensOf(card); gsap.killTweensOf(rows);
-    if(reduceMotion()){
-      tl = gsap.to(card, { opacity: 0, duration: 0.25, ease: 'power1.in' });
-      return;
-    }
-    tl = gsap.timeline()
-      .to(rows, { opacity: 0, y: -8, duration: 0.2, stagger: 0.02, ease: 'power2.in', force3D: false }, 0)
-      .to(card, { opacity: 0, scale: 0.95, clipPath: 'inset(50% 50% 50% 50% round 18px)', duration: 0.35, ease: 'power2.in' }, 0.1);
+    const r = root(), u = barUnit();
+    if(tl){ tl.progress(1).kill(); tl = null; }
+    if(RM()){ tl = gsap.to(r, { opacity: 0, duration: 0.25, ease: 'power1.in' }); return; }
+    const f = faces[fi], p = partsOf(f);
+    const t = tl = gsap.timeline({ defaults: { ease: 'power2.in' } });
+    // 1 · the indicators and labels  2 · the names and figures, the tag, the innings
+    t.to([...p.ind, ...p.k], { opacity: 0, y: 6 * u, duration: 0.18, stagger: 0.015 }, 0)
+     .to([...p.n, ...r.querySelectorAll('.bo-ctx > *'), tagEl(sideOf(f))], { opacity: 0, y: -6 * u, duration: 0.22, stagger: 0.025 }, 0.1)
+    // 3 · the background closes  4 · the accent line runs out after it
+     .to(r.querySelector('.bo-bg'), { scaleX: 0, opacity: 0.4, transformOrigin: 'right center', duration: 0.32, ease: 'power3.in' }, 0.26)
+     .set(r.querySelector('.bo-bg'), { opacity: 0 }, 0.58)
+     .to(r.querySelector('.bo-accent'), { scaleX: 0, transformOrigin: 'right center', duration: 0.26, ease: 'power3.in' }, 0.42);
+  }
+
+  // the next over's first ball is waiting: a ball graphic queued, or the bar
+  // holding a newer score than this over's end
+  function liveWaiting(){
+    if(eventQueue.length) return true;
+    const s = pendingStateUpdate, d = cur;
+    if(!s || !d || !s.score) return false;
+    if((s.inningsNumber || 1) !== (d.inningsNo || 1)) return true;
+    return ((s.score.overs || 0) * 6 + (s.score.balls || 0)) > ((d.overs || 0) * 6 + (d.ballsIntoOver || 0));
   }
 
   function start(d){
     // a full-size card the operator (or the innings end) put up keeps the
-    // screen — the between-overs card never stacks on top of it
+    // screen — the between-overs panel never stacks on top of it
     if(fullBar.holds()){ mark('ignored:full-card-up'); return; }
     const now = performance.now();
     seenIds.forEach((t, k) => { if(now - t > 60000) seenIds.delete(k); });
@@ -8404,32 +8530,68 @@ const overFlow = (() => {
       seenIds.set(d.eventId, now);
     }
     const key = keyOf(d);
-    const live = phase === 'entering' || phase === 'holding' || phase === 'exiting';
-    if(live && key === activeKey){ mark('ignored:already-showing'); return; }
+    const live = phase === 'entering' || phase === 'holding';
+    // the same over again while it is up: a correction — new figures where
+    // they stand, no second entrance, its clock untouched
+    if(live && key === activeKey){
+      if(!d.eventId){ mark('ignored:already-showing'); return; }
+      cur = d;
+      if(painted) fillBetweenOvers(d);   // (not yet on air: it is painted from cur when it goes on)
+      const nf = boFacesOf(d), onAir = faces[fi];
+      faces = nf.includes(onAir) ? nf : faces;
+      fi = Math.max(0, faces.indexOf(onAir));
+      mark('updated:' + onAir);
+      return;
+    }
+    if(phase === 'exiting' && key === activeKey){ mark('ignored:already-leaving'); return; }
     if(!d.eventId && key === lastKey && now - lastStartAt < LEGACY_DUP_WINDOW_MS){ mark('ignored:legacy-duplicate'); return; }
 
     const wasBusy = phase !== 'idle';
     clearAll();                       // every timer/tween of any earlier sequence dies here
-    if(wasBusy) hideAllFaces();       // the superseded face leaves the screen at once, never stacks
+    if(wasBusy) reset();              // the superseded panel leaves the screen at once, never stacks
     const myRun = ++run;
     activeKey = lastKey = key; lastStartAt = now;
     phase = 'entering';
-    face = pickFace(d);               // over summary -> batting -> bowling -> repeat
-    mark((wasBusy ? 'supersede' : 'start') + ':' + face.id);
+    cur = d; painted = false;
+    faces = boFacesOf(d); fi = 0;
+    mark((wasBusy ? 'supersede' : 'start') + ':' + faces.join('>'));
 
     cancelRunningEvent();             // the last ball's own FOUR/SIX/WICKET graphic yields immediately
-    face.fill(d);                     // frozen payload -> DOM, before it becomes visible
+    const barWasUp = !barOut && hasEntered;
     if(!barOut){ barOut = true; if(hasEntered) animateExit(); }
     endOverEndHold(overSummaryKeyOf(d)); // the bar leaves showing the over's six balls; it comes back with the new over
-    playIn();
+    const lead = barWasUp ? BAR_OUT_MS() : 0;
+    // frozen payload -> DOM as the bar's exit ends (its last fade: the layout
+    // and name fitting never cost its moving parts a frame), then on air on
+    // a frame of its own
+    later(() => { if(run !== myRun) return; fillBetweenOvers(cur); painted = true; }, Math.max(0, lead - FILL_AHEAD_MS));
+    later(() => { if(run !== myRun) return; if(!painted){ fillBetweenOvers(cur); painted = true; } playIn(faces[0]); mark('in:' + faces[0]); }, lead);
+    later(() => { if(run === myRun && phase === 'entering'){ phase = 'holding'; mark('hold-begin'); } }, lead + ENTER_MS());
+    later(() => next(myRun), lead + ENTER_MS() + holdOf(faces[0]));
+    later(() => cutIfLive(myRun, 0), lead + ENTER_MS() + MIN_FACE_MS);
+  }
 
-    later(() => { if(run === myRun && phase === 'entering'){ phase = 'holding'; mark('hold-begin'); } }, ENTER_MS());
-    // The ONE hold timer of this sequence: card fully in + exactly 4000 ms.
-    later(() => beginExit(myRun), ENTER_MS() + OVER_SUMMARY_HOLD_MS);
+  // live play waiting part-way through a face: go now (after MIN_FACE_MS)
+  function cutIfLive(myRun, idx){
+    if(run !== myRun || phase !== 'holding' || fi !== idx) return;
+    if(liveWaiting()){ mark('cut:live-play'); beginExit(myRun); }
+    else later(() => cutIfLive(myRun, idx), 500);
+  }
+  function next(myRun){
+    if(run !== myRun || phase !== 'holding') return;
+    if(fi + 1 >= faces.length || liveWaiting()){ beginExit(myRun); return; }
+    const from = faces[fi];
+    fi++;
+    const f = faces[fi], idx = fi;
+    mark('face:' + f);
+    swapTo(f, from);
+    later(() => next(myRun), FACE_SWAP_MS() + holdOf(f));
+    later(() => cutIfLive(myRun, idx), FACE_SWAP_MS() + MIN_FACE_MS);
   }
 
   function beginExit(myRun){
     if(run !== myRun || phase === 'exiting' || phase === 'settling' || phase === 'idle') return;
+    clearAll();
     phase = 'exiting'; mark('exit-begin');
     playOut();
     later(() => restoreBar(myRun), BAR_RETURN_LEAD_MS());
@@ -8450,25 +8612,44 @@ const overFlow = (() => {
 
   function endCard(myRun){
     if(run !== myRun) return;
-    const { card } = cardEls();
-    card.style.display = 'none';
+    reset(); painted = false;
     phase = 'settling'; mark('card-gone');
     later(() => settle(myRun), Math.max(0, BAR_RETURN_LEAD_MS() + BAR_SETTLE_MS() - EXIT_MS()));
   }
 
   function settle(myRun){
     if(run !== myRun) return;
-    phase = 'idle'; activeKey = null; mark('idle');
+    phase = 'idle'; activeKey = null; cur = null; mark('idle');
     if(eventState === 'idle' && eventQueue.length) advanceEventQueue(); // events that arrived while the bar was off-air
   }
+
+  // Once, a while after load, while nothing is on air: the panel painted
+  // (unseen) with sample figures, so the first real over's layout and text
+  // shaping are already done — that first entrance then drops no frame.
+  let warmed = false;
+  function warm(){
+    if(warmed || phase !== 'idle') return;
+    warmed = true;
+    try {
+      const s = lastState || {}, t = (k) => (k === 'B' ? s.teamB : s.teamA) || {};
+      const bat = t(s.battingTeam === 'B' ? 'B' : 'A'), bowl = t(s.battingTeam === 'B' ? 'A' : 'B');
+      fillBetweenOvers({ overNumber: 10, overRuns: 12, overWickets: 1, balls: ['0', '1', '4', '6', 'W', 'Wd', 'Nb+1', '2'], crr: '8.00',
+        teamShort: bat.short, teamName: bat.name, teamColor: bat.color, teamLogo: bat.logoUrl, oppTeamShort: bowl.short, oppTeamName: bowl.name, oppTeamColor: bowl.color, oppTeamLogo: bowl.logoUrl,
+        score: 188, wickets: 8, overs: 19, ballsIntoOver: 5, partnershipRuns: 88, partnershipBalls: 60,
+        striker: { name: 'Sample Batter One', runs: 100, balls: 60, fours: 10, sixes: 5, sr: '166.7' }, nonStriker: { name: 'Sample Batter Two', runs: 8, balls: 9, fours: 0, sixes: 0, sr: '88.9' },
+        bowler: { name: 'Sample Bowler', overs: 4, balls: 0, maidens: 0, runs: 40, wickets: 3 } });
+    } catch(e){}
+  }
+  setTimeout(() => { if('requestIdleCallback' in window) requestIdleCallback(warm, { timeout: 4000 }); else warm(); }, 2500);
 
   return {
     start,
     holdsBar: () => barOut,                 // the bar is (being) hidden -> park liveCricketScore
     blocksEvents: () => phase !== 'idle',   // don't start bar event graphics mid-sequence
     get phase(){ return phase; },
-    get cardId(){ return face.id; },        // which face is on air (?debug=1)
-    get nextCardId(){ return CYCLE[cycleIdx].id; },
+    get face(){ return phase === 'idle' ? null : faces[fi]; },   // which face is on air (?debug=1)
+    get faces(){ return faces.slice(); },
+    get cardId(){ return 'bo'; },
     trace
   };
 })();

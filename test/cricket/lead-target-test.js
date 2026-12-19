@@ -3,7 +3,8 @@
 // Scored on the REAL panel (cricket-panel.html in jsdom) the way an operator
 // does — recordBall, Declare, Start Next Innings — and read back from the
 // one place both the panel and the overlay take it from (matchSituation(),
-// sent to the overlay as state.situation), and from the panel's own
+// sent to the overlay with the state as situation — never kept in the
+// state itself), and from the panel's own
 // Situation box in Match Setup:
 //   1. a Test: A 250, B 400, A's 2nd innings — TRAIL BY 150, SCORES LEVEL,
 //      LEAD BY 1, LEAD BY 101; A declare at 200 → B's 4th-innings target 51,
@@ -86,7 +87,7 @@ async function main(){
   const declare = () => P.E(`document.getElementById('declare-btn').click()`);
   const next = () => P.E(`document.getElementById('next-innings-btn').click();
     if(document.getElementById('fo-overlay') && document.getElementById('fo-overlay').classList.contains('show')) document.getElementById('fo-decline').click();`);
-  const sit = () => JSON.parse(P.E(`JSON.stringify(state.situation)`));
+  const sit = () => JSON.parse(P.E(`JSON.stringify(lastBroadcastState.situation)`));
   const box = () => P.E(`[...document.querySelectorAll('#ms-sit .ms-sit-i')].map(i => i.querySelector('span').textContent + ' ' + i.querySelector('b').textContent)`);
   const leadOf = (v) => v.lead ? [v.lead.team, v.lead.state, v.lead.runs] : null;
   const tgtOf = (v) => v.target ? [v.target.runs, v.target.need] : null;
@@ -124,6 +125,7 @@ async function main(){
   P.E(`state.inningsArchive[0].runs = 250; pushState(true);`);
   eq('1 and back: target 51, need 41', tgtOf(sit()), [51, 41]);
   eq('1 the overlay is sent exactly the panel figure', P.E(`JSON.stringify(lastBroadcastState.situation) === JSON.stringify(matchSituation())`), true);
+  eq('1 …and it is never kept in the state (Undo, saves and the server copy hold only what was scored)', P.E(`'situation' in state`), false);
 
   console.log('\n=== 2. The Match Setup switches ===');
   P.E(`const c = document.getElementById('ms-show-target'); c.checked = false; c.dispatchEvent(new Event('change'));`);
