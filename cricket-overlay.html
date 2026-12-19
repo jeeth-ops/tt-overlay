@@ -2352,15 +2352,15 @@
          reveal is a box that clips (a rectangle: free) with its content
          sliding inside it;
        • once it has settled nothing moves at all (no loops).
-     Like every broadcast graphic here it stays over the picture: the dark
-     scrim is up only for the opening (gone once the sides are in), and each
-     side is see-through toward the screen's edge (the camera shows there),
-     its colour full only near the seam.
+     Like every broadcast graphic here it stays over the picture: no layer
+     covers the whole screen (one would be drawn again on every frame — the
+     costliest thing for vMix), and each side is see-through toward the
+     screen's edge (the camera shows there), its colour full only near the
+     seam.
      Every colour comes from the two teams — read off their own logos
      (logoKit), their saved colours when a logo has none (introPalette).
      The seam: x = 1080 at y = -20 down to x = 870 at y = 1100 (design px of
      the 1920 x 1080 picture), the sides meeting under it. */
-  .ar-base{ background:radial-gradient(120% 95% at 50% 38%, rgba(10,16,30,.42) 0%, rgba(4,6,12,.55) 72%); will-change:opacity; }
   /* each side a plain box slanted by a skew that is painted once into its
      layer (never a clip-path: a slanted clip on a moving layer is a mask
      drawn again on every frame without a GPU) — the layer itself only slides */
@@ -8944,8 +8944,7 @@ const bcg = (() => {
     if(kick.length) foot.push(kick.map((s, i) => `${i ? '<i class="ar-dot"></i>' : ''}<span class="ar-ii ar-k">${escapeHtml(s)}</span>`).join(''));
     if(venue) foot.push(`<span class="ar-ii ar-venue">${escapeHtml(venue)}</span>`);
     if(date) foot.push(`<span class="ar-ii ar-date">${escapeHtml(date)}</span>`);
-    sc.el.innerHTML = `<div class="bcg-fill ar-base"></div>`
-      + `<div class="bcg-canvas">`
+    sc.el.innerHTML = `<div class="bcg-canvas">`
       + side('a') + side('b') + `<i class="ar-seam"></i>` + streaks
       + team(A, 'a') + team(B, 'b')
       + `<div class="ar-vs"><i class="ar-vs-flash"></i><div class="ar-vs-plate"></div><div class="ar-vs-t"><span>VS</span></div></div>`
@@ -8995,8 +8994,7 @@ const bcg = (() => {
     const el = sc.el, q = (s) => el.querySelector(s), qa = (s) => [...el.querySelectorAll(s)];
     const tl = gsap.timeline({ paused: true });
     if(reduceMotion()) return tl.fromTo(el, { opacity: 0 }, { opacity: 1, duration: 0.3 });
-    // 1 — the dark comes up; each team's light streaks across from its own side
-    tl.fromTo(q('.ar-base'), { opacity: 0 }, { opacity: 1, duration: 0.25, ease: 'power1.out' }, 0);
+    // 1 — each team's light streaks across from its own side
     qa('.ar-streak').forEach((s, i) => {
       const r = s.classList.contains('r'), t0 = 0.02 + (i % 4) * 0.045 + (r ? 0.03 : 0);
       const gone = (j, t) => -t.offsetWidth - px(60);
@@ -9037,10 +9035,7 @@ const bcg = (() => {
     // 5 — one light across the whole picture; then nothing moves until it goes
     tl.fromTo(q('.ar-sweep'), { opacity: 1, x: -px(420), skewX: -10.6 }, { x: px(2140), duration: 0.95, ease: 'power2.inOut' }, 2.0)
       .set(q('.ar-sweep'), { opacity: 0 }, 2.96)
-      // the scrim was for the opening: the picture comes back under the sides
-      // (alone, once everything else is still — a whole-screen fade)
-      .to(q('.ar-base'), { opacity: 0, duration: 0.5, ease: 'power1.inOut' }, 3.0)
-      .call(() => introSettle(sc), null, 3.55);
+      .call(() => introSettle(sc), null, 3.0);
     tl.to({}, { duration: 0.01 }, Math.max(5.6, timing.introEnterMs / 1000) - 0.01);
     return tl;
   }
@@ -9071,7 +9066,7 @@ const bcg = (() => {
       const off = sec(t - g.startedAt);
       setTl(sc, introEnter(sc)).play(off);
       // (a page opened after the intro came in: settled at once — the jump skips the timeline's own call)
-      if(off >= 3.55) introSettle(sc);
+      if(off >= 3.0) introSettle(sc);
     }
     sc.el.dataset.hold = x.expiresAt == null ? 'until-hidden' : String(x.durationSec);
     if(x.expiresAt != null) at(sc, x.expiresAt, () => end(sc));
