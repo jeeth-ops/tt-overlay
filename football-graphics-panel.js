@@ -407,6 +407,7 @@
   const embAr = (meta) => { const t = meta && meta.trim ? meta.trim : [0, 0, 1, 1]; const ar = meta && meta.w && meta.h ? (meta.w * t[2]) / (meta.h * t[3]) : 1; return Math.max(1, Math.min(1.75, ar * 0.85)); };
   // a background choice → the stored value (white, a colour, outline, none)
   const bgKind = (v) => (v === 'none' || v === 'outline' ? v : String(v || '#ffffff').toLowerCase() === '#ffffff' ? 'white' : 'colour');
+  const EMBLEM_CHOICES = [['nfl', 'NFL (default)'], ['custom', 'Uploaded'], ['none', 'None']];
   const BG_CHOICES = [['white', 'White'], ['colour', 'Colour'], ['outline', 'Outline'], ['none', 'None']];
   // a see-through logo just uploaded: the Outline look, unless a look other than the default was chosen
   const seeThrough = (meta) => !!(meta && meta.alpha && !meta.bg);
@@ -1312,6 +1313,7 @@
       return `<select data-act="team-pick" data-v="${side}" aria-label="${side === 'A' ? 'Home' : 'Away'} team" style="flex:1 1 220px;width:auto"><option value="">— No team —</option>${list.map((t) => `<option value="${esc(t.teamId)}"${t.teamId === cur ? ' selected' : ''}>${esc(t.name)}</option>`).join('')}</select>`;
     };
     const comp = v.competition || {};
+    const emMode = comp.emblem || (comp.logo ? 'custom' : 'nfl');
     return `
     <div class="pane-h"><h2>Setup</h2><div class="sub">The overlay link for vMix and OBS, this match’s details and teams, and the look of its graphics.</div></div>
     <div class="group"><div class="gh"><h3>Overlay for vMix / OBS</h3></div>
@@ -1324,11 +1326,14 @@
       ${row('Competition', `<input type="text" data-s="competition" value="${esc(comp.name || '')}" maxlength="60" placeholder="Optional">`)}
       ${row('Venue', `<input type="text" data-s="venue" value="${esc(v.venue)}" maxlength="80" placeholder="Optional">`)}
       ${row('', '<button class="btn primary sm" type="button" data-act="match-save">Save details</button>')}
-      ${row('Competition emblem', (comp.logo ? `<span class="lgstage">${logoPreview(comp.logo, comp.logoMeta, comp.logoBg, null, 52, embAr(comp.logoMeta), 0.62)}</span>` : '<span class="crest big">—</span>') +
-        `<button class="btn sm" type="button" data-act="emblem-up">${comp.logo ? 'Change' : 'Upload'}</button>${comp.logo ? '<button class="btn sm" type="button" data-act="emblem-del">Remove</button>' : ''}` +
-        (comp.logo && !(comp.logoMeta && comp.logoMeta.alpha) ? '<button class="btn sm" type="button" data-act="emblem-cut">Remove background</button>' : ''),
-        'In the middle of the scoreboard and on the centre line of the match introduction. A wide one gets a wider box — never cropped. Without one, the AllSportsLive mark is used.')}
-      ${comp.logo ? row('Emblem background', seg(null, BG_CHOICES, bgKind(comp.logoBg), '', 'emblem-bg') +
+      ${row('Competition emblem', seg(null, EMBLEM_CHOICES, emMode, '', 'emblem-mode') +
+        (comp.logo ? `<span class="lgstage">${logoPreview(comp.logo, comp.logoMeta, comp.logoBg, null, 52, embAr(comp.logoMeta), 0.62)}</span>` : '<span class="crest big">—</span>') +
+        `<button class="btn sm" type="button" data-act="emblem-up">${comp.hasUpload ? 'Change upload' : 'Upload'}</button>${comp.hasUpload ? '<button class="btn sm" type="button" data-act="emblem-del">Remove upload</button>' : ''}` +
+        (emMode === 'custom' && !(comp.logoMeta && comp.logoMeta.alpha) ? '<button class="btn sm" type="button" data-act="emblem-cut">Remove background</button>' : ''),
+        emMode === 'nfl' ? 'The NFL emblem — the default. In the middle of the scoreboard, and in the match introduction it builds itself as in its own film: the ball rolls in, then the letters and the name. Upload puts your own in its place.'
+          : emMode === 'none' ? 'No emblem in the match introduction (its centre line runs unbroken). The scoreboard keeps the small AllSportsLive mark in its middle.'
+          : 'Your own emblem: in the middle of the scoreboard and on the centre line of the match introduction. A wide one gets a wider box — never cropped.')}
+      ${emMode === 'custom' ? row('Emblem background', seg(null, BG_CHOICES, bgKind(comp.logoBg), '', 'emblem-bg') +
         (bgKind(comp.logoBg) === 'colour' ? `<input type="color" data-act="emblem-bgc" value="${esc(comp.logoBg)}" aria-label="Emblem background colour">` : ''),
         comp.logoMeta && comp.logoMeta.bg && (bgKind(comp.logoBg) === 'none' || bgKind(comp.logoBg) === 'outline') ? 'This picture has its own plain background, which still shows with ' + (bgKind(comp.logoBg) === 'none' ? 'None' : 'Outline') + '. Remove background (above) takes it out.'
           : 'The box the emblem sits in. Outline: no box — the emblem in its own shape with a thin white line round it. None lets the board show through a see-through PNG.') : ''}
@@ -1697,11 +1702,21 @@
     if (!r.ok) { toast(errOf(r), 'err'); return; }
     setView(r.json.match);
   }
+  // which emblem the match shows: the default, its upload (none yet: pick one), or none
+  async function emblemMode(v, el) {
+    const comp = S.view.competition || {};
+    if (v === (comp.emblem || '')) return;
+    if (v === 'custom' && !comp.hasUpload) return emblemUp();
+    const r = await busy(el, () => api('PUT', '/api/football/matches/' + mid(), { emblem: v }));
+    if (!r.ok) { toast(errOf(r), 'err'); return; }
+    setView(r.json.match);
+    toast(v === 'nfl' ? 'Emblem: NFL (default)' : v === 'none' ? 'Emblem: none' : 'Emblem: your upload', 'ok');
+  }
   async function emblemDel(el) {
     const r = await busy(el, () => api('PUT', '/api/football/matches/' + mid() + '/competition-logo', { logo: null }));
     if (!r.ok) { toast(errOf(r), 'err'); return; }
     setView(r.json.match);
-    toast('Emblem removed — the scoreboard shows the AllSportsLive mark');
+    toast((r.json.match.competition || {}).emblem === 'none' ? 'Upload removed' : 'Upload removed — back to the NFL emblem (default)');
   }
   async function pickTeam(side, el) {
     const id = el.value || null, cur = teamOf(side).teamId || null;
@@ -1816,6 +1831,7 @@
       case 'emblem-bgc': return emblemBg(el.value);
       case 'diag-run': return busy(el, () => runDiag(+v || 15));
       case 'emblem-up': return emblemUp();
+      case 'emblem-mode': return emblemMode(v, el);
       case 'emblem-cut': return emblemCut(el);
       case 'emblem-del': return emblemDel(el);
       case 'team-pick': return pickTeam(v, el);

@@ -224,10 +224,19 @@ module.exports = function setupFootballGraphics(deps) {
     if (!lineups.B.coach) lineups.B.coach = teamB.coach || '';
     return {
       matchId: m.matchId, title: m.title || '', venue: m.venue || '',
-      competition: { name: (m.competition && m.competition.name) || '', logo: m.competition && m.competition.logo ? `/api/football/matches/${m.matchId}/competition-logo?v=${m.competition.logoV || 1}` : null,
-        logoBg: G.logoBg(m.competition && m.competition.logoBg), logoMeta: m.competition && m.competition.logo ? G.cleanLogoMeta(m.competition.logoMeta) : null },
+      competition: competitionView(m),
       kickoff: { date: m.kickoffDate || '', time: m.kickoffTime || '' }, note: m.matchNote || '',
       style: cleanStyle(m.style), teams: { A: teamA, B: teamB }, players, lineups, updatedAt: m.updatedAt || 0
+    };
+  }
+  // the emblem shown: the default (NFL), the match's own upload, or none — and whether it has an upload to go back to
+  function competitionView(m) {
+    const cm = m.competition || {}, mode = G.emblemMode(cm), up = !!cm.logo, D = G.DEFAULT_EMBLEM;
+    return {
+      name: cm.name || '', emblem: mode, hasUpload: up, anim: mode === 'nfl' ? D.id : '',
+      logo: mode === 'custom' ? `/api/football/matches/${m.matchId}/competition-logo?v=${cm.logoV || 1}` : mode === 'nfl' ? D.url : null,
+      logoBg: mode === 'nfl' ? 'none' : G.logoBg(cm.logoBg),
+      logoMeta: mode === 'custom' ? G.cleanLogoMeta(cm.logoMeta) : mode === 'nfl' ? G.cleanLogoMeta(D.meta) : null
     };
   }
   function placeholderTeam(name, primary) { return { teamId: null, name, shortName: abbr(name), coach: '', colors: G.teamColors({ primary }), logo: null, logoBg: '#ffffff', logoMeta: null, formation: '4-3-3' }; }
@@ -665,6 +674,12 @@ module.exports = function setupFootballGraphics(deps) {
       if (b.venue !== undefined) set.venue = str(b.venue, 80);
       if (b.competition !== undefined) set.competition = Object.assign({}, set.competition || m.competition || {}, { name: str(b.competition, 60) });
       if (b.emblemBg !== undefined) set.competition = Object.assign({}, set.competition || m.competition || {}, { logoBg: G.logoBg(b.emblemBg) });
+      if (b.emblem !== undefined) {
+        const em = String(b.emblem);
+        if (G.EMBLEM_MODES.indexOf(em) < 0) return { error: [400, 'Emblem: nfl, custom or none'] };
+        if (em === 'custom' && !(m.competition && m.competition.logo)) return { error: [400, 'Upload an emblem first'] };
+        set.competition = Object.assign({}, set.competition || m.competition || {}, { logoMode: em });
+      }
       if (b.kickoffDate !== undefined) set.kickoffDate = /^\d{4}-\d{2}-\d{2}$/.test(String(b.kickoffDate)) ? String(b.kickoffDate) : '';
       if (b.kickoffTime !== undefined) set.kickoffTime = /^([01]\d|2[0-3]):[0-5]\d$/.test(String(b.kickoffTime)) ? String(b.kickoffTime) : '';
       if (b.note !== undefined) set.matchNote = str(b.note, 60);
@@ -727,7 +742,10 @@ module.exports = function setupFootballGraphics(deps) {
     if (logo === undefined) return res.status(400).json({ success: false, error: 'The emblem must be a PNG, JPEG or WebP under 600 KB' });
     const m = await serial(r0.m.matchId, async () => {
       const mm = await loadMatch(c, r0.m.matchId);
-      const comp = Object.assign({}, mm.competition || {}, { logo, logoV: ((mm.competition && mm.competition.logoV) || 0) + 1, logoMeta: logo ? G.cleanLogoMeta(req.body && req.body.meta) : null });
+      // a new upload is shown at once; taking it away goes back to the default (or stays at None)
+      const was = G.emblemMode(mm.competition);
+      const comp = Object.assign({}, mm.competition || {}, { logo, logoV: ((mm.competition && mm.competition.logoV) || 0) + 1, logoMeta: logo ? G.cleanLogoMeta(req.body && req.body.meta) : null,
+        logoMode: logo ? 'custom' : was === 'none' ? 'none' : 'nfl' });
       await saveMatch(c, mm, { competition: comp });
       return mm;
     });

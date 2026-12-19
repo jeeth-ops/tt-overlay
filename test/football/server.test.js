@@ -32,6 +32,7 @@ const http = require('http');
 const { bootServer, request } = require('../server-boot.js');
 const { connectFg } = require('./fg-socket.js');
 const { makeMedia, seedMatch, putFile, api, auth } = require('./fixtures.js');
+const G = require('../../football-graphics.js');
 
 let pass = 0, fail = 0;
 function ok(name, cond, detail) {
@@ -345,11 +346,38 @@ const U = { op1: { uid: 'u-fg-op1', email: 'op1@example.test', email_verified: t
     r = await call('t1', 'PUT', `/api/football/matches/${S.matchId}/competition-logo`, { logo: 'data:image/png;base64,' + fs.readFileSync(media.flagA).toString('base64'), meta: { w: 300, h: 200, trim: [0, 0, 1, 1], alpha: false } });
     view = (await api(port, 't1', 'GET', `/api/football/matches/${S.matchId}`)).match;
     ok('the competition emblem keeps its shape (a wide emblem gets a wide box)', r.status === 200 && view.competition.logo && view.competition.logoMeta && view.competition.logoMeta.w === 300 && view.competition.logoMeta.h === 200, view.competition);
+    ok('…an uploaded emblem is the one shown (Uploaded)', view.competition.emblem === 'custom' && view.competition.hasUpload === true && /competition-logo\?v=/.test(view.competition.logo) && !view.competition.anim, view.competition);
+    r = await call('t1', 'PUT', `/api/football/matches/${S.matchId}`, { emblem: 'nfl' });
+    let cv = r.json && r.json.match && r.json.match.competition;
+    ok('NFL (default) chosen: the built-in emblem, on nothing, with its own intro animation; the upload is kept', r.status === 200 && cv.emblem === 'nfl' && cv.logo === G.DEFAULT_EMBLEM.url && cv.anim === 'nfl' && cv.logoBg === 'none' && cv.logoMeta.alpha === true && cv.hasUpload === true, cv);
+    for (const f of ['logo', 'ball', 'dots', 'moon', 'sun', 'letters', 'outline', 'tag']) {
+      g = await get(port, G.DEFAULT_EMBLEM.base + 'nfl-' + f + '.png');
+      if (g.status !== 200 || !/image\/png/.test(g.headers['content-type'])) { ok('the default emblem’s picture ' + f + ' is served', false, g.status); break; }
+    }
+    ok('…its picture and the parts its animation moves are served', g.status === 200);
+    r = await call('t1', 'PUT', `/api/football/matches/${S.matchId}`, { emblem: 'custom' });
+    ok('Uploaded again: back to the match’s own emblem', r.status === 200 && r.json.match.competition.emblem === 'custom' && /competition-logo/.test(r.json.match.competition.logo), r.json && r.json.match && r.json.match.competition);
+    r = await call('t1', 'PUT', `/api/football/matches/${S.matchId}`, { emblem: 'none' });
+    cv = r.json && r.json.match && r.json.match.competition;
+    ok('None: no emblem at all', r.status === 200 && cv.emblem === 'none' && cv.logo === null && cv.logoMeta === null, cv);
+    r = await call('t1', 'PUT', `/api/football/matches/${S.matchId}`, { emblem: 'gold' });
+    ok('…an emblem choice that is not one is refused', r.status === 400, r.status);
+    r = await call('t1', 'PUT', `/api/football/matches/${S.matchId}/competition-logo`, { logo: null });
+    cv = r.json && r.json.match && r.json.match.competition;
+    ok('the upload taken away while None is chosen: it stays None', r.status === 200 && cv.emblem === 'none' && cv.hasUpload === false, cv);
+    r = await call('t1', 'PUT', `/api/football/matches/${S.matchId}`, { emblem: 'custom' });
+    ok('…Uploaded with nothing uploaded: refused, saying what to do', r.status === 400 && /Upload an emblem first/.test(r.json.error), r.json);
+    r = await call('t1', 'PUT', `/api/football/matches/${S.matchId}/competition-logo`, { logo: 'data:image/png;base64,' + fs.readFileSync(media.flagA).toString('base64'), meta: { w: 300, h: 200, trim: [0, 0, 1, 1], alpha: false } });
+    ok('a new upload is shown at once', r.status === 200 && r.json.match.competition.emblem === 'custom', r.json && r.json.match && r.json.match.competition);
+    r = await call('t1', 'PUT', `/api/football/matches/${S.matchId}/competition-logo`, { logo: null });
+    ok('…and taken away (not at None): back to the NFL emblem', r.status === 200 && r.json.match.competition.emblem === 'nfl' && r.json.match.competition.logo === G.DEFAULT_EMBLEM.url, r.json && r.json.match && r.json.match.competition);
+    r = await call('t1', 'PUT', `/api/football/matches/${S.matchId}/competition-logo`, { logo: 'data:image/png;base64,' + fs.readFileSync(media.flagA).toString('base64'), meta: { w: 300, h: 200, trim: [0, 0, 1, 1], alpha: false } });
 
     head('THE MATCH INTRODUCTION');
     const m4 = (await api(port, 't1', 'POST', '/api/football/matches', { title: 'One team', teamA: TA })).match;
     r = await cmd({ action: 'take', scene: 'intro', data: { then: 'none' } }, m4.matchId);
     ok('only one team chosen: refused, saying where to choose them', r.ok === false && /Choose both teams first/.test(r.error), r);
+    ok('a match that never had an emblem shows the NFL emblem (the default)', m4.competition.emblem === 'nfl' && m4.competition.logo === G.DEFAULT_EMBLEM.url && m4.competition.hasUpload === false, m4.competition);
     const pre = (await api(port, 't1', 'GET', `/api/football/matches/${S.matchId}`)).match;
     r = await cmd({ action: 'take', scene: 'intro', data: { then: 'large', pace: 'quick', team: 'A' } });
     ok('both teams: on air, with what comes after it and its pace', r.ok && r.air.gfx.scene === 'intro' && r.air.gfx.data.then === 'large' && r.air.gfx.data.pace === 'quick' && !('team' in r.air.gfx.data) && r.air.sb.layout === 'large', r.air);

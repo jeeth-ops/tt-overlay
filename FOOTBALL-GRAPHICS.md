@@ -48,10 +48,15 @@ rakhein.
 2. Team kholo → **Add players**. Har line me number, naam aur position.
    Ek number team me ek hi player ka ho sakta hai.
 3. **New match**: home aur away team, competition ka naam, halves (45 / 40 / 35 …).
-4. **Setup** tab: competition emblem upload karo (scoreboard ke beech me aur
-   match introduction me dono crests ke beech centre line par aata hai; na ho
-   to AllSportsLive ka ball mark). Chauda emblem ko chauda box milta hai, kabhi
-   katta nahi. **Emblem background**: White / Colour / Outline / None, aur
+4. **Setup** tab → **Competition emblem**: **NFL (default)** / **Uploaded** /
+   **None**. Default NFL ka emblem hai (built-in, `assets/football/nfl/`), jo
+   match intro me apni film jaisa khud banta hai. **Upload** se apna emblem
+   lagao (wahi dikhne lagta hai); **Remove upload** se wapas NFL. **None**: intro
+   me koi emblem nahi (centre line poori chalti hai); scoreboard ke beech me
+   chhota AllSportsLive mark rehta hai. Emblem scoreboard ke beech me aur
+   match introduction me dono crests ke beech centre line par aata hai.
+   Chauda emblem ko chauda box milta hai, kabhi katta nahi. Uploaded emblem ka
+   **Emblem background**: White / Colour / Outline / None, aur
    **Remove background** — team logo jaisa hi. Bina box wala (None / Outline)
    emblem scoreboard par board ke rang ki plate par accent ring ke andar
    baithta hai, aur box ke kinaron se thoda andar rehta hai (score boxes ko
@@ -102,9 +107,14 @@ link kabhi count nahi hota. Upar **Clear all graphics** sab kuch hata deta hai.
   emblem aur naam; sabse neeche date · KICK-OFF time ki patti. Date/time na ho
   to us patti me competition ka naam aata hai. Lamba naam pehle do line me
   jaata hai, phir chhota hota hai — kabhi kata nahi.
-- **Entrance**: Quick / Standard / Slow (emblem → panel centre se khulta hai →
-  naam ki plates → VS → naam → crests → venue → neeche ki patti → ek halki
-  chamak, ek ke baad ek). **Exit** ulta: patti, crests, naam, VS, plates, panel
+- **Entrance**: Quick / Standard / Slow (panel centre se khulta hai → naam ki
+  plates → VS → naam → crests → venue → neeche ki patti → ek halki chamak, ek
+  ke baad ek). Saath hi beech me emblem aata hai. Default NFL emblem apni film
+  jaisa banta hai: ball left se roll hoke rukta hai, dots nikalte hain, do ring
+  bahar jaati hain, chaand-suraj red patches par aate hain, NFL ke letters pehle
+  outline me bante hain phir bhar jaate hain, aur neeche NEPAL FOOTBALL LEAGUE
+  nikalta hai. Intro ke saare colours sirf dono teams ke colours aur unka blend
+  hain (koi fixed accent nahi). **Exit** ulta: patti, crests, naam, VS, plates, panel
   beech me band, aakhir me emblem.
 - **When it ends**: Nothing / Large scoreboard / Corner scorebug — intro jaate
   hi wo scoreboard aa jaata hai.

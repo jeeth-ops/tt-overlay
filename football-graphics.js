@@ -38,7 +38,7 @@
   // screen when nobody says (null = until hidden). enterMs: how long its
   // entrance takes — the overlay's choreography fits inside it.
   var SCENES = {
-    intro: { label: 'Match introduction', cover: 'full', enterMs: 3900, exitMs: 1200, def: 15 },
+    intro: { label: 'Match introduction', cover: 'full', enterMs: 3100, exitMs: 1200, def: 15 },
     lineup: { label: 'Team line-up', cover: 'full', enterMs: 2200, exitMs: 1400, def: null },
     corner: { label: 'Corner kick', cover: 'lower', enterMs: 1700, exitMs: 750, def: 10 },
     freekick: { label: 'Free kick', cover: 'lower', enterMs: 1900, exitMs: 750, def: 12 },
@@ -427,6 +427,18 @@
   }
   // a logo's box: a colour ('#rrggbb', white by default), 'none' (see-through)
   // or 'outline' (no box: the logo in its own shape with a thin white line round it)
+  /* The competition emblem: the default (the NFL's, built in, which builds itself in the intro), the
+     operator's own upload, or none. A match that never chose keeps its upload if it has one, otherwise
+     the default. */
+  var DEFAULT_EMBLEM = { id: 'nfl', name: 'NFL', base: '/assets/football/nfl/', url: '/assets/football/nfl/nfl-logo.png?v=1',
+    meta: { w: 422, h: 171, trim: [0.0332, 0.1228, 0.9218, 0.7076], bg: null, alpha: true } };
+  var EMBLEM_MODES = ['nfl', 'custom', 'none'];
+  function emblemMode(comp) {
+    comp = comp && typeof comp === 'object' ? comp : {};
+    var m = comp.logoMode;
+    if (m === 'none' || m === 'nfl') return m;
+    return comp.logo ? 'custom' : 'nfl';
+  }
   function logoBg(v) { return v === 'none' || v === 'outline' ? v : hex(v, '#ffffff'); }
 
   /* ---------------------------------------------------------- a logo's own pixels
@@ -996,7 +1008,7 @@
     cleanClock: cleanClock, clockMs: clockMs, clockView: clockView, applyClock: applyClock, periodSpan: periodSpan, fmt: fmt,
     PERIOD_LABELS: PERIOD_LABELS, BREAK_CODES: BREAK_CODES, clockNextChange: clockNextChange, ServerTime: ServerTime, monoNow: monoNow,
     cleanScore: cleanScore, applyScore: applyScore,
-    INTRO_THEN: INTRO_THEN, INTRO_PACE: INTRO_PACE, enterMsOf: enterMsOf, teamColors: teamColors, inkFor: inkFor, contrast: contrast, mix: mix, logoBg: logoBg,
+    INTRO_THEN: INTRO_THEN, INTRO_PACE: INTRO_PACE, enterMsOf: enterMsOf, teamColors: teamColors, inkFor: inkFor, contrast: contrast, mix: mix, logoBg: logoBg, DEFAULT_EMBLEM: DEFAULT_EMBLEM, EMBLEM_MODES: EMBLEM_MODES, emblemMode: emblemMode,
     analyseLogo: analyseLogo, removeGround: removeGround, cleanLogoMeta: cleanLogoMeta, logoFit: logoFit, outlineLogo: outlineLogo, OUTLINE: OUTLINE, LOGO_ROOM: LOGO_ROOM,
     cleanData: cleanData, zoneSpot: zoneSpot, distanceToGoal: distanceToGoal,
     idle: idle, cleanAir: cleanAir, sbShown: sbShown, covers: covers, applyCommand: applyCommand, settle: settle, nextDueAt: nextDueAt, autoDueAt: autoDueAt,
