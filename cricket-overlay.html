@@ -590,6 +590,15 @@
     font-family:var(--font-event); font-weight:400; font-size:calc(26 * var(--bu)); line-height:1.02; letter-spacing:calc(.5 * var(--bu));
     color:var(--ink); text-align:center; max-width:100%;
   }
+  /* 📊 the lead face (a two-innings-a-side match, 2nd and 3rd innings): the
+     batting side's lead or deficit over every innings played — the panel's
+     own figure (state.situation). Team and word small over the number; the
+     number navy for a lead, a dark amber for a deficit; level in words. */
+  .ch-lead-k{ display:flex; align-items:baseline; gap:calc(6 * var(--bu)); white-space:nowrap; font-family:var(--font-ui); font-weight:800; font-size:calc(12 * var(--bu)); letter-spacing:calc(1.4 * var(--bu)); color:var(--ink-dim); }
+  .ch-lead-k #ch-lead-team{ color:var(--ink); max-width:calc(70 * var(--bu)); overflow:hidden; text-overflow:clip; }
+  .ch-lead-n{ font-family:var(--font-num); font-weight:900; font-size:calc(36 * var(--bu)); line-height:1; color:#1c4fd8; font-variant-numeric:tabular-nums; }
+  #ch-face-lead.trail .ch-lead-n{ color:#b45309; }
+  #ch-face-lead.level .ch-line{ display:none; }
   #crr-seg [hidden]{ display:none; }
   /* while a fit measures (atRest, script): every part at rest, not mid-animation */
   .at-rest, .at-rest *{ transform:none !important; }
@@ -2759,6 +2768,11 @@
                 <div class="ch-line"><span class="ch-w">NEED</span><b class="ch-need" id="ch-need">—</b><span class="ch-w" id="ch-runs-w">RUNS</span></div>
                 <div class="ch-line" id="ch-sub"><span class="ch-w" id="ch-sub-a">FROM</span><b class="ch-num" id="ch-balls">—</b><span class="ch-w" id="ch-sub-b">BALLS</span></div>
               </div>
+              <div class="ch-face" id="ch-face-lead">
+                <div class="ch-lead-k"><span id="ch-lead-team">—</span><span id="ch-lead-w">LEAD BY</span></div>
+                <div class="ch-line"><b class="ch-lead-n" id="ch-lead-n">—</b><span class="ch-w" id="ch-lead-runs">RUNS</span></div>
+                <div class="ch-state" id="ch-lead-level" hidden>SCORES LEVEL</div>
+              </div>
               <div class="ch-face" id="ch-face-state">
                 <div class="ch-state-target">TARGET <b id="ch-state-target">—</b></div>
                 <div class="ch-state" id="ch-state"></div>
@@ -3761,8 +3775,18 @@ function rollDigit(col, newChar){
 // (a target being set means we're in the final run-chase innings, where
 // "trail" naturally becomes "runs needed" instead — handled separately).
 // Mirrors the exact same math the panel uses when archiving innings.
+// 🏏 Two innings a side: a Test, or a Custom match with "Multiple innings" on.
+function multiInnOf(s){ return !!s && (s.format === 'Test' || (s.format === 'Custom' && (!!s.customMultiInnings || !!(s.situation && s.situation.multi)))); }
+/* 📊 The panel's match situation (cricket-panel: matchSituation) — the lead /
+   trail and the target worked out from the innings totals, with Match
+   Setup's two switches. When the panel sends one, what it says is what is
+   shown, and a switch that is off means that part is never on air. A panel
+   that sends none (cricket-panel3) keeps the overlay as it always was. */
+function situationOf(s){ const v = s && s.situation; return v && v.v === 1 ? v : null; }
+function targetOnAir(s){ const v = situationOf(s); return !v || v.showTargetRuns !== false; }
+function leadOnAir(s){ const v = situationOf(s); return !v || v.showLeadTrail !== false; }
 function currentLeadTrail(s){
-  if(s.format !== 'Test' || (s.inningsNumber || 1) <= 1 || s.target) return null;
+  if(!multiInnOf(s) || (s.inningsNumber || 1) <= 1 || s.target) return null;
   const archive = s.inningsArchive || [];
   const teamTotal = (key) => {
     let total = archive.filter(i => i.team === key).reduce((sum, i) => sum + (i.runs || 0), 0);
@@ -3994,12 +4018,14 @@ const pluralWord = (n, word) => word + (n === 1 ? '' : 'S');
 function chaseView(s, o){
   const target = Number(s.target);
   if(!s.target || !Number.isFinite(target) || target <= 0 || o.matchOver || o.tiePending) return null;
+  // Match Setup's "Show Target runs" off: no target, no "need", anywhere
+  if(!o.inSO && !targetOnAir(s)) return null;
   // A target belongs to the chase innings only — the 2nd (a Test's 4th),
   // or a Super Over's 2nd — so one still in the state as another innings
   // starts is never shown as if it were this innings' target.
   const inn = s.inningsNumber || 1;
   const chasing = o.inSO ? !(s.superOver && s.superOver.inningsIndex === 0)
-    : (s.format === 'Test' ? inn >= 4 : inn >= 2);
+    : (multiInnOf(s) ? inn >= 4 : inn >= 2);
   if(!chasing) return null;
   const runs = s.score?.runs ?? 0, wickets = s.score?.wickets ?? 0;
   const need = Math.max(target - runs, 0);
@@ -4042,13 +4068,16 @@ function setChaseNum(el, value, before){
 // barEntering: the bar is coming (back) on air with this state — after the
 // between-overs cards, a full-size card or a hide — so the TARGET face takes
 // its 8 seconds from now, when it can be seen, and faces change at once.
-function renderChase(v, s, barEntering){
-  setChaseMode(!!v);
+function renderChase(v, s, barEntering, lv){
+  setChaseMode(!!(v || lv));
   // the required rate, beside CRR under the score — only while there is one
   const rrrLbl = document.getElementById('rrr-lbl'), rrrVal = document.getElementById('rrr-val');
   rrrLbl.hidden = rrrVal.hidden = !(v && v.rrr);
   rrrVal.textContent = (v && v.rrr) || '';
-  if(!v) return;
+  if(!v){
+    if(lv) renderLeadFace(lv, s, barEntering);
+    return;
+  }
   const $ = (id) => document.getElementById(id);
   const prev = chaseShown;
   const wasLive = !!(prev && prev.phase === 'live');
@@ -4077,11 +4106,39 @@ function renderChase(v, s, barEntering){
   if(!live){ endTargetTurn(); showChaseFace('state', barEntering); }
   // the chase begins, the bar comes back on air (the between-overs cards
   // take it off at every over's end), the target is corrected, an over ends
-  else if(chaseFace === null || barEntering || (prev && prev.target !== v.target) || (chaseOvers !== null && overs > chaseOvers && inOver === 0)) startTargetTurn(sig, barEntering);
+  else if(chaseFace === null || chaseFace === 'lead' || barEntering || (prev && prev.target !== v.target) || (chaseOvers !== null && overs > chaseOvers && inOver === 0)) startTargetTurn(sig, barEntering);
   else if(chaseFace === 'target' && sig !== chaseTargetSig){ endTargetTurn(); showChaseFace('need'); }   // the next delivery is in
   else if(chaseFace === 'state') showChaseFace('need');
   chaseOvers = overs;
-  chaseShown = v;
+  chaseShown = v; leadShown = null;
+}
+// 📊 The lead face — the batting side LEAD BY / TRAIL BY n, or SCORES LEVEL.
+// Only ever the panel's figure (leadViewOf); a changed number settles in
+// (setChaseNum) without the face itself being shown again.
+let leadShown = null;
+function leadViewOf(s, o){
+  const v = situationOf(s);
+  if(!v || !v.lead || o.inSO || o.matchOver || o.tiePending || s.target) return null;
+  const n = Math.max(0, Math.round(Number(v.lead.runs) || 0));
+  const st = v.lead.state === 'LEAD' || v.lead.state === 'TRAIL' ? v.lead.state : 'LEVEL';
+  return { team: v.lead.team === 'B' ? 'B' : 'A', runs: n, state: st };
+}
+function renderLeadFace(lv, s, barEntering){
+  const $ = (id) => document.getElementById(id);
+  const face = $('ch-face-lead');
+  face.classList.toggle('trail', lv.state === 'TRAIL');
+  face.classList.toggle('level', lv.state === 'LEVEL');
+  $('ch-lead-level').hidden = lv.state !== 'LEVEL';
+  $('ch-lead-team').textContent = teamShortOf(s, lv.team).slice(0, 6);
+  $('ch-lead-w').textContent = lv.state === 'LEAD' ? 'LEAD BY' : lv.state === 'TRAIL' ? 'TRAIL BY' : '';
+  if(lv.state !== 'LEVEL'){
+    setChaseNum($('ch-lead-n'), lv.runs, leadShown && leadShown.state !== 'LEVEL' ? leadShown.runs : null);
+    $('ch-lead-runs').textContent = pluralWord(lv.runs, 'RUN');
+  }
+  endTargetTurn();
+  showChaseFace('lead', barEntering);
+  chaseShown = null;
+  leadShown = lv;
 }
 // The TARGET face's turn: up now, back to NEED after CHASE_TARGET_HOLD_MS —
 // one timer, restarted (never stacked) by the next over.
@@ -4110,7 +4167,7 @@ function showChaseFace(name, instant){
   chaseFace = name;
   const settle = (el, on) => { el.classList.toggle('is-on', on); gsap.set(el, { clearProps: 'opacity,visibility,transform' }); };
   if(!from || instant || !hasEntered || reduceMotion()){
-    ['target', 'need', 'state'].forEach(n => settle(face(n), n === name));
+    ['target', 'need', 'state', 'lead'].forEach(n => settle(face(n), n === name));
     return;
   }
   const u = barUnit();
@@ -4131,11 +4188,11 @@ function setChaseMode(on){
     // nothing half-animated or timed waits in a hidden panel for the next chase
     if(chaseFaceTl){ chaseFaceTl.kill(); chaseFaceTl = null; }
     endTargetTurn();
-    const parts = seg.querySelectorAll('.ch-face, .ch-plate-val, .ch-need, .ch-num');
+    const parts = seg.querySelectorAll('.ch-face, .ch-plate-val, .ch-need, .ch-num, .ch-lead-n');
     gsap.killTweensOf(parts);
     gsap.set(parts, { clearProps: 'transform,opacity,visibility' });
     seg.querySelectorAll('.ch-face').forEach(f => f.classList.remove('is-on'));
-    chaseShown = null; chaseFace = null; chaseOvers = null;
+    chaseShown = null; chaseFace = null; chaseOvers = null; leadShown = null;
   }
 }
 
@@ -4348,7 +4405,8 @@ function renderState(s){
   // Any innings with a real target to chase: a limited-overs 2nd innings,
   // a Super Over's 2nd, a Test's 4th (no overs limit: runs and wickets
   // left instead of balls and a rate). Derived in one go — see chaseView.
-  renderChase(chaseView(s, { inSO, matchOver, tiePending, ballsLimit: inningsBallsLimit, ballsBowled: totalBalls, wicketLimit }), s, barEntering);
+  renderChase(chaseView(s, { inSO, matchOver, tiePending, ballsLimit: inningsBallsLimit, ballsBowled: totalBalls, wicketLimit }), s, barEntering,
+    breakMode ? null : leadViewOf(s, { inSO, matchOver, tiePending }));
 
   setFreeHitChip(s.freeHit);
 
@@ -7431,16 +7489,20 @@ function renderBreakSeg(s, o){
     kicker = `SUPER OVER${n > 1 ? ' ' + n : ''}${how ? ' · ' + how : ''}`;
     a = { lbl: 'Target', val: runs + 1, unit: `${next} to win` };
     b = { lbl: 'Super Over', val: o.soRules.balls, unit: `balls · ${o.soRules.wickets} wickets` };
-  } else if(s.format === 'Test'){
-    const lt = currentLeadTrail(s);
+  } else if(multiInnOf(s)){
+    // (a lead or a target Match Setup has switched off is never claimed here)
+    const lt = leadOnAir(s) || targetOnAir(s) ? currentLeadTrail(s) : null;
     if(inn <= 1) a = { lbl: 'Next to bat', val: next, word: true, unit: '2nd innings' };
-    else if(inn === 3 && lt && (lt.tied || lt.team === batKey)) a = { lbl: 'Target', val: lt.tied ? 1 : lt.amount + 1, unit: `${next} to win` };
-    else if(lt && !lt.tied) a = { lbl: `${teamShortOf(s, lt.team)} lead by`, val: lt.amount, unit: `run${lt.amount === 1 ? '' : 's'}` };
-    else a = { lbl: 'Scores', val: 'LEVEL', word: true, unit: '' };
+    else if(inn === 3 && lt && (lt.tied || lt.team === batKey) && targetOnAir(s)) a = { lbl: 'Target', val: lt.tied ? 1 : lt.amount + 1, unit: `${next} to win` };
+    else if(lt && !lt.tied && leadOnAir(s)) a = { lbl: `${teamShortOf(s, lt.team)} lead by`, val: lt.amount, unit: `run${lt.amount === 1 ? '' : 's'}` };
+    else if(lt && lt.tied && leadOnAir(s)) a = { lbl: 'Scores', val: 'LEVEL', word: true, unit: '' };
+    else a = { lbl: 'Next to bat', val: next, word: true, unit: `${inningsOrdinal(inn + 1)} innings` };
     // after the 2nd innings: the side batting first led by enough to make
     // the other follow on — its captain's call, made at Start Next Innings
-    if(inn === 2 && lt && !lt.tied && lt.team !== batKey && lt.amount >= followOnLeadOf(s))
+    if(s.format === 'Test' && leadOnAir(s) && inn === 2 && lt && !lt.tied && lt.team !== batKey && lt.amount >= followOnLeadOf(s))
       b = { lbl: 'Follow-on', val: 'AVAILABLE', word: true, unit: `${teamShortOf(s, lt.team)} may enforce · ${followOnLeadOf(s)}+ lead` };
+  } else if(!targetOnAir(s)){
+    a = { lbl: 'Next to bat', val: next, word: true, unit: '2nd innings' };
   } else {
     const target = runs + 1;
     a = { lbl: 'Target', val: target, unit: o.oversLimit ? `${next} · ${o.oversLimit} over${o.oversLimit === 1 ? '' : 's'}` : `${next} to win` };
@@ -7498,7 +7560,7 @@ function renderResultSeg(s, o){
   let wk = s.matchWinnerKey;
   if(!o.tiePending && wk !== 'A' && wk !== 'B' && wk !== 'TIE' && wk !== 'DRAW' && text) wk = winnerKeyFromText(text, s);
   const line = key => { const t = regulationTotalOf(s, key); return t ? `${escapeHtml(teamShortOf(s, key))} <b>${t.runs}/${t.wickets}</b> (${escapeHtml(t.overs)})` : ''; };
-  const regulation = s.format === 'Test'
+  const regulation = multiInnOf(s)
     ? [testInningsLine(s, 'A'), testInningsLine(s, 'B')].filter(Boolean).join(' &nbsp;·&nbsp; ')
     : [line('A'), line('B')].filter(Boolean).join(' &nbsp;·&nbsp; ');
   const soLineOf = (n) => soArchive.filter(i => i.number === n).map(i => `${escapeHtml(teamShortOf(s, i.team))} <b>${i.runs}/${i.wickets}</b>`).join(' · ');
@@ -8044,7 +8106,7 @@ function paintCardHeader(cardId, prefix, d, team, label){
   document.getElementById(prefix + '-overs').textContent = `${d.overs ?? 0}.${d.ballsIntoOver ?? 0} OVERS`;
   // run rate, or the chase: target and what is still needed
   const rr = document.getElementById(prefix + '-rr');
-  const target = Number(d.target) || 0;
+  const target = targetOnAir(lastState) ? (Number(d.target) || 0) : 0;
   const need = target ? Math.max(0, target - (Number(d.score) || 0)) : 0;
   rr.textContent = target ? (need ? `NEED ${need} · TARGET ${target}` : `TARGET ${target}`) : (d.crr != null ? `CRR ${d.crr}` : '');
   rr.hidden = !rr.textContent;
