@@ -13,11 +13,15 @@ function overEnd(R){
   // what the phone shows now, as a step
   const phoneStep = () => Ph.evaluate(() => {
     if(document.getElementById('wwdock').classList.contains('show')) return 'shot';
+    // the pitch, a phone-only step after the shot (a ball scored on the phone, the pitch map on)
+    const pd = document.getElementById('pmdock');
+    if(pd && pd.classList.contains('show')) return 'pitch';
     const sh = document.getElementById('sheet');
     if(!sh.classList.contains('show')) return null;
     const t = (document.querySelector('#sheet-body h3') || {}).textContent || '';
     if(/card\?/i.test(t)) return 'card';
     if(/where did it go|wagon/i.test(t)) return 'shot';
+    if(/where did it pitch/i.test(t)) return 'pitch';
     if(/over complete|bowler/i.test(t)) return 'bowler';
     if(/wicket|dismiss|how out/i.test(t)) return 'wicket';
     if(/bats|batter/i.test(t)) return 'batter';
@@ -38,6 +42,8 @@ function overEnd(R){
       const st = await L.evaluate(() => {
         const open = [...document.querySelectorAll('[id$="overlay"].show')].map(e => e.id).filter(id => id !== 'cr-remote-overlay');
         if(open.includes('ww-overlay')) closeWagonWheel();
+        // (the pitch map on: the laptop's own pitch popup after its ball — skipped, as an operator would)
+        if(open.includes('pmap-quick-overlay')) try{ pmapUI().closeQuick(); }catch(e){}
         if(open.includes('newover-modal-overlay')){ closeNewOverModal(); const b = state.bowler && state.bowler.id === 'b2' ? ['Lalit', 'b1'] : ['Manav', 'b2']; setLiveBowler(b[0], b[1]); renderPanel(); }
         const left = [...document.querySelectorAll('[id$="overlay"].show')].map(e => e.id).filter(id => id !== 'cr-remote-overlay');
         return { left, balls: state.score.balls };
@@ -53,8 +59,27 @@ function overEnd(R){
     const box = await Ph.locator('#wwdock svg#ww').boundingBox();
     await Ph.mouse.click(box.x + box.width * (fx || 0.72), box.y + box.height * (fy || 0.25));
   }
+  // the pitch: a tap on the drawing (good length, off stump by default), docked or in the sheet
+  async function tapPitch(x, y){
+    const pt = await Ph.evaluate(([x, y]) => {
+      const svg = document.querySelector('#pmdock.show .pms-pitch svg.pmap-svg') || document.querySelector('#sheet.show .pms-pitch svg.pmap-svg'), PM = window.PitchMap;
+      if(!svg || !PM) return null;
+      const r = svg.getBoundingClientRect(), vb = PM.viewBox('batting', true);
+      const s = Math.min(r.width / vb.w, r.height / vb.h);
+      const ox = r.left + (r.width - vb.w * s) / 2, oy = r.top + (r.height - vb.h * s) / 2;
+      const [u, v] = PM.toView(x, y);
+      return [ox + (u - vb.x) * s, oy + (v - vb.y) * s];
+    }, [x == null ? -0.1 : x, y == null ? 6.5 : y]);
+    if(pt) await Ph.touchscreen.tap(pt[0], pt[1]);
+    return !!pt;
+  }
   async function answer(step){
     if(step === 'shot'){ await tapWheel(); return; }
+    if(step === 'pitch'){
+      await until(() => Ph.evaluate(() => !!document.querySelector('#pmdock.show .pms-pitch svg.pmap-svg, #sheet.show .pms-pitch svg.pmap-svg')), 6000, 40);
+      await sleep(350);   // the dock settles (a fade of .3 s)
+      await tapPitch(); return;
+    }
     if(step === 'bowler'){
       await Ph.tap('#sheet-body [data-pick]', { timeout: 4000 }); await sleep(250);
       const cur = await L.evaluate(() => state.bowler && state.bowler.name);
@@ -86,8 +111,9 @@ function overEnd(R){
       const step = await until(phoneStep, 2600, 100);
       if(!step) break;
       if(step !== 'card'){
+        // the pitch is the phone's own step: the laptop already shows what comes after it
         const lt = await laptopTop();
-        if(lt !== step) mismatches.push(`phone ${step} / laptop ${lt}`);
+        if(step !== 'pitch' && lt !== step) mismatches.push(`phone ${step} / laptop ${lt}`);
         order.push(step);
       }
       if(!(opts.onStep && await opts.onStep(step, order.length))) await answer(step);
@@ -96,6 +122,6 @@ function overEnd(R){
     }
     return { order, mismatches };
   }
-  return { phoneStep, laptopTop, lastBall, ballById, toFifthBall, tapWheel, answer, walk, qEmpty };
+  return { phoneStep, laptopTop, lastBall, ballById, toFifthBall, tapWheel, tapPitch, answer, walk, qEmpty };
 }
 module.exports = { overEnd, STEP_OF_OVERLAY };

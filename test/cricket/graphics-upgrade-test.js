@@ -221,6 +221,24 @@ async function logos(browser){
   await O.emit('cricketGraphicState', gfx('matchIntro', { teamA: tA, teamB: tB, info: {} }, { intro: { readyAt: Date.now() + 7200, durationSec: null, expiresAt: null } }));
   await sleep(1600);
   eq('MATCH INTRO: each logo inside its ring, on no white disc', (await plate('#bcg .bcg-scene:not([data-leaving]) .ar-frame .bcg-plate')).map(p => [p.cls, p.plate, p.art]), [['pl-ring', 'none', true], ['pl-ring', 'none', true]]);
+  // the hue (degrees) of each side's light, as the scene is drawn in it
+  const introHues = () => O.page.evaluate(() => {
+    const sc = document.querySelector('#bcg .bcg-scene[data-mode="matchIntro"]:not([data-leaving])');
+    return (sc && sc.dataset.colours ? sc.dataset.colours.split(' ') : []).map(s => {
+      const [r, g, b] = s.match(/\d+/g).map(v => +v / 255), mx = Math.max(r, g, b), d = mx - Math.min(r, g, b);
+      if(!d) return null;
+      const h = mx === r ? ((g - b) / d) % 6 : mx === g ? (b - r) / d + 2 : (r - g) / d + 4;
+      return Math.round((h * 60 + 360) % 360);
+    });
+  });
+  const hues = await introHues();
+  eq('…its two halves in the colours read off the logos: the blue wordmark blue, the green crest on black green — though that team\'s saved colour is yellow',
+    [hues[0] >= 200 && hues[0] <= 250, hues[1] >= 120 && hues[1] <= 170], [true, true]);
+  // a logo with no colour of its own (a near-black wordmark): the team's saved colour
+  await O.emit('cricketGraphicState', gfx('matchIntro', { teamA: Object.assign({}, tA, { color: '#e8590c', logoUrl: L.dark }), teamB: tB, info: {} }, { intro: { readyAt: Date.now() + 7200, durationSec: null, expiresAt: null } }));
+  await sleep(1200);
+  const hues2 = await introHues();
+  eq('…a logo with no colour of its own (a dark wordmark): the team\'s saved colour (orange) instead', hues2[0] >= 10 && hues2[0] <= 40, true);
   eq('A: no script errors', O.errors, []);
   await O.ctx.close();
 }

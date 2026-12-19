@@ -488,9 +488,17 @@ async function chain(){
       const k = document.querySelector('#bcg .ar-ko');
       return k ? [k.className, k.querySelector('.ar-ko-t').textContent, k.querySelectorAll('.ar-ko-ico').length, +getComputedStyle(k.querySelector('.ar-ko-plate')).opacity] : null;
     }), ['ar-ko final', 'FINAL', 2, 1]);
-    eq('…the team reveal over the picture: the two teams\' strands of light, the glass, both logos (no player photos), VS between them, no team-coloured halves',
-      await OV.page.evaluate(() => [document.querySelectorAll('#bcg .ar-env svg .ar-str.a').length > 0 && document.querySelectorAll('#bcg .ar-env svg .ar-str.b').length > 0, !!document.querySelector('#bcg .ar-panel'),
-        document.querySelectorAll('#bcg .ar-frame .bcg-plate').length, document.querySelectorAll('#bcg .bcg-matchIntro img:not(.bcg-brand):not(.lg-art)').length, !!document.querySelector('#bcg .ar-vs-t'), !!document.querySelector('#bcg .intro-side')]), [true, true, 2, 0, true, false]);
+    eq('…the face-off: the two teams\' colours meeting on the seam, both logos (no player photos), VS on the seam, each name under its logo',
+      await OV.page.evaluate(() => [document.querySelectorAll('#bcg .ar-side.a .ar-fill, #bcg .ar-side.b .ar-fill').length === 2, document.querySelectorAll('#bcg .ar-frame .bcg-plate').length,
+        document.querySelectorAll('#bcg .bcg-matchIntro img:not(.bcg-brand):not(.lg-art)').length, !!document.querySelector('#bcg .ar-vs .ar-vs-t'), !!document.querySelector('#bcg .intro-side'),
+        [...document.querySelectorAll('#bcg .ar-nm')].map(n => n.className)]), [true, 2, 0, true, false, ['ar-nm a', 'ar-nm b']]);
+    // built for vMix's GPU-less browser: once settled nothing on it moves, and nothing in it is drawn with a
+    // filter or a clip-path (a slanted clip on a moving layer is a mask drawn again on every frame)
+    eq('…settled, nothing on it moves (no loop, no CSS animation running), and no filter or clip-path anywhere in it',
+      await OV.page.evaluate(() => { const sc = document.querySelector('#bcg .bcg-matchIntro'), all = [...sc.querySelectorAll('*')];
+        const set = (k) => all.filter(e => { const f = getComputedStyle(e)[k]; return f && f !== 'none'; }).length;
+        return [sc.classList.contains('ar-still'), document.getAnimations().filter(a => a.playState === 'running').length, set('filter'), set('clipPath')]; }),
+      [true, 0, 0, 0]);
     // reloaded while it holds: it comes back as it is — not a second opening sequence
     await OV.page.reload();
     await OV.page.waitForFunction(() => window.gsap && document.querySelector('#bcg .bcg-scene[data-ready="1"]'), null, { timeout: 6000 });
