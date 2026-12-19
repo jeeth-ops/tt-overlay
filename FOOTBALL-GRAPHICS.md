@@ -113,7 +113,8 @@ link kabhi count nahi hota. Upar **Clear all graphics** sab kuch hata deta hai.
   jaisa banta hai: ball left se roll hoke rukta hai, dots nikalte hain, do ring
   bahar jaati hain, chaand-suraj red patches par aate hain, NFL ke letters pehle
   outline me bante hain phir bhar jaate hain, aur neeche NEPAL FOOTBALL LEAGUE
-  nikalta hai. Intro ke saare colours sirf dono teams ke colours aur unka blend
+  nikalta hai. Jaate waqt NFL isi ka ulta karta hai, baaki intro ke saath hi
+  (baad me nahi). Intro ke saare colours sirf dono teams ke colours aur unka blend
   hain (koi fixed accent nahi). **Exit** ulta: patti, crests, naam, VS, plates, panel
   beech me band, aakhir me emblem.
 - **When it ends**: Nothing / Large scoreboard / Corner scorebug — intro jaate

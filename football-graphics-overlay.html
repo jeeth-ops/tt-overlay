@@ -1939,7 +1939,7 @@ body.preview #fit:before{content:'';position:absolute;left:0;top:0;width:100%;he
       if (box._lk === key) return;
       box._lk = key;
       var base = G.DEFAULT_EMBLEM.base, ps = pic.getAttribute('style');
-      var img = function (n, cls) { return '<img alt="" class="nf-' + (cls || n) + '" src="' + base + 'nfl-' + n + '.png" style="' + ps + '">'; };
+      var img = function (n, cls) { return '<img alt="" class="nf-' + (cls || n) + '" src="' + base + 'nfl-' + n + '.png?v=' + (G.DEFAULT_EMBLEM.v || 1) + '" style="' + ps + '">'; };
       var wiped = function (n, cls) { return '<span class="nf-w nf-w' + (cls || n) + '"><span class="nf-wi">' + img(n, cls) + '</span></span>'; };
       box.innerHTML = '<span class="nf-fit" style="' + fit.getAttribute('style') + '">' +
         '<i class="nf-ring r1"></i><i class="nf-ring r2"></i>' +
@@ -2018,12 +2018,29 @@ body.preview #fit:before{content:'';position:absolute;left:0;top:0;width:100%;he
         X(q('.ix-vsb'), [{ opacity: 1, transform: 'none' }, { opacity: 0, transform: 'scale(.4) rotate(24deg)' }], 320, 380),
         X(q('.ix-dv1'), [{ transform: 'none' }, { transform: 'scaleY(0)' }], 360, 700),
         X(q('.ix-dv2'), [{ transform: 'none' }, { transform: 'scaleY(0)' }], 360, 700),
-        X(q('.ix-embr'), [{ opacity: 1, transform: 'none' }, { opacity: 0, transform: 'scale(.35) rotate(14deg)' }], 400, 800),
-        X(q('.ix-nfl'), [{ opacity: 1, transform: 'none' }, { opacity: 0, transform: 'scale(.35) rotate(14deg)' }], 400, 800),
-        X(q('.ix-emb'), [{ opacity: 1, transform: 'none' }, { opacity: 0, transform: 'scale(.35) rotate(14deg)' }], 400, 800)
       ].concat(
         wipe(q('.ix-pA'), -1, false, 420, 380, EASE.in), wipe(q('.ix-pB'), 1, false, 420, 380, EASE.in),
         wipe(q('.ix-hA'), -1, false, 560, 540, EASE.io), wipe(q('.ix-hB'), 1, false, 560, 540, EASE.io));
+      // the emblem leaves with everything else, not after it
+      if (!q('.ix-emb.anim')) {
+        out.push(X(q('.ix-embr'), [{ opacity: 1, transform: 'none' }, { opacity: 0, transform: 'scale(.35) rotate(14deg)' }], 400, 240),
+          X(q('.ix-emb'), [{ opacity: 1, transform: 'none' }, { opacity: 0, transform: 'scale(.35) rotate(14deg)' }], 400, 240));
+      } else {
+        /* the NFL emblem undoes its own entrance, from the start of the exit: the name runs back in, the
+           letters go back to their outline and it is wiped away, the sun and the moon lift off, a ring
+           closes in, the dots go back into the ball, and the ball rolls back out to the left */
+        out = out.concat(
+          wipe(q('.nf-wtag'), 1, false, 360, 0, EASE.in),
+          [X(q('.nf-ol'), [{ opacity: 0 }, { opacity: 1 }], 160, 60, EASE.out),
+            X(q('.nf-letters'), [{ opacity: 1 }, { opacity: 0.32 }], 380, 80)],
+          wipe(q('.nf-wletters'), 1, false, 400, 80, EASE.in),
+          wipe(q('.nf-wol'), 1, false, 380, 400, EASE.in),
+          [X(q('.nf-sun'), [{ opacity: 1, transform: 'none' }, { opacity: 0, transform: 'scale(.2) rotate(-140deg)' }], 320, 220),
+            X(q('.nf-moon'), [{ opacity: 1, transform: 'none' }, { opacity: 0, transform: 'scale(.2)' }], 300, 280),
+            X(q('.nf-ring.r1'), [{ opacity: 0, transform: 'scale(1.45)' }, { opacity: 1, offset: 0.6 }, { opacity: 0, transform: 'scale(.8)' }], 420, 240, EASE.io),
+            X(q('.nf-dots'), [{ opacity: 1, transform: 'none' }, { opacity: 0, transform: 'translateX(5%) scale(.3)' }], 260, 320),
+            X(q('.nf-ball'), [{ opacity: 1, transform: 'none' }, { opacity: 1, offset: 0.55 }, { opacity: 0, transform: 'translate(-62%,-10%) rotate(-250deg) scale(.72)' }], 560, 340, 'cubic-bezier(.55,0,.75,.35)')]);
+      }
       return settled(out);
     };
     // the operator's choice of what follows changes nothing on screen; new match details: a quick dissolve to them
