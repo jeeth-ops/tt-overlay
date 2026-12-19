@@ -13,7 +13,8 @@
 //   4. a correction (the same over sent again) changes the figures where
 //      they stand: no second entrance, the clock not restarted
 //   5. a duplicate delivery is ignored; a newer over supersedes cleanly
-//   6. the next over's first ball waiting cuts the sequence short
+//   6. the next over's first ball waiting cuts the sequence short — also
+//      when it was already on the bar as the (late) over end arrived
 //   7. the situation line: target / need in a chase, lead / trail in a Test,
 //      neither when Match Setup has them off
 //   8. only transform and opacity are animated; nothing is left running
@@ -173,6 +174,16 @@ async function main(){
   eq('…the panel leaves without the batters and bowler', (await trace()).filter(n => /^(face|cut)/.test(n)).slice(-1), ['cut:live-play']);
   await idle();
   eq('…and the bar is back on the new ball', await ev(() => [hasEntered, lastState.score.overs + '.' + lastState.score.balls]), [true, '10.1']);
+  // the panel sends an over's end 2.5 s late: balls of the next over scored in
+  // that time are already on the bar when it lands
+  await score(st({ score: { runs: 70, wickets: 2, overs: 11, balls: 2 } }));
+  await wait(600);
+  const lateFrom = (await trace()).length;
+  await send(over({ overNumber: 11, overs: 11, ballsIntoOver: 0, score: 68 }));
+  await until(phase, p => p === 'exiting' || p === 'settling' || p === 'idle', 6000);
+  eq('a late over end (the next over already on air): only its first face, then gone', (await trace()).slice(lateFrom).filter(n => /^(in|face|cut):/.test(n)), ['in:sum', 'cut:live-play']);
+  await idle();
+  eq('…and the bar is back on the newest score', await ev(() => [hasEntered, lastState.score.overs + '.' + lastState.score.balls]), [true, '11.2']);
 
   console.log('\n# 6. the situation line');
   await score(st({ inningsNumber: 2, target: 151, score: { runs: 62, wickets: 2, overs: 8, balls: 0 } }));

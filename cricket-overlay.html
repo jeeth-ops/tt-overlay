@@ -8510,13 +8510,19 @@ const overFlow = (() => {
   }
 
   // the next over's first ball is waiting: a ball graphic queued, or the bar
-  // holding a newer score than this over's end
+  // holding a newer score than this over's end — or already showing one (the
+  // panel sends the over's end 2.5 s late: balls scored in that time were
+  // already on air, so this over's panel is late and goes after its first face)
   function liveWaiting(){
     if(eventQueue.length) return true;
-    const s = pendingStateUpdate, d = cur;
-    if(!s || !d || !s.score) return false;
-    if((s.inningsNumber || 1) !== (d.inningsNo || 1)) return true;
-    return ((s.score.overs || 0) * 6 + (s.score.balls || 0)) > ((d.overs || 0) * 6 + (d.ballsIntoOver || 0));
+    const d = cur;
+    if(!d) return false;
+    const ahead = (s) => {
+      if(!s || !s.score) return false;
+      if((s.inningsNumber || 1) !== (d.inningsNo || 1)) return true;
+      return ((s.score.overs || 0) * 6 + (s.score.balls || 0)) > ((d.overs || 0) * 6 + (d.ballsIntoOver || 0));
+    };
+    return ahead(pendingStateUpdate) || ahead(lastState);
   }
 
   function start(d){
