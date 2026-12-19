@@ -38,7 +38,7 @@
   // screen when nobody says (null = until hidden). enterMs: how long its
   // entrance takes — the overlay's choreography fits inside it.
   var SCENES = {
-    intro: { label: 'Match introduction', cover: 'full', enterMs: 3100, exitMs: 1200, def: 15 },
+    intro: { label: 'Match introduction', cover: 'full', enterMs: 3900, exitMs: 1200, def: 15 },
     lineup: { label: 'Team line-up', cover: 'full', enterMs: 2200, exitMs: 1400, def: null },
     corner: { label: 'Corner kick', cover: 'lower', enterMs: 1700, exitMs: 750, def: 10 },
     freekick: { label: 'Free kick', cover: 'lower', enterMs: 1900, exitMs: 750, def: 12 },
