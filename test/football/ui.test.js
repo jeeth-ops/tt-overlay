@@ -657,6 +657,17 @@ const USER = { uid: 'u-fg-ui', email: 'op1@example.test', email_verified: true }
     await sleep(800);
     ok('the animation pace is saved', await page.$eval('.pane.on [data-act="speed"][data-v="1.25"]', (e) => e.classList.contains('on')));
     await pshot('p15-setup');
+    // the competition emblem: NFL (the default), the match's upload, or none
+    const emSeg = (v) => page.$eval(`.pane.on [data-act="emblem-mode"][data-v="${v}"]`, (e) => e.classList.contains('on'));
+    ok('Setup offers the emblem as NFL (default), Uploaded or None — this match shows its upload', await emSeg('custom') && !(await emSeg('nfl')));
+    await page.click('.pane.on [data-act="emblem-mode"][data-v="nfl"]');
+    await page.waitForFunction(() => { const b = document.querySelector('.pane.on [data-act="emblem-mode"][data-v="nfl"]'); return b && b.classList.contains('on'); }, null, { timeout: 8000 }).catch(() => {});
+    ok('…NFL chosen: shown as chosen, with its picture, and the upload can still be changed or removed', await emSeg('nfl') && /The NFL emblem/.test(await page.$eval('.pane.on', (e) => e.textContent)) && !!(await page.$('.pane.on [data-act="emblem-del"]')));
+    const emGroup = await page.$eval('.pane.on [data-act="emblem-mode"]', (e) => { const g = e.closest('.group'); g.scrollIntoView(); return true; });
+    if (emGroup) await (await page.$('.pane.on [data-act="emblem-mode"]')).evaluateHandle((e) => e.closest('.group')).then((h) => h.asElement().screenshot({ path: path.join(OUT, 'p15b-emblem.png') }));
+    await page.click('.pane.on [data-act="emblem-mode"][data-v="custom"]');
+    await page.waitForFunction(() => { const b = document.querySelector('.pane.on [data-act="emblem-mode"][data-v="custom"]'); return b && b.classList.contains('on'); }, null, { timeout: 8000 }).catch(() => {});
+    ok('…and back to the upload', await emSeg('custom'));
     await tab('scoreboard');
     await page.click('#clearAll');
     await sleep(250);
