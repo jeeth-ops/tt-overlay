@@ -2335,203 +2335,163 @@
   }
   .bcg-ko-tag.ko{ background:linear-gradient(180deg, #ffffff 0%, #d9e0ea 52%, #a8b3c4 100%); color:#141a26; }
 
-  /* ---------------- MATCH INTRO — THE TEAM REVEAL ----------------
-     A cinematic opening played OVER the live picture, never instead of it:
-     the camera stays in view all round the glass and faintly through it.
-     1  the picture dims a touch; each team's colour glows in from its own
-        edge, dust rises, slanted shards slide in at the sides
-     2  two bundles of light — one per team — draw in from opposite corners
-        along one S-curve, a light racing down every strand; they meet in
-        the middle in a flash
-     3  out of the flash a glass panel unrolls and turns to face the camera
-     4  the logos are the heroes: each turns in out of the depth on its own
-        side, a ring of its colour round it, its light and rays behind it
-     5  VS lands between them — a column of light, the diamond drawing
-        itself in both colours, rings and a shockwave across both logos
-     6  down the right, line by line: the competition, the match, TEAM A /
-        V / TEAM B, the venue and the date; a light sweeps the glass
-     7  it holds with only ambient life, kept small: embers rising round
-        the logos, a glint running round each ring, a sheen crossing the
-        glass now and then (CSS transform / opacity only, composited,
-        nothing repainting; the dust over the picture and the strands are
-        still once the glass is up — what moves full-screen costs a frame)
-     On the way out it folds into a band of light that shoots off and the
-     strands withdraw to their own sides. Every colour comes from the two
-     teams (introPalette in the script): nothing here is any one team's.
-     A knockout says so in gold above the teams (koRound) — a final with
-     its trophies. Panel coordinates below are design px inside the glass
-     (1712 x 852, at 104,92 on the 1920 x 1080 picture). */
-  /* the scrim, with each team's colour glowing in from its own side (one layer) */
-  .bcg-scrim.ar-scrim{
-    background:radial-gradient(75% 95% at 0% 20%, var(--ar-a-tint) 0%, rgba(0,0,0,0) 72%), radial-gradient(75% 95% at 100% 84%, var(--ar-b-tint) 0%, rgba(0,0,0,0) 72%),
-      radial-gradient(130% 115% at 50% 46%, rgba(3,6,12,.26) 0%, rgba(3,6,12,.4) 62%, rgba(3,6,12,.6) 100%);
-  }
-  /* the strands: one S-curve, drawn in by dash offset (pathLength 1000).
-     The lines and the comets that race down them are on a layer of their
-     own while they draw (and withdraw), so that redraws thin lines and
-     nothing under or over them; the wide, faint halo each bundle glows in is
-     not drawn in but fades up as its lines arrive (a wide stroke redrawn on
-     every frame costs, without a GPU, most of a CPU) */
-  .ar-env{ position:absolute; inset:0; pointer-events:none; }
-  .ar-env > div{ position:absolute; inset:0; }
-  .ar-env-lines{ will-change:transform; }
-  .ar-env svg{ position:absolute; inset:0; width:100%; height:100%; display:block; overflow:visible; }
-  .ar-str, .ar-glowline{ fill:none; stroke-linecap:round; }
-  .ar-str{ stroke-dasharray:1000 1000; }
-  .ar-comet{ fill:none; stroke-linecap:round; stroke-dasharray:70 2000; stroke-dashoffset:70; }
-  /* dust: tiny lights drifting up, each on its own loop (--d, --dl) — over
-     the picture while the intro builds, then only as embers round the
-     logos (.ar-embers, inside the glass), so what keeps moving stays small */
-  .ar-dust{ position:absolute; inset:0; pointer-events:none; }
-  .ar-embers{ left:0; top:0; width:calc(950 * var(--u)); bottom:0; pointer-events:none; }
-  /* (each mote in a wrapper of its own that fades it: a fading box round many
-     moving layers needs an offscreen pass of its own on every frame) */
-  .ar-dust b, .ar-embers b{ position:absolute; display:block; width:0; height:0; opacity:0; }
-  .ar-dust i, .ar-embers i{
-    position:absolute; left:0; top:0; width:calc(var(--s) * var(--u)); height:calc(var(--s) * var(--u)); margin:calc(var(--s) * -.5 * var(--u)) 0 0 calc(var(--s) * -.5 * var(--u));
-    border-radius:50%; opacity:0; background:radial-gradient(circle, #fff 0%, var(--c) 32%, rgba(0,0,0,0) 70%);
-    animation:ar-dust var(--d) linear var(--dl) infinite;
-  }
-  @keyframes ar-dust{
-    0%{ opacity:0; transform:translate3d(0, 0, 0); }
-    20%, 78%{ opacity:var(--o); }
-    100%{ opacity:0; transform:translate3d(calc(var(--dx) * var(--u)), calc(var(--dy) * var(--u)), 0); }
-  }
-  @keyframes ar-spin{ to{ transform:rotate(360deg); } }
-  /* slanted shards at the two sides, in the two colours, half behind the glass */
-  .ar-shard{ position:absolute; left:calc(var(--x) * var(--u)); top:calc(var(--y) * var(--u)); width:calc(var(--w) * var(--u)); height:calc(var(--h) * var(--u)); }
-  .ar-shard b{ position:absolute; inset:0; transform:skewX(-22deg); border-radius:calc(2 * var(--u)); opacity:.8;
-    background:linear-gradient(180deg, var(--sh-0) 0%, var(--sh) 30%, var(--sh) 64%, var(--sh-0) 100%); }
-  .ar-shard.a{ --sh:var(--ar-a); --sh-0:var(--ar-a-0); }
-  .ar-shard.b{ --sh:var(--ar-b); --sh-0:var(--ar-b-0); }
-  .ar-shard.thin b{ opacity:.5; }
-  /* where the two bundles meet */
-  .ar-flash{
-    position:absolute; left:calc(260 * var(--u)); top:calc(388 * var(--u)); width:calc(1400 * var(--u)); height:calc(260 * var(--u)); opacity:0; pointer-events:none;
-    background:radial-gradient(50% 50% at 50% 50%, rgba(255,255,255,.95) 0%, var(--ar-mix-glow) 26%, rgba(0,0,0,0) 70%);
-  }
-  /* ---- the glass ---- */
-  .ar-panel-wrap{ position:absolute; left:calc(104 * var(--u)); top:calc(92 * var(--u)); width:calc(1712 * var(--u)); height:calc(852 * var(--u)); }
-  .ar-panel{
-    position:absolute; inset:0; border-radius:calc(26 * var(--u)); overflow:hidden; transform-origin:50% 50%;
-    box-shadow:0 calc(30 * var(--u)) calc(80 * var(--u)) rgba(0,0,0,.42);
-  }
-  .ar-panel > *{ position:absolute; }
-  .ar-p-bg{ inset:0; border-radius:inherit;
-    background:radial-gradient(75% 90% at 6% 0%, var(--ar-a-glow) 0%, rgba(0,0,0,0) 72%), radial-gradient(65% 80% at 100% 100%, var(--ar-b-glow) 0%, rgba(0,0,0,0) 70%),
-      linear-gradient(112deg, var(--ar-a-deep) 0%, var(--ar-mid) 50%, var(--ar-b-deep) 100%);
-    box-shadow:inset 0 0 0 calc(1 * var(--u)) rgba(255,255,255,.12), inset 0 calc(1 * var(--u)) 0 rgba(255,255,255,.2); }
-  .ar-p-lines{ inset:0; width:100%; height:100%; overflow:visible; }
-  .ar-p-lines path{ fill:none; }
-  .ar-p-speed{ inset:0; pointer-events:none; }
-  .ar-p-speed i{
-    position:absolute; left:0; top:calc(var(--y) * var(--u)); width:calc(var(--w) * var(--u)); height:calc(var(--h) * var(--u)); border-radius:99px; opacity:0;
-    background:linear-gradient(90deg, rgba(255,255,255,0), var(--c) 60%, #fff);
-  }
-  .ar-p-div{ left:calc(950 * var(--u)); top:calc(110 * var(--u)); bottom:calc(110 * var(--u)); width:calc(2 * var(--u)); transform-origin:50% 50%;
-    background:linear-gradient(180deg, rgba(255,255,255,0), rgba(255,255,255,.26) 30%, rgba(255,255,255,.26) 70%, rgba(255,255,255,0)); }
-  .ar-p-sweep{ top:-20%; bottom:-20%; left:0; width:30%; pointer-events:none; opacity:0; background:linear-gradient(90deg, rgba(255,255,255,0), rgba(255,255,255,.16) 50%, rgba(255,255,255,0)); }
-  .ar-p-line{ left:0; right:0; height:calc(2 * var(--u)); transform-origin:50% 50%; }
-  .ar-p-line.t{ top:0; background:linear-gradient(90deg, var(--ar-a-0) 2%, var(--ar-a) 22%, rgba(255,255,255,.75) 50%, var(--ar-b) 78%, var(--ar-b-0) 98%); }
-  .ar-p-line.b{ bottom:0; opacity:.7; background:linear-gradient(90deg, var(--ar-a-0) 6%, var(--ar-a) 30%, var(--ar-b) 70%, var(--ar-b-0) 94%); }
-  /* ---- the two logos, and VS between them ---- */
-  .ar-team{ top:calc(418 * var(--u)); left:calc(var(--cx) * var(--u)); width:0; height:0; }
+  /* ---------------- MATCH INTRO — THE FACE-OFF ----------------
+     A full-screen broadcast opener in the international style: the two
+     teams' colours slam in from the two sides and meet on a slanted seam,
+     each logo lands on its own side with a hit of light, VS locks in on
+     the seam, the names rise out from behind their own edge, the
+     competition drops in at the top and the match details along the foot.
+     Built first of all to run smooth in vMix's Web Browser input — an
+     offscreen Chromium that draws without a GPU, where whatever has to be
+     drawn again on a frame costs CPU on the machine encoding the stream:
+       • only transform and opacity ever move — no animated clip, mask,
+         filter, shadow, gradient or SVG stroke;
+       • every moving thing is a layer of its own (will-change), painted
+         once — a frame only puts layers together;
+       • the two big sides are painted ONCE and only ever slid whole; a
+         reveal is a box that clips (a rectangle: free) with its content
+         sliding inside it;
+       • once it has settled nothing moves at all (no loops).
+     Like every broadcast graphic here it stays over the picture: the dark
+     scrim is up only for the opening (gone once the sides are in), and each
+     side is see-through toward the screen's edge (the camera shows there),
+     its colour full only near the seam.
+     Every colour comes from the two teams — read off their own logos
+     (logoKit), their saved colours when a logo has none (introPalette).
+     The seam: x = 1080 at y = -20 down to x = 870 at y = 1100 (design px of
+     the 1920 x 1080 picture), the sides meeting under it. */
+  .ar-base{ background:radial-gradient(120% 95% at 50% 38%, rgba(10,16,30,.42) 0%, rgba(4,6,12,.55) 72%); will-change:opacity; }
+  /* each side a plain box slanted by a skew that is painted once into its
+     layer (never a clip-path: a slanted clip on a moving layer is a mask
+     drawn again on every frame without a GPU) — the layer itself only slides */
+  .ar-side{ position:absolute; top:calc(-20 * var(--u)); height:calc(1120 * var(--u)); will-change:transform; }
+  .ar-side.a{ left:calc(-200 * var(--u)); width:calc(1172 * var(--u)); }
+  .ar-side.b{ left:calc(978 * var(--u)); width:calc(1152 * var(--u)); }
+  .ar-side-in{ position:absolute; inset:0; overflow:hidden; transform:skewX(-10.62deg); }
+  .ar-side-in > *{ position:absolute; }
+  .ar-fill{ inset:0; }
+  .ar-side.a .ar-fill{ background:linear-gradient(180deg, rgba(255,255,255,.14) 0%, rgba(255,255,255,0) 16%, rgba(0,0,0,0) 60%, rgba(0,0,0,.5) 100%),
+      radial-gradient(circle calc(560 * var(--u)) at calc(683 * var(--u)) calc(470 * var(--u)), var(--ar-a-glow) 0%, rgba(0,0,0,0) 100%),
+      linear-gradient(100deg, var(--ar-a-rich-t) 0%, var(--ar-a-mid-t) 50%, var(--ar-a-deep-t) 100%); }
+  .ar-side.b .ar-fill{ background:linear-gradient(180deg, rgba(255,255,255,.14) 0%, rgba(255,255,255,0) 16%, rgba(0,0,0,0) 60%, rgba(0,0,0,.5) 100%),
+      radial-gradient(circle calc(560 * var(--u)) at calc(465 * var(--u)) calc(470 * var(--u)), var(--ar-b-glow) 0%, rgba(0,0,0,0) 100%),
+      linear-gradient(260deg, var(--ar-b-rich-t) 0%, var(--ar-b-mid-t) 50%, var(--ar-b-deep-t) 100%); }
+  /* bands of light and shade running with the seam, a fine weave, the edge lit */
+  .ar-facets{ inset:0; width:100%; height:100%; display:block; }
+  .ar-edge{ stroke-width:6; stroke-opacity:.8; }
+  .ar-side.a .ar-edge{ stroke:var(--ar-a-hi); }
+  .ar-side.b .ar-edge{ stroke:var(--ar-b-hi); }
+  .ar-weave{ inset:0; background:repeating-linear-gradient(90deg, rgba(255,255,255,.035) 0, rgba(255,255,255,.035) calc(2 * var(--u)), rgba(255,255,255,0) calc(2 * var(--u)), rgba(255,255,255,0) calc(11 * var(--u))); }
+  /* the seam itself: a line of light in the gap */
+  .ar-seam{ position:absolute; left:calc(972.5 * var(--u)); top:calc(-29.75 * var(--u)); width:calc(5 * var(--u)); height:calc(1139.5 * var(--u)); transform:rotate(10.62deg); will-change:transform, opacity;
+    background:linear-gradient(180deg, rgba(255,255,255,0) 0%, #ffffff 18%, #f6d98a 50%, #ffffff 82%, rgba(255,255,255,0) 100%); }
+  /* the opening: streaks of each team's light shooting across */
+  .ar-streak{ position:absolute; left:0; top:calc(var(--y) * var(--u)); width:calc(var(--w) * var(--u)); height:calc(var(--h) * var(--u)); opacity:0; will-change:transform, opacity;
+    background:linear-gradient(90deg, rgba(255,255,255,0) 0%, var(--c) 55%, #ffffff 100%); transform-origin:0 50%; }
+  .ar-streak.r{ background:linear-gradient(270deg, rgba(255,255,255,0) 0%, var(--c) 55%, #ffffff 100%); }
+  /* ---- the logos: each lands on its own side with a hit of light ---- */
+  .ar-team{ position:absolute; z-index:2; top:calc(450 * var(--u)); width:0; height:0; }
+  .ar-team.a{ left:calc(500 * var(--u)); --t-v:var(--ar-a); --t-hi:var(--ar-a-hi); }
+  .ar-team.b{ left:calc(1460 * var(--u)); --t-v:var(--ar-b); --t-hi:var(--ar-b-hi); }
   .ar-team > *{ position:absolute; left:0; top:0; }
-  .ar-glow{ width:calc(720 * var(--u)); height:calc(720 * var(--u)); margin:calc(-360 * var(--u)) 0 0 calc(-360 * var(--u)); border-radius:50%;
-    background:radial-gradient(circle, var(--t-glow) 0%, rgba(0,0,0,0) 62%); }
-  .ar-rays{ width:0; height:0; }
-  .ar-rays .bcg-burst{ --bs:860; }
-  .ar-orbit{ width:0; height:0; }
-  .ar-orbit svg{ position:absolute; left:calc(-200 * var(--u)); top:calc(-200 * var(--u)); width:calc(400 * var(--u)); height:calc(400 * var(--u)); overflow:visible; }
-  .ar-plinth{ width:calc(460 * var(--u)); height:calc(70 * var(--u)); margin:calc(160 * var(--u)) 0 0 calc(-220 * var(--u)); border-radius:50%;
-    background:radial-gradient(50% 50% at 50% 50%, var(--t-pool) 0%, rgba(0,0,0,0) 70%); }
-  .ar-frame{ width:calc(322 * var(--u)); height:calc(322 * var(--u)); margin:calc(-161 * var(--u)) 0 0 calc(-161 * var(--u)); }
-  .ar-ring{
-    position:absolute; inset:0; border-radius:50%;
-    background:conic-gradient(from 0deg, var(--t-v) 0deg, rgba(255,255,255,.95) 36deg, var(--t-v) 84deg, var(--t-v0) 160deg, var(--t-v) 236deg, rgba(255,255,255,.75) 292deg, var(--t-v) 360deg);
-    -webkit-mask-image:radial-gradient(closest-side, rgba(0,0,0,0) 92.5%, #000 93.5%, #000 98.6%, rgba(0,0,0,0) 99.6%);
-    mask-image:radial-gradient(closest-side, rgba(0,0,0,0) 92.5%, #000 93.5%, #000 98.6%, rgba(0,0,0,0) 99.6%);
-  }
-  /* two glints running round the ring (a plain stroke: no mask to redraw as it turns) */
-  .ar-glint{ position:absolute; inset:0; width:100%; height:100%; overflow:visible; animation:ar-spin 9s linear infinite; }
-  .ar-team.b .ar-glint{ animation-direction:reverse; }
-  /* settled (introEnter's last step): the glints stop where they are and the
-     embers are gone — nothing on the Match Intro moves while it holds (a loop
-     left running redraws the glass on every frame, without a GPU most of a CPU) */
-  .bcg-matchIntro.ar-still .ar-glint{ animation-play-state:paused; }
-  .bcg-matchIntro.ar-still .ar-embers{ display:none; }
-  .bcg-matchIntro .ar-frame .bcg-plate{ position:absolute; left:calc(16 * var(--u)); top:calc(16 * var(--u)); --ps:290; }
-  .ar-flare{ width:calc(620 * var(--u)); height:calc(5 * var(--u)); margin:calc(-2.5 * var(--u)) 0 0 calc(-310 * var(--u)); border-radius:99px; opacity:0;
-    background:linear-gradient(90deg, rgba(255,255,255,0), var(--t-v) 28%, #fff 50%, var(--t-v) 72%, rgba(255,255,255,0)); }
-  .ar-vs{ left:calc(475 * var(--u)); top:calc(418 * var(--u)); width:0; height:0; }
+  .ar-hit{ width:calc(560 * var(--u)); height:calc(560 * var(--u)); margin:calc(-280 * var(--u)) 0 0 calc(-280 * var(--u)); border-radius:50%; opacity:0; will-change:transform, opacity;
+    background:radial-gradient(circle, rgba(255,255,255,.95) 0%, var(--t-hi) 30%, var(--t-v) 48%, rgba(0,0,0,0) 70%); }
+  .ar-frame{ width:calc(380 * var(--u)); height:calc(380 * var(--u)); margin:calc(-190 * var(--u)) 0 0 calc(-190 * var(--u)); will-change:transform, opacity; }
+  /* a medallion behind each logo — dark, rimmed in the team's light — so a
+     logo in its own colour still stands off its own side */
+  .ar-frame::before{ content:''; position:absolute; inset:0; border-radius:50%;
+    background:radial-gradient(circle at 50% 38%, rgba(30,36,52,.92) 0%, rgba(8,10,16,.96) 70%);
+    box-shadow:inset 0 0 0 calc(3 * var(--u)) rgba(255,255,255,.85), inset 0 0 0 calc(11 * var(--u)) var(--t-v), inset 0 0 0 calc(13 * var(--u)) rgba(0,0,0,.6), 0 calc(18 * var(--u)) calc(40 * var(--u)) rgba(0,0,0,.5); }
+  .bcg-matchIntro .ar-frame .bcg-plate{ position:absolute; left:calc(10 * var(--u)); top:calc(10 * var(--u)); --ps:360; }
+  .ar-frame .bcg-plate.pl-ring .bcg-art{ --art-k:.66; }
+  /* a team with no logo: its letters on the medallion itself */
+  .ar-frame .bcg-plate.mono{ background:none; }
+  .ar-frame .bcg-plate.mono .bcg-plate-sheen{ display:none; }
+  .ar-frame .bcg-plate-mono{ font-size:calc(132 * var(--u)); letter-spacing:.03em; transform:skewX(-7deg); text-shadow:0 calc(5 * var(--u)) 0 rgba(0,0,0,.35); }
+  /* ---- VS, locked onto the seam ---- */
+  .ar-vs{ position:absolute; left:calc(990 * var(--u)); top:calc(450 * var(--u)); width:0; height:0; }
   .ar-vs > *{ position:absolute; left:0; top:0; }
-  .ar-vs-wave{ width:calc(920 * var(--u)); height:calc(3 * var(--u)); margin:calc(-1.5 * var(--u)) 0 0 calc(-460 * var(--u)); opacity:0;
-    background:linear-gradient(90deg, rgba(255,255,255,0), var(--ar-a) 22%, #fff 50%, var(--ar-b) 78%, rgba(255,255,255,0)); }
-  .ar-vs-beam{ width:calc(4 * var(--u)); height:calc(720 * var(--u)); margin:calc(-360 * var(--u)) 0 0 calc(-2 * var(--u)); opacity:0;
-    background:linear-gradient(180deg, rgba(255,255,255,0), rgba(255,255,255,.9) 50%, rgba(255,255,255,0)); }
-  .ar-vs-ring{ width:calc(136 * var(--u)); height:calc(136 * var(--u)); margin:calc(-68 * var(--u)) 0 0 calc(-68 * var(--u)); border-radius:50%; opacity:0;
-    border:calc(2 * var(--u)) solid; border-color:var(--ar-a) var(--ar-b) var(--ar-b) var(--ar-a); }
-  .ar-vs-d{ width:calc(136 * var(--u)); height:calc(136 * var(--u)); margin:calc(-68 * var(--u)) 0 0 calc(-68 * var(--u)); overflow:visible; }
+  .ar-vs-plate{ width:calc(210 * var(--u)); height:calc(150 * var(--u)); margin:calc(-75 * var(--u)) 0 0 calc(-105 * var(--u)); will-change:transform, opacity; }
+  .ar-vs-plate::before{ content:''; position:absolute; inset:0; transform:skewX(-10.6deg);
+    background:linear-gradient(180deg, #1b2233 0%, #070a11 100%);
+    box-shadow:inset calc(7 * var(--u)) 0 0 var(--ar-a), inset calc(-7 * var(--u)) 0 0 var(--ar-b), inset 0 0 0 calc(2 * var(--u)) rgba(255,255,255,.55), 0 calc(14 * var(--u)) calc(34 * var(--u)) rgba(0,0,0,.55); }
   .ar-vs-t{
-    width:calc(136 * var(--u)); height:calc(136 * var(--u)); margin:calc(-68 * var(--u)) 0 0 calc(-68 * var(--u));
-    display:flex; align-items:center; justify-content:center;
-    font-family:var(--font-event); font-size:calc(58 * var(--u)); line-height:1; letter-spacing:.02em;
-    background:linear-gradient(180deg, #ffffff 0%, #e6ebf3 44%, #8f98a8 56%, #f5f7fb 100%);
-    -webkit-background-clip:text; background-clip:text; color:transparent;
-    filter:drop-shadow(0 calc(4 * var(--u)) calc(8 * var(--u)) rgba(0,0,0,.5));
+    width:calc(210 * var(--u)); height:calc(150 * var(--u)); margin:calc(-75 * var(--u)) 0 0 calc(-105 * var(--u)); will-change:transform, opacity;
+    display:flex; align-items:center; justify-content:center; padding-top:calc(4 * var(--u)); box-sizing:border-box;
+    font-family:var(--font-event); font-size:calc(112 * var(--u)); line-height:1; letter-spacing:.02em;
+    background:linear-gradient(180deg, #ffffff 0%, #eef2f8 42%, #8d97a8 54%, #f4f6fa 78%, #c9d1dd 100%); -webkit-background-clip:text; background-clip:text; color:transparent;
   }
-  /* ---- the match, down the right ---- */
-  .ar-text{
-    left:calc(1000 * var(--u)); right:calc(62 * var(--u)); top:calc(52 * var(--u)); bottom:calc(52 * var(--u));
-    display:flex; flex-direction:column; justify-content:center; align-items:flex-start; overflow:hidden;
-  }
-  .ar-text > *{ flex:none; }
-  .ar-tour{ display:flex; align-items:center; gap:calc(16 * var(--u)); max-width:100%; margin-bottom:calc(24 * var(--u)); }
-  .ar-tour .bcg-plate{ --ps:58; }
-  .ar-tour-t{ min-width:0; font-weight:800; font-size:calc(24 * var(--u)); line-height:1.3; letter-spacing:.14em; text-transform:uppercase; color:rgba(236,241,250,.88); }
-  .ar-kick{ align-self:stretch; display:flex; align-items:center; gap:calc(14 * var(--u)); margin-bottom:calc(16 * var(--u));
-    font-weight:800; font-size:calc(26 * var(--u)); line-height:1.3; letter-spacing:.16em; text-transform:uppercase; color:#f4cb62; }
-  .ar-kick .ar-ii{ flex:none; white-space:nowrap; }
-  .ar-dot{ flex:none; width:calc(6 * var(--u)); height:calc(6 * var(--u)); transform:rotate(45deg); background:rgba(244,203,98,.6); }
-  .ar-nm{ align-self:stretch; display:flex; align-items:stretch; gap:calc(22 * var(--u)); }
-  .ar-bar{ flex:none; width:calc(8 * var(--u)); border-radius:calc(4 * var(--u)); margin:calc(6 * var(--u)) 0; transform-origin:50% 100%;
-    background:linear-gradient(180deg, var(--t-v) 0%, var(--t-accent) 100%); box-shadow:0 0 calc(14 * var(--u)) var(--t-glow); }
-  .ar-nm.a{ --t-v:var(--ar-a); --t-accent:var(--ar-a-accent); --t-glow:var(--ar-a-glow); }
-  .ar-nm.b{ --t-v:var(--ar-b); --t-accent:var(--ar-b-accent); --t-glow:var(--ar-b-glow); }
+  .ar-vs-t span{ display:block; transform:skewX(-10deg); }
+  .ar-vs-flash{ width:calc(1500 * var(--u)); height:calc(6 * var(--u)); margin:calc(-3 * var(--u)) 0 0 calc(-750 * var(--u)); border-radius:99px; opacity:0; will-change:transform, opacity;
+    background:linear-gradient(90deg, rgba(255,255,255,0) 0%, var(--ar-a) 25%, #ffffff 50%, var(--ar-b) 75%, rgba(255,255,255,0) 100%); }
+  /* ---- the names: each rises from behind its own edge (a clipping box, its
+     content sliding up inside it), a bar of its colour under it ---- */
+  .ar-nm{ position:absolute; top:calc(670 * var(--u)); width:calc(760 * var(--u)); height:calc(206 * var(--u)); margin-left:calc(-380 * var(--u)); overflow:hidden; }
+  .ar-nm.a{ left:calc(500 * var(--u)); --t-v:var(--ar-a); --t-hi:var(--ar-a-hi); }
+  .ar-nm.b{ left:calc(1460 * var(--u)); --t-v:var(--ar-b); --t-hi:var(--ar-b-hi); }
+  .ar-nm-in{ position:absolute; inset:0; display:flex; flex-direction:column; align-items:center; justify-content:center; gap:calc(16 * var(--u)); will-change:transform; }
   .ar-name{
-    flex:1; min-width:0; font-family:var(--font-num); font-weight:800; font-size:calc(72 * var(--u)); line-height:1.06;
-    letter-spacing:.005em; text-transform:uppercase; color:#fff; text-shadow:0 calc(3 * var(--u)) calc(14 * var(--u)) rgba(0,0,0,.4);
+    flex:none; align-self:stretch; text-align:center; font-family:var(--font-event); font-weight:400; font-size:calc(92 * var(--u)); line-height:1.02;
+    letter-spacing:.015em; text-transform:uppercase; color:#ffffff; transform:skewX(-7deg);
+    text-shadow:0 calc(4 * var(--u)) 0 rgba(0,0,0,.28), 0 calc(8 * var(--u)) calc(26 * var(--u)) rgba(0,0,0,.4);
   }
-  .ar-v{ margin:calc(8 * var(--u)) 0 calc(8 * var(--u)) calc(30 * var(--u)); font-family:var(--font-num); font-weight:800; font-size:calc(40 * var(--u)); line-height:1.1; color:#f4cb62; }
-  .ar-rule{ display:block; align-self:stretch; height:calc(2 * var(--u)); margin:calc(30 * var(--u)) 0 calc(22 * var(--u)); transform-origin:0 50%;
-    background:linear-gradient(90deg, var(--ar-a) 0%, var(--ar-b) 55%, rgba(255,255,255,0) 100%); }
-  .ar-venue{ align-self:stretch; font-weight:800; font-size:calc(28 * var(--u)); line-height:1.25; letter-spacing:.06em; text-transform:uppercase; color:#fff; }
-  .ar-date{ margin-top:calc(8 * var(--u)); font-weight:800; font-size:calc(23 * var(--u)); line-height:1.3; letter-spacing:.16em; color:#94dcff; }
-  /* the knockout round — gold (silver for an eliminator / qualifier / quarter-final) */
-  .ar-ko{ margin-bottom:calc(20 * var(--u)); max-width:100%; --ko-1:#f0c867; --ko-glow:rgba(240,190,80,.4); }
-  .ar-ko.ko{ --ko-1:#d5dde9; --ko-glow:rgba(200,214,236,.28); }
+  .ar-bar{ flex:none; display:flex; gap:calc(6 * var(--u)); transform:skewX(-24deg); }
+  .ar-bar i{ display:block; height:calc(9 * var(--u)); }
+  .ar-bar i:nth-child(1){ width:calc(26 * var(--u)); background:#ffffff; }
+  .ar-bar i:nth-child(2){ width:calc(190 * var(--u)); background:linear-gradient(90deg, var(--t-hi), var(--t-v)); }
+  .ar-bar i:nth-child(3){ width:calc(26 * var(--u)); background:var(--t-hi); opacity:.6; }
+  /* ---- the top: the competition, a knockout round in gold under it ---- */
+  .ar-top{ position:absolute; left:calc(360 * var(--u)); right:calc(360 * var(--u)); top:calc(58 * var(--u)); display:flex; flex-direction:column; align-items:center; gap:calc(12 * var(--u)); }
+  .ar-top > *{ flex:none; will-change:transform, opacity; }
+  .ar-tour{ position:relative; display:flex; align-items:center; justify-content:center; gap:calc(14 * var(--u)); max-width:100%; height:calc(62 * var(--u)); padding:0 calc(44 * var(--u)); box-sizing:border-box; }
+  .ar-tour::before{ content:''; position:absolute; inset:0; transform:skewX(-14deg); background:linear-gradient(180deg, rgba(10,14,24,.94), rgba(4,6,12,.96));
+    box-shadow:inset 0 calc(-3 * var(--u)) 0 rgba(255,255,255,.85), 0 calc(10 * var(--u)) calc(26 * var(--u)) rgba(0,0,0,.4); }
+  .ar-tour > *{ position:relative; }
+  .ar-tour .bcg-plate{ --ps:44; }
+  .ar-tour-t{ min-width:0; overflow:hidden; white-space:nowrap; font-weight:800; font-size:calc(25 * var(--u)); line-height:1.3; letter-spacing:.16em; margin-right:-.16em; text-transform:uppercase; color:#ffffff; }
+  .ar-ko{ max-width:100%; --ko-1:#f0c867; --ko-glow:rgba(240,190,80,.34); }
+  .ar-ko.ko{ --ko-1:#d5dde9; --ko-glow:rgba(200,214,236,.24); }
   .ar-ko-plate{
-    position:relative; display:flex; align-items:center; gap:calc(14 * var(--u)); height:calc(66 * var(--u)); overflow:hidden;
-    padding:0 calc(26 * var(--u)); border-radius:calc(8 * var(--u));
-    background:linear-gradient(180deg, rgba(30,25,14,.92) 0%, rgba(10,8,4,.94) 100%);
-    box-shadow:inset 0 0 0 calc(2 * var(--u)) var(--ko-1), inset 0 0 0 calc(5 * var(--u)) rgba(0,0,0,.55), 0 0 calc(34 * var(--u)) var(--ko-glow);
+    position:relative; display:flex; align-items:center; gap:calc(14 * var(--u)); height:calc(64 * var(--u)); overflow:hidden;
+    padding:0 calc(34 * var(--u)); transform:skewX(-14deg);
+    background:linear-gradient(180deg, rgba(36,28,10,.96) 0%, rgba(10,8,4,.97) 100%);
+    box-shadow:inset 0 0 0 calc(2 * var(--u)) var(--ko-1), inset 0 0 0 calc(5 * var(--u)) rgba(0,0,0,.55), 0 0 calc(30 * var(--u)) var(--ko-glow);
   }
-  .ar-ko.ko .ar-ko-plate{ background:linear-gradient(180deg, rgba(26,31,42,.92) 0%, rgba(8,10,15,.94) 100%); }
+  .ar-ko-plate > *{ transform:skewX(14deg); }
+  .ar-ko.ko .ar-ko-plate{ background:linear-gradient(180deg, rgba(26,31,42,.96) 0%, rgba(8,10,15,.97) 100%); }
   .ar-ko-t{
-    white-space:nowrap; font-family:var(--font-event); font-size:calc(var(--kf, 40) * var(--u)); line-height:1.1; letter-spacing:.14em; margin-right:-.14em;
+    white-space:nowrap; font-family:var(--font-event); font-size:calc(var(--kf, 38) * var(--u)); line-height:1.1; letter-spacing:.14em; margin-right:-.14em;
     background:linear-gradient(180deg, #fff8dc 0%, #f7da86 38%, #c99231 58%, #f9e6a8 100%); -webkit-background-clip:text; background-clip:text; color:transparent;
   }
   .ar-ko.ko .ar-ko-t{ background:linear-gradient(180deg, #ffffff 0%, #e6ebf2 40%, #8e98a9 58%, #f4f6fa 100%); -webkit-background-clip:text; background-clip:text; }
-  .ar-ko.final .ar-ko-t{ --kf:46; }
-  .ar-ko-ico{ flex:none; width:calc(40 * var(--u)); height:calc(40 * var(--u)); display:block; }
+  .ar-ko.final .ar-ko-t{ --kf:44; }
+  .ar-ko-ico{ flex:none; width:calc(38 * var(--u)); height:calc(38 * var(--u)); display:block; }
+  /* (moves inside the plate, which is drawn again under it: a plate is small) */
   .ar-ko-glint{
-    position:absolute; top:-30%; bottom:-30%; left:0; width:30%; opacity:0; transform:skewX(-18deg); pointer-events:none;
-    background:linear-gradient(90deg, rgba(255,255,255,0), rgba(255,246,214,.5), rgba(255,255,255,0));
+    position:absolute; top:-30%; bottom:-30%; left:0; width:30%; opacity:0; pointer-events:none;
+    background:linear-gradient(90deg, rgba(255,255,255,0), rgba(255,246,214,.55), rgba(255,255,255,0));
   }
-  /* AllSportsLive's own mark, small, in the corner of the glass */
-  .ar-sign{ left:calc(52 * var(--u)); bottom:calc(40 * var(--u)); display:flex; align-items:center; gap:calc(14 * var(--u)); }
-  .ar-sign .bcg-brand{ position:static; width:calc(42 * var(--u)); height:calc(42 * var(--u)); border-radius:calc(10 * var(--u)); flex:none; }
-  .ar-sign span{ font-weight:800; font-size:calc(15 * var(--u)); letter-spacing:.32em; color:rgba(236,241,250,.66); white-space:nowrap; }
+  /* ---- the foot: format · match | venue | date, on its own slanted strip ---- */
+  .ar-foot{ position:absolute; left:calc(150 * var(--u)); right:calc(150 * var(--u)); top:calc(944 * var(--u)); height:calc(78 * var(--u)); overflow:hidden; }
+  .ar-foot-in{ position:absolute; inset:0; will-change:transform; }
+  .ar-foot-in::before{ content:''; position:absolute; left:calc(20 * var(--u)); right:calc(20 * var(--u)); top:0; bottom:0; transform:skewX(-14deg);
+    background:linear-gradient(180deg, rgba(10,14,24,.95), rgba(4,6,12,.97));
+    box-shadow:inset calc(8 * var(--u)) 0 0 var(--ar-a), inset calc(-8 * var(--u)) 0 0 var(--ar-b), inset 0 calc(2 * var(--u)) 0 rgba(255,255,255,.22); }
+  .ar-foot-row{ position:absolute; left:calc(80 * var(--u)); right:calc(80 * var(--u)); top:0; bottom:0; display:flex; align-items:center; justify-content:center; gap:.75em;
+    white-space:nowrap; font-weight:800; font-size:calc(26 * var(--u)); line-height:1.25; letter-spacing:.1em; text-transform:uppercase; color:#ffffff; }
+  .ar-foot-row > *{ flex:none; }
+  .ar-k{ color:#f4cb62; }
+  .ar-dot{ width:.24em; height:.24em; transform:rotate(45deg); background:rgba(244,203,98,.75); }
+  .ar-sep{ width:calc(2 * var(--u)); height:1.05em; background:rgba(255,255,255,.3); transform:skewX(-14deg); }
+  .ar-venue{ flex:0 1 auto; min-width:0; overflow:hidden; text-overflow:ellipsis; }
+  .ar-date{ color:#bcd6ff; }
+  /* one light across the whole picture once everything is in */
+  .ar-sweep{ position:absolute; top:calc(-40 * var(--u)); height:calc(1160 * var(--u)); left:0; width:calc(300 * var(--u)); opacity:0; pointer-events:none; will-change:transform, opacity;
+    background:linear-gradient(90deg, rgba(255,255,255,0), rgba(255,255,255,.16) 50%, rgba(255,255,255,0)); }
+  /* AllSportsLive's own mark, small, top left */
+  .ar-sign{ position:absolute; left:calc(64 * var(--u)); top:calc(62 * var(--u)); display:flex; align-items:center; gap:calc(12 * var(--u)); will-change:transform, opacity; }
+  .ar-sign .bcg-brand{ position:static; width:calc(40 * var(--u)); height:calc(40 * var(--u)); border-radius:calc(9 * var(--u)); flex:none; }
+  .ar-sign span{ font-weight:800; font-size:calc(14 * var(--u)); letter-spacing:.3em; color:rgba(255,255,255,.72); white-space:nowrap; }
   @media (prefers-reduced-motion: reduce){ .bcg-matchIntro *{ animation:none !important; } }
 
   /* ---------------- MANUAL SCORECARDS ----------------
@@ -3389,6 +3349,40 @@ const logoKit = (() => {
     }
     return true;
   }
+  // The logo's own colours, strongest first — at most two, clearly apart in
+  // hue: each hue weighed by how much of the logo it covers and how vivid it
+  // is there (white, black and greys are not colours here). [] for a logo
+  // with no colour of its own (a black / white crest, a speck of colour).
+  // What the Match Intro is drawn in.
+  function coloursOf(px, W, H){
+    const BINS = 24, wt = new Float64Array(BINS), sr = new Float64Array(BINS), sg = new Float64Array(BINS), sb = new Float64Array(BINS);
+    const step = Math.max(1, Math.round(Math.sqrt(W * H / 30000)));
+    let seen = 0;
+    for(let y = 0; y < H; y += step) for(let xx = 0; xx < W; xx += step){
+      const o = (y * W + xx) * 4;
+      if(px[o + 3] < 200) continue;
+      seen++;
+      const r = px[o] / 255, g = px[o + 1] / 255, b = px[o + 2] / 255, mx = Math.max(r, g, b), mn = Math.min(r, g, b), d = mx - mn, l = (mx + mn) / 2;
+      if(d < 0.14 || l < 0.08 || l > 0.95) continue;
+      const s = d / (1 - Math.abs(2 * l - 1));
+      if(s < 0.3) continue;
+      let h = mx === r ? ((g - b) / d) % 6 : mx === g ? (b - r) / d + 2 : (r - g) / d + 4;
+      h = (h * 60 + 360) % 360;
+      const k = Math.floor(h / 15) % BINS, w = s * (1 - 0.6 * Math.abs(2 * l - 1));
+      wt[k] += w; sr[k] += px[o] * w; sg[k] += px[o + 1] * w; sb[k] += px[o + 2] * w;
+    }
+    if(!seen) return [];
+    const near = (k) => [(k + BINS - 1) % BINS, k, (k + 1) % BINS];
+    const score = (k) => near(k).reduce((t, j) => t + wt[j], 0);
+    const hex = (k) => { let w = 0, r = 0, g = 0, b = 0; near(k).forEach(j => { w += wt[j]; r += sr[j]; g += sg[j]; b += sb[j]; });
+      return '#' + [r, g, b].map(v => Math.max(0, Math.min(255, Math.round(v / w))).toString(16).padStart(2, '0')).join(''); };
+    const order = [...Array(BINS).keys()].sort((a, b) => score(b) - score(a)), k1 = order[0];
+    if(score(k1) < seen * 0.04) return [];
+    const out = [hex(k1)];
+    const k2 = order.find(k => Math.min(Math.abs(k - k1), BINS - Math.abs(k - k1)) >= 3 && score(k) >= score(k1) * 0.18 && score(k) >= seen * 0.03);
+    if(k2 != null) out.push(hex(k2));
+    return out;
+  }
   function analyse(img, url){
     let nw = img.naturalWidth || img.width, nh = img.naturalHeight || img.height;
     if(!nw || !nh){ nw = nh = WORK_MAX; }                              // (an SVG with no size of its own)
@@ -3407,7 +3401,7 @@ const logoKit = (() => {
     let keyed = false;
     if(clear < N * 0.01){
       keyed = keyGround(px, W, H);
-      if(!keyed) return { kind: 'tile', ar: nw / nh, src: url };     // its own rectangle, whole
+      if(!keyed) return { kind: 'tile', ar: nw / nh, src: url, colours: coloursOf(px, W, H) };     // its own rectangle, whole
     }
     // the box round everything that shows, and the logo's tone
     let x0 = W, y0 = H, x1 = -1, y1 = -1, fn = 0, fl = 0, dk = 0, en = 0, el = 0;
@@ -3430,7 +3424,7 @@ const logoKit = (() => {
     const rf = Math.min(1, (Math.sqrt(R) + 1) / (0.5 * Math.sqrt(cw * cw + ch * ch)));
     const art = canvasOf(cw, ch);
     art.getContext('2d').drawImage(work, x0, y0, cw, ch, 0, 0, cw, ch);
-    return { kind: 'cut', ar: cw / ch, art, M, tone: fl / fn, rf, keyed, v: {}, vs: {} };
+    return { kind: 'cut', ar: cw / ch, art, M, tone: fl / fn, rf, keyed, v: {}, vs: {}, colours: coloursOf(px, W, H) };
   }
   function encode(c){
     return new Promise((res) => {
@@ -8833,95 +8827,81 @@ const bcg = (() => {
     if(x.expiresAt != null) at(sc, x.expiresAt, () => end(sc));
   }
 
-  /* ================= MATCH INTRO — THE TEAM REVEAL ================= */
+  /* ================= MATCH INTRO — THE FACE-OFF ================= */
   // Each team's colour made into light: its own hue, bright enough to glow
-  // on dark glass (a navy, a maroon), never garish (a pure red is calmed);
-  // a black / white / grey team is silver. An rgb triple.
+  // (a navy, a maroon), never garish (a pure red is calmed); a black /
+  // white / grey team is silver. An rgb triple.
   function introVivid(hex, side){
     const base = /^#([0-9a-f]{3}|[0-9a-f]{6})$/i.test(String(hex || '').trim()) ? String(hex).trim() : (FALLBACK[side] || FALLBACK.A);
-    let h = base.slice(1);
-    if(h.length === 3) h = h.split('').map(c => c + c).join('');
-    const [r, g, b] = [0, 2, 4].map(i => parseInt(h.substr(i, 2), 16) / 255);
-    const mx = Math.max(r, g, b), mn = Math.min(r, g, b), l = (mx + mn) / 2, d = mx - mn;
-    const s = d ? d / (1 - Math.abs(2 * l - 1)) : 0;
+    const [h, s, l] = hslOf(hexRgb(base));
     if(s < 0.12) return [206, 214, 228];
-    let hue = mx === r ? ((g - b) / d) % 6 : mx === g ? (b - r) / d + 2 : (r - g) / d + 4;
-    hue = (hue * 60 + 360) % 360;
-    const S = Math.min(0.86, Math.max(0.6, s)), L = Math.min(0.64, Math.max(0.52, l));
-    const C = (1 - Math.abs(2 * L - 1)) * S, X = C * (1 - Math.abs((hue / 60) % 2 - 1)), m = L - C / 2;
-    const c = hue < 60 ? [C, X, 0] : hue < 120 ? [X, C, 0] : hue < 180 ? [0, C, X] : hue < 240 ? [0, X, C] : hue < 300 ? [X, 0, C] : [C, 0, X];
+    return rgbOfHsl(h, Math.min(0.86, Math.max(0.6, s)), Math.min(0.64, Math.max(0.52, l)));
+  }
+  function hexRgb(hex){
+    let h = String(hex).trim().slice(1);
+    if(h.length === 3) h = h.split('').map(c => c + c).join('');
+    return [0, 2, 4].map(i => parseInt(h.substr(i, 2), 16));
+  }
+  function hslOf(c){
+    const [r, g, b] = c.map(v => v / 255), mx = Math.max(r, g, b), mn = Math.min(r, g, b), l = (mx + mn) / 2, d = mx - mn;
+    const s = d ? d / (1 - Math.abs(2 * l - 1)) : 0;
+    let h = 0;
+    if(d){ h = mx === r ? ((g - b) / d) % 6 : mx === g ? (b - r) / d + 2 : (r - g) / d + 4; h = (h * 60 + 360) % 360; }
+    return [h, s, l];
+  }
+  function rgbOfHsl(h, s, l){
+    const C = (1 - Math.abs(2 * l - 1)) * s, X = C * (1 - Math.abs((h / 60) % 2 - 1)), m = l - C / 2;
+    const c = h < 60 ? [C, X, 0] : h < 120 ? [X, C, 0] : h < 180 ? [0, C, X] : h < 240 ? [0, X, C] : h < 300 ? [X, 0, C] : [C, 0, X];
     return c.map(v => Math.round((v + m) * 255));
   }
-  // The two colours of the match-up as CSS variables on the scene: team
-  // one's light (--ar-a …) and team two's (--ar-b …), the glass running
-  // from one team's deep tone to the other's. When the two colours are
-  // close (two blues, two silvers) team two's light is lifted (or deepened)
-  // so the sides still part — the hue is kept.
+  // The colours a team's intro can be drawn in, best first: its logo's own
+  // (read off the logo by logoKit), then the colour saved for the team,
+  // then the side's fallback.
+  function introColours(t, side){
+    const url = safeUrl(t && t.logoUrl), info = url ? logoKit.info(url) : null;
+    const out = info && Array.isArray(info.colours) ? info.colours.slice() : [];
+    const saved = String((t && t.color) || '').trim();
+    if(/^#([0-9a-f]{3}|[0-9a-f]{6})$/i.test(saved)) out.push(saved);
+    out.push(FALLBACK[side] || FALLBACK.A);
+    return out;
+  }
+  // The face-off's colours as CSS variables on the scene: each team's light
+  // (--ar-a …, --ar-b …) and its side in its own hue — rich at its outer
+  // edge, deep at the seam. When the two would be close (two blues), team
+  // two takes another of its colours if it has one far enough, else its
+  // light is lifted (or deepened) so the sides still part.
   function introPalette(A, B){
-    const ka = tones(A.color, 'A'), kb = tones(B.color, 'B');
-    const va = introVivid(A.color, 'A');
-    let vb = introVivid(B.color, 'B');
-    if(Math.hypot(va[0] - vb[0], va[1] - vb[1], va[2] - vb[2]) < 110) vb = lumOf(vb) > 0.7 ? mixTo(vb, [24, 30, 46], 0.5) : mixTo(vb, [255, 255, 255], 0.5);
-    const ink = [6, 9, 20];
-    const da = mixTo(mixTo(va, ink, 0.8), rgbOf(ka.deep), 0.35), db = mixTo(mixTo(vb, ink, 0.8), rgbOf(kb.deep), 0.35);
-    const mid = mixTo(mixTo(da, db, 0.5), ink, 0.55);
-    const rgba = (c, k) => `rgba(${c.map(Math.round).join(',')},${k})`;
-    const side = (p, v, k, deep) => `--ar-${p}:${rgb(v)};--ar-${p}-0:${rgba(v, 0)};--ar-${p}-tint:${rgba(v, 0.5 - 0.16 * lumOf(v))};--ar-${p}-glow:${rgba(v, 0.5 - 0.2 * lumOf(v))};`
-      + `--ar-${p}-accent:${k.accent};--ar-${p}-deep:${rgba(deep, 0.88)}`;
-    return {
-      ka, kb, va, vb,
-      vars: `${side('a', va, ka, da)};${side('b', vb, kb, db)};--ar-mid:${rgba(mid, 0.9)};--ar-mix-glow:${rgba(mixTo(mixTo(va, vb, 0.5), [255, 255, 255], 0.3), 0.55)}`,
-      bright: (v) => rgb(mixTo(v, [255, 255, 255], 0.62))
-    };
-  }
-  // A small seeded random, so one intro's dust is the same on every
-  // overlay showing it (and after a reload).
-  function seeded(str){
-    let s = 0;
-    for(const ch of String(str)) s = (Math.imul(s, 31) + ch.charCodeAt(0)) >>> 0;
-    return () => {
-      s = (s + 0x6D2B79F5) >>> 0;
-      let t = s;
-      t = Math.imul(t ^ (t >>> 15), t | 1);
-      t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
-      return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
-    };
-  }
-  // The strands: ten along one S-curve from the top-left corner, through
-  // the middle of the picture, to the bottom-right — fanned at the ends,
-  // drawn together where the glass will open. Even ones are team one's,
-  // odd ones team two's; each fades out past the middle into the other
-  // side, so the left is one team's light, the right the other's and they
-  // braid in the middle. pathLength 1000 lets every dash be the same.
-  function introStrands(uid, P){
-    const f = (n) => n.toFixed(1);
-    const N = 10, W = [3.6, 2.2, 3, 2, 4.6, 2.6, 1.8, 3.6, 2.2, 3.2];
-    const glow = { a: '', b: '' };
-    let core = '', comet = '';
-    for(let i = 0; i < N; i++){
-      const t = (i - (N - 1) / 2) / ((N - 1) / 2), oe = t * 180, om = t * 36, s = i % 2 ? 'b' : 'a', S = s.toUpperCase();
-      const d = `M-160 ${f(-80 + oe)} C220 ${f(290 + oe * 0.7)} 560 ${f(518 + om)} 960 ${f(518 + om * 0.35)} C1360 ${f(518 - om * 0.3)} 1700 ${f(746 - oe * 0.7)} 2080 ${f(1116 - oe)}`;
-      // the halo the bundle glows in (wide, faint strokes: a blur without a filter)
-      if(i === 4 || i === 5) glow[s] += [[120, 0.07], [64, 0.1], [30, 0.16]].map(([w, o]) => `<path class="ar-glowline ${s}" d="${d}" stroke="url(#ar${S}${uid})" stroke-width="${w}" stroke-opacity="${o}"/>`).join('');
-      else if(i % 3 === 0) glow[s] += `<path class="ar-glowline ${s}" d="${d}" stroke="url(#ar${S}${uid})" stroke-width="${f(W[i] * 5)}" stroke-opacity=".2"/>`;
-      core += `<path class="ar-str ${s}" d="${d}" pathLength="1000" stroke="url(#ar${S}l${uid})" stroke-width="${W[i]}"/>`;
-      comet += `<path class="ar-comet ${s}" d="${d}" pathLength="1000" stroke="url(#ar${S}c${uid})" stroke-width="${f(W[i] + 3)}"/>`;
+    const ca = introColours(A, 'A'), cb = introColours(B, 'B');
+    const va = introVivid(ca[0], 'A');
+    const far = (v) => Math.hypot(va[0] - v[0], va[1] - v[1], va[2] - v[2]) >= 110;
+    let vb = introVivid(cb[0], 'B');
+    if(!far(vb)){
+      const alt = cb.slice(1).map(c => introVivid(c, 'B')).find(far);
+      vb = alt || (lumOf(vb) > 0.7 ? mixTo(vb, [24, 30, 46], 0.5) : mixTo(vb, [255, 255, 255], 0.5));
     }
-    const grad = (id, c, from) => `<linearGradient id="${id}" gradientUnits="userSpaceOnUse" x1="0" y1="0" x2="1920" y2="0">`
-      + (from === 'a' ? `<stop offset="0" stop-color="${c}"/><stop offset=".52" stop-color="${c}"/><stop offset=".8" stop-color="${c}" stop-opacity="0"/>`
-        : `<stop offset=".2" stop-color="${c}" stop-opacity="0"/><stop offset=".48" stop-color="${c}"/><stop offset="1" stop-color="${c}"/>`) + `</linearGradient>`;
-    const svg = (defs, body) => `<svg viewBox="0 0 1920 1080" preserveAspectRatio="xMidYMid slice" aria-hidden="true"><defs>${defs}</defs><g class="ar-strands">${body}</g></svg>`;
-    return `<div class="ar-env-side a">${svg(grad(`arA${uid}`, rgb(P.va), 'a'), glow.a)}</div>`
-      + `<div class="ar-env-side b">${svg(grad(`arB${uid}`, rgb(P.vb), 'b'), glow.b)}</div>`
-      + `<div class="ar-env-lines">${svg(grad(`arAl${uid}`, rgb(P.va), 'a') + grad(`arBl${uid}`, rgb(P.vb), 'b')
-        + grad(`arAc${uid}`, P.bright(P.va), 'a') + grad(`arBc${uid}`, P.bright(P.vb), 'b'), core + comet)}</div>`;
+    const rgba = (c, k) => `rgba(${c.map(Math.round).join(',')},${k})`;
+    // a side: the hue kept, in three depths — a yellow / gold a little
+    // lighter, so it stays gold and never turns olive; a silver team slate
+    const side3 = (v) => {
+      const [h, s] = hslOf(v);
+      if(s < 0.12) return { rich: [78, 88, 108], mid: [40, 46, 60], deep: [14, 17, 25] };
+      const gold = h >= 38 && h <= 72, S = Math.min(0.85, s);
+      return { rich: rgbOfHsl(h, S, gold ? 0.47 : 0.41), mid: rgbOfHsl(h, S, gold ? 0.31 : 0.25), deep: rgbOfHsl(h, S * 0.85, gold ? 0.15 : 0.11) };
+    };
+    const side = (p, v) => {
+      const g = side3(v), L = lumOf(v);
+      // (the side see-through toward the screen's edge, full near the seam)
+      return `--ar-${p}:${rgb(v)};--ar-${p}-0:${rgba(v, 0)};--ar-${p}-hi:${rgb(mixTo(v, [255, 255, 255], 0.55))};--ar-${p}-glow:${rgba(mixTo(v, [255, 255, 255], 0.2), 0.5 - 0.18 * L)};`
+        + `--ar-${p}-rich-t:${rgba(g.rich, 0.7)};--ar-${p}-mid-t:${rgba(g.mid, 0.88)};--ar-${p}-deep-t:${rgba(g.deep, 0.95)}`;
+    };
+    return { va, vb, vars: `${side('a', va)};${side('b', vb)}` };
   }
-  // faint curves inside the glass, echoing the strands (drawn once, still)
-  function introPanelLines(uid, P){
-    const lines = [[0, 0.3, 1.4], [46, 0.2, 1], [-40, 0.16, 1.2], [96, 0.12, 0.9]].map(([o, op, w]) =>
-      `<path d="M-60 ${120 + o} C360 ${300 + o} 640 ${520 + o * 0.4} 1000 ${470 + o * 0.4} S1560 ${640 + o} 1780 ${900 + o}" stroke="url(#arPl${uid})" stroke-opacity="${op}" stroke-width="${w}"/>`).join('');
-    return `<svg class="ar-p-lines" viewBox="0 0 1712 852" preserveAspectRatio="none" aria-hidden="true"><defs><linearGradient id="arPl${uid}" x1="0" y1="0" x2="1" y2="0">`
-      + `<stop offset="0" stop-color="${rgb(P.va)}"/><stop offset=".5" stop-color="#ffffff"/><stop offset="1" stop-color="${rgb(P.vb)}"/></linearGradient></defs>${lines}</svg>`;
+  // the variables onto the scene one by one (its style also holds what GSAP set)
+  function introApply(sc){
+    const d = sc.g.data, P = introPalette(d.teamA, d.teamB);
+    P.vars.split(';').forEach(kv => { const i = kv.indexOf(':'); if(i > 0) sc.el.style.setProperty(kv.slice(0, i), kv.slice(i + 1)); });
+    sc.el.dataset.colours = rgb(P.va) + ' ' + rgb(P.vb);
+    return P;
   }
   function trophySvg(id){
     return `<svg class="ar-ko-ico" viewBox="0 0 48 48" aria-hidden="true"><defs><linearGradient id="${id}" x1="0" y1="0" x2="0" y2="1">`
@@ -8931,11 +8911,19 @@ const bcg = (() => {
       + `<rect x="22" y="27.5" width="4" height="7" fill="url(#${id})"/><rect x="17" y="34" width="14" height="4" rx="1" fill="url(#${id})"/>`
       + `<rect x="14" y="38.5" width="20" height="5" rx="1.2" fill="url(#${id})"/></svg>`;
   }
+  // a side's bands of light and shade, upright in the side's own box (its
+  // skew lays them along the seam), and its lit edge on the seam
+  function introFacets(s){
+    const W = s === 'a' ? 1172 : 1152, H = 1120;
+    const bands = s === 'a' ? [[150, 70, 1, 0.05], [370, 180, 0, 0.13], [740, 34, 1, 0.09], [860, 120, 1, 0.04], [1060, 60, 0, 0.14]]
+      : [[50, 60, 0, 0.14], [210, 120, 1, 0.04], [400, 34, 1, 0.09], [520, 180, 0, 0.13], [850, 70, 1, 0.05]];
+    const band = ([x, w, white, k]) => `<rect x="${x}" y="0" width="${w}" height="${H}" fill="${white ? '#ffffff' : '#000000'}" fill-opacity="${k}"/>`;
+    const ex = s === 'a' ? W - 3 : 3;
+    return `<svg class="ar-facets" viewBox="0 0 ${W} ${H}" preserveAspectRatio="none" aria-hidden="true">${bands.map(band).join('')}<g class="ar-edge"><line x1="${ex}" y1="0" x2="${ex}" y2="${H}"/></g></svg>`;
+  }
   function introBuild(sc){
     const d = sc.g.data, A = d.teamA, B = d.teamB, info = d.info || {};
-    const P = introPalette(A, B);
     const uid = String(sc.g.gid || 'x').replace(/[^a-z0-9]/gi, '');
-    const rnd = seeded(uid);
     const ko = koRound(info);
     const clean = (s) => String(s || '').trim();
     const kick = [];
@@ -8944,200 +8932,134 @@ const bcg = (() => {
     }
     const venue = clean(info.venue), date = fmtDate(info.date);
     const tour = clean(info.tournament), tourLogo = safeUrl(info.tournamentLogo);
-    const rgba = (c, k) => `rgba(${c.join(',')},${k})`;
-    // dust over the picture (each team's on its own side, some white), and embers round the logos
-    const mote = (y0, y1, glass) => {
-      const side = rnd() < 0.5 ? 'a' : 'b';
-      const x = side === 'a' ? 2 + rnd() * 50 : 48 + rnd() * 50, y = y0 + rnd() * (y1 - y0), dur = 7 + rnd() * 7;
-      const c = rnd() < 0.22 ? '#ffffff' : `var(--ar-${side})`;
-      // g: under where the glass will be (104,92 to 1816,944 of 1920 x 1080),
-      // and at: how long after it starts (introEnter, 3) the glass, unrolling
-      // from its middle, reaches the mote — scaleX 0.32→1 expo.out over 1s,
-      // scaleY 0.012→1 power3.out over 0.6s from 0.02s on
-      const rx = Math.abs(x - 50) / 44.58, ry = Math.abs(y - 47.96) / 39.44, g = glass && rx < 1 && ry < 1;
-      const at = g ? Math.max(0.06, rx > 0.32 ? -Math.log2(1 - (rx - 0.32) / 0.68) / 10 : 0, 0.02 + 0.6 * (1 - Math.cbrt(1 - ry))) : 0;
-      return `<b${g ? ` class="g" data-c="${at.toFixed(2)}"` : ''} style="left:${x.toFixed(2)}%;top:${y.toFixed(2)}%"><i style="--s:${(3 + rnd() * 6).toFixed(1)};--dx:${Math.round((side === 'a' ? 1 : -1) * (20 + rnd() * 60))};`
-        + `--dy:${Math.round(-(60 + rnd() * 150))};--d:${dur.toFixed(2)}s;--dl:${(-rnd() * dur).toFixed(2)}s;--o:${(0.45 + rnd() * 0.5).toFixed(2)};--c:${c}"></i></b>`;
-    };
-    const dust = Array.from({ length: 12 }, () => mote(8, 96, true)).join(''), embers = Array.from({ length: 12 }, () => mote(30, 92)).join('');
-    const shards = [['a', 30, 150, 18, 520], ['a', 70, 330, 6, 600, 'thin'], ['a', 8, 600, 10, 360, 'thin'], ['b', 1868, 400, 18, 540], ['b', 1840, 160, 6, 560, 'thin'], ['b', 1898, 700, 10, 330, 'thin']]
-      .map(([s, x, y, w, h, c]) => `<i class="ar-shard ${s}${c ? ' ' + c : ''}" style="--x:${x};--y:${y};--w:${w};--h:${h}"><b></b></i>`).join('');
-    const speed = [[150, 840, 3], [262, 1200, 2], [330, 620, 5], [418, 1400, 2], [470, 900, 3], [560, 1100, 2], [640, 760, 4], [712, 1300, 2]]
-      .map(([y, w, h], i) => `<i style="--y:${y};--w:${w};--h:${h};--c:${i % 2 ? rgb(P.vb) : rgb(P.va)}"></i>`).join('');
-    const team = (t, k, v, s, cx) => `<div class="ar-team ${s}" style="--cx:${cx};--t-v:${rgb(v)};--t-v0:${rgba(v, 0)};--t-glow:${rgba(v, 0.4)};--t-pool:${rgba(v, 0.55)}">`
-      + `<i class="ar-glow"></i><div class="ar-rays"><i class="bcg-burst"></i></div><i class="ar-plinth"></i>`
-      + `<div class="ar-orbit"><svg viewBox="0 0 400 400" aria-hidden="true"><circle cx="200" cy="200" r="194" fill="none" stroke="${rgb(v)}" stroke-opacity=".55" stroke-width="1.6" stroke-dasharray="90 34 6 34" stroke-linecap="round"/>`
-      + `<circle cx="200" cy="200" r="178" fill="none" stroke="#ffffff" stroke-opacity=".28" stroke-width="1" stroke-dasharray="2 9"/></svg></div>`
-      + `<div class="ar-frame"><i class="ar-ring"></i><svg class="ar-glint" viewBox="0 0 322 322" aria-hidden="true"><circle cx="161" cy="161" r="157" fill="none" stroke="#ffffff" stroke-opacity=".9" stroke-width="3.5" stroke-linecap="round" stroke-dasharray="46 447" pathLength="986"/></svg>`
-      + `${plateHtml(t, 290, k, 'ring')}</div><i class="ar-flare"></i></div>`;
-    const name = (t, s) => `<div class="ar-nm ${s}"><i class="ar-bar"></i><span class="ar-name">${escapeHtml(t.name)}</span></div>`;
+    const side = (s) => `<div class="ar-side ${s}"><div class="ar-side-in"><i class="ar-fill"></i>${introFacets(s)}<i class="ar-weave"></i></div></div>`;
+    // the opening streaks: [top, length, thickness, whose light, from the left / right]
+    const streaks = [[150, 900, 4, 'a', 'l'], [262, 1300, 10, 'a', 'l'], [410, 700, 3, 'w', 'l'], [520, 1100, 14, 'a', 'l'],
+      [600, 900, 4, 'b', 'r'], [700, 1300, 10, 'b', 'r'], [820, 700, 3, 'w', 'r'], [930, 1100, 12, 'b', 'r']]
+      .map(([y, w, h, c, dir]) => `<i class="ar-streak${dir === 'r' ? ' r' : ''}" style="--y:${y};--w:${w};--h:${h};--c:${c === 'w' ? '#ffffff' : `var(--ar-${c})`}"></i>`).join('');
+    const team = (t, s) => `<div class="ar-team ${s}"><i class="ar-hit"></i><div class="ar-frame">${plateHtml(t, 360, tones(t.color, s.toUpperCase()), 'ring')}</div></div>`;
+    const name = (t, s) => `<div class="ar-nm ${s}"><div class="ar-nm-in"><span class="ar-name">${escapeHtml(t.name)}</span><span class="ar-bar"><i></i><i></i><i></i></span></div></div>`;
     const cup = (s) => ko && ko.tier === 'final' ? trophySvg(`arCup${uid}${s}`) : '';
-    sc.el.setAttribute('style', P.vars);
-    sc.el.innerHTML = `<div class="bcg-fill bcg-scrim ar-scrim"></div>`
-      + `<div class="bcg-fill ar-env">${introStrands(uid, P)}</div>`
-      + `<div class="bcg-canvas">${shards}<i class="ar-flash"></i><div class="ar-panel-wrap"><div class="ar-panel">`
-      + `<i class="ar-p-bg"></i>${introPanelLines(uid, P)}<div class="ar-p-speed">${speed}</div><div class="ar-embers">${embers}</div>`
-      + `<i class="ar-p-div"></i>`
-      + team(A, P.ka, P.va, 'a', 236) + team(B, P.kb, P.vb, 'b', 714)
-      + `<div class="ar-vs"><i class="ar-vs-wave"></i><i class="ar-vs-beam"></i><i class="ar-vs-ring"></i><i class="ar-vs-ring"></i>`
-      + `<svg class="ar-vs-d" viewBox="0 0 160 160" aria-hidden="true"><defs><linearGradient id="arVs${uid}" x1="0" y1="0" x2="1" y2="0">`
-      + `<stop offset="0" stop-color="${rgb(P.va)}"/><stop offset=".5" stop-color="#ffffff"/><stop offset="1" stop-color="${rgb(P.vb)}"/></linearGradient></defs>`
-      + `<path class="ar-dia" d="M80 3 L157 80 L80 157 L3 80 Z" fill="rgba(7,10,18,.9)" stroke="url(#arVs${uid})" stroke-width="3"/>`
-      + `<path class="ar-dia2" d="M80 18 L142 80 L80 142 L18 80 Z" fill="none" stroke="rgba(255,255,255,.3)" stroke-width="1.2"/></svg><div class="ar-vs-t">VS</div></div>`
-      + `<div class="ar-text">`
-      + (tour ? `<div class="ar-tour">${tourLogo ? plateHtml({ logoUrl: tourLogo, name: tour }, 58, tones(info.tournamentColor || NEUTRAL, 'A')) : ''}<span class="ar-tour-t">${escapeHtml(tour)}</span></div>` : '')
+    const foot = [];
+    if(kick.length) foot.push(kick.map((s, i) => `${i ? '<i class="ar-dot"></i>' : ''}<span class="ar-ii ar-k">${escapeHtml(s)}</span>`).join(''));
+    if(venue) foot.push(`<span class="ar-ii ar-venue">${escapeHtml(venue)}</span>`);
+    if(date) foot.push(`<span class="ar-ii ar-date">${escapeHtml(date)}</span>`);
+    sc.el.innerHTML = `<div class="bcg-fill ar-base"></div>`
+      + `<div class="bcg-canvas">`
+      + side('a') + side('b') + `<i class="ar-seam"></i>` + streaks
+      + team(A, 'a') + team(B, 'b')
+      + `<div class="ar-vs"><i class="ar-vs-flash"></i><div class="ar-vs-plate"></div><div class="ar-vs-t"><span>VS</span></div></div>`
+      + name(A, 'a') + name(B, 'b')
+      + `<div class="ar-top">`
+      + (tour ? `<div class="ar-tour">${tourLogo ? plateHtml({ logoUrl: tourLogo, name: tour }, 44, tones(info.tournamentColor || NEUTRAL, 'A')) : ''}<span class="ar-tour-t">${escapeHtml(tour)}</span></div>` : '')
       + (ko ? `<div class="ar-ko ${ko.tier}" data-round="${escapeHtml(ko.label)}"><div class="ar-ko-plate">${cup('a')}<span class="ar-ko-t">${escapeHtml(ko.label)}</span>${cup('b')}<i class="ar-ko-glint"></i></div></div>` : '')
-      + (kick.length ? `<div class="ar-kick">${kick.map((s, i) => `${i ? '<i class="ar-dot"></i>' : ''}<span class="ar-ii">${escapeHtml(s)}</span>`).join('')}</div>` : '')
-      + name(A, 'a') + `<div class="ar-v">V</div>` + name(B, 'b')
-      + (venue || date ? '<i class="ar-rule"></i>' : '')
-      + (venue ? `<div class="ar-ii ar-venue">${escapeHtml(venue)}</div>` : '')
-      + (date ? `<div class="ar-ii ar-date">${escapeHtml(date)}</div>` : '')
-      + `</div><div class="ar-sign">${brandHtml()}<span>ALL SPORTS LIVE</span></div>`
-      + `<i class="ar-p-sweep"></i><i class="ar-p-line t"></i><i class="ar-p-line b"></i>`
-      + `</div></div></div><div class="bcg-fill ar-dust">${dust}</div>`;
+      + `</div>`
+      + (foot.length ? `<div class="ar-foot"><div class="ar-foot-in"><div class="ar-foot-row">${foot.join('<i class="ar-sep"></i>')}</div></div></div>` : '')
+      + `<div class="ar-sign">${brandHtml()}<span>ALL SPORTS LIVE</span></div>`
+      + `<i class="ar-sweep"></i>`
+      + `</div>`;
+    // (the logos' own colours if they are already read — every logo the score
+    //  brings is; else the teams' saved colours, until introFit)
+    introApply(sc);
   }
   function introFit(sc){
-    const el = sc.el, names = [...el.querySelectorAll('.ar-name')];
-    // both names at one size: one line each if they go on one at 54 or more, else two lines
-    const one = names.map(n => fitText(n, 76, 54, 1, 1.06));
-    const two = names.some((n, i) => Math.round(n.getBoundingClientRect().height / px(one[i] * 1.06)) > 1);
-    let f = two ? Math.min(...names.map(n => fitText(n, 62, 36, 2, 1.06))) : Math.min(...one);
-    const set = () => names.forEach(n => { n.style.fontSize = `calc(${f} * var(--u))`; });
-    set();
-    fitText(el.querySelector('.ar-tour-t'), 24, 17, 2, 1.3);
-    fitLine(el.querySelector('.ar-kick'), 26, 16);
-    fitText(el.querySelector('.ar-venue'), 28, 18, 2, 1.25);
-    // the column never runs past the glass: the names give way first
-    const col = el.querySelector('.ar-text');
-    for(let i = 0; i < 30 && col.scrollHeight > col.clientHeight + 1 && f > 28; i++){ f -= 2; set(); }
+    const el = sc.el;
+    // every logo is read by now (prepare): the sides take the logos' own colours
+    introApply(sc);
+    const names = [...el.querySelectorAll('.ar-name')];
+    // both names at one size: one line each if they go on one at 62 or more, else two lines
+    const one = names.map(n => fitText(n, 92, 62, 1, 1.02));
+    const two = names.some((n, i) => Math.round(n.getBoundingClientRect().height / px(one[i] * 1.02)) > 1);
+    const f = two ? Math.min(...names.map(n => fitText(n, 76, 40, 2, 1.02))) : Math.min(...one);
+    names.forEach(n => { n.style.fontSize = `calc(${f} * var(--u))`; });
+    fitLine(el.querySelector('.ar-tour-t'), 25, 15);
+    // the foot: one size for the whole row, small enough that the venue
+    // (the one item that may shrink) is not cut short
+    const row = el.querySelector('.ar-foot-row'), venue = el.querySelector('.ar-venue');
+    if(row && venue){
+      const r = document.createRange();
+      for(let f = 26, i = 0; i < 40; i++){
+        row.style.fontSize = `calc(${f} * var(--u))`;
+        r.selectNodeContents(venue);
+        if(r.getBoundingClientRect().width <= venue.getBoundingClientRect().width + 0.05 || f <= 14) break;
+        f = Math.max(14, Math.floor(f * 0.94 * 10) / 10);
+      }
+    } else fitLine(row, 26, 14);
   }
+  // a move of k times the element's own height, in whole pixels
+  const offH = (k) => (i, t) => Math.round(t.offsetHeight * k);
+  // Only transform and opacity, each on a layer of its own (see the MATCH
+  // INTRO block in the styles): what vMix's GPU-less browser can put
+  // together on every frame without drawing anything again.
   function introEnter(sc){
     const el = sc.el, q = (s) => el.querySelector(s), qa = (s) => [...el.querySelectorAll(s)];
     const tl = gsap.timeline({ paused: true });
     if(reduceMotion()) return tl.fromTo(el, { opacity: 0 }, { opacity: 1, duration: 0.3 });
-    // 1 — the atmosphere: the picture dims a touch, each team's colour
-    //     glows in from its own edge, dust rises, the shards slide in
-    tl.fromTo(q('.ar-scrim'), { opacity: 0, ...LIFT }, { opacity: 1, ...LIFT, duration: 1.2, ease: 'power1.out' }, 0)
-      .fromTo(qa('.ar-shard.a'), { opacity: 0, x: -px(280) }, { opacity: 1, x: 0, duration: 1.1, ease: 'expo.out', stagger: 0.09 }, 0.25)
-      .fromTo(qa('.ar-shard.b'), { opacity: 0, x: px(280) }, { opacity: 1, x: 0, duration: 1.1, ease: 'expo.out', stagger: 0.09 }, 0.35);
-    // (the dust is drawn over the glass, so that no moving layer sits under
-    //  it: each mote where the glass will be goes as the glass reaches it)
-    const dust = qa('.ar-dust > b:not(.g)'), dustUnder = qa('.ar-dust > b.g');
-    if(dust.length) tl.fromTo(dust, { opacity: 0 }, { opacity: 1, duration: 1.4, ease: 'power1.out' }, 0.2)
-      .to(dust, { opacity: 0, duration: 0.9, ease: 'power1.inOut' }, 1.9);
-    if(dustUnder.length) tl.fromTo(dustUnder, { opacity: 0 }, { opacity: 0.87, duration: 0.88, ease: 'power1.out' }, 0.2)
-      .to(dustUnder, { opacity: 0, duration: 0.1, ease: 'none', stagger: (i, el) => +el.dataset.c || 0 }, 1.08);
-    tl.set(q('.ar-dust'), { display: 'none' }, 2.8);
-    // 2 — the energy: each team's strands draw in from its own corner, a
-    //     light races down every one, and the two meet in the middle; the
-    //     halo each bundle glows in comes up as its lines arrive
-    const side = (s, from, at) => tl.fromTo(qa(s), { strokeDashoffset: from }, { strokeDashoffset: 0, duration: 1.05, ease: 'power3.inOut', stagger: 0.05 }, at);
-    side('.ar-str.a', 1000, 0.2);
-    side('.ar-str.b', -1000, 0.3);
-    // (faint enough to come up in a few steps, each one redraw: a whole
-    //  screen faded smoothly is a whole screen more to put together on every
-    //  frame of the busiest second)
-    tl.fromTo(q('.ar-env-side.a'), { opacity: 0 }, { opacity: 1, duration: 1.0, ease: 'steps(5)' }, 0.5)
-      .fromTo(q('.ar-env-side.b'), { opacity: 0 }, { opacity: 1, duration: 1.0, ease: 'steps(5)' }, 0.6)
-      .fromTo(qa('.ar-comet.a'), { strokeDashoffset: 70 }, { strokeDashoffset: -1000, duration: 1.1, ease: 'power2.in', stagger: 0.035 }, 0.3)
-      .fromTo(qa('.ar-comet.b'), { strokeDashoffset: -1000 }, { strokeDashoffset: 70, duration: 1.1, ease: 'power2.in', stagger: 0.035 }, 0.36)
-      // drawn: the lines go back into the picture (a layer left up costs a
-      // whole screen more to put together on every frame until the end)
-      .set(q('.ar-env-lines'), { willChange: 'auto' }, 1.9);
-    // 3 — out of the flash where they meet, the glass unrolls and turns to face us
-    const panel = q('.ar-panel');
-    tl.fromTo(q('.ar-flash'), { opacity: 0, scaleX: 0.12, scaleY: 0.5 }, { opacity: 1, scaleX: 1, scaleY: 1, duration: 0.28, ease: 'power2.out' }, 1.0)
-      .to(q('.ar-flash'), { opacity: 0, ...LIFT, duration: 0.75, ease: 'power2.in' }, 1.28)
-      .fromTo(panel, { opacity: 0 }, { opacity: 1, duration: 0.12, ease: 'none' }, 1.08)
-      .fromTo(panel, { scaleX: 0.32, rotation: -1.6 }, { scaleX: 1, rotation: 0, duration: 1.0, ease: 'expo.out' }, 1.08)
-      .fromTo(panel, { scaleY: 0.012 }, { scaleY: 1, duration: 0.6, ease: 'power3.out' }, 1.1)
-      .fromTo(qa('.ar-p-speed i'), { opacity: 1, x: -px(1100) }, { x: px(1900), duration: 0.75, ease: 'power2.out', stagger: 0.035 }, 1.12)
-      .to(qa('.ar-p-speed i'), { opacity: 0, duration: 0.4, ease: 'power1.in' }, 1.55)
-      .fromTo(qa('.ar-embers > b'), { opacity: 0 }, { opacity: 1, duration: 1.4, ease: 'power1.out' }, 1.9)
-      .fromTo(q('.ar-p-lines'), { opacity: 0 }, { opacity: 1, duration: 1.2, ease: 'steps(6)' }, 1.4)
-      .fromTo(qa('.ar-p-line'), { scaleX: 0.3 }, { scaleX: 1, duration: 1.0, ease: 'expo.out', stagger: 0.06 }, 1.08)
-      .fromTo(q('.ar-p-div'), { scaleY: 0, opacity: 0 }, { scaleY: 1, opacity: 1, duration: 0.8, ease: 'expo.out' }, 1.85);
-    // 4 — the logos: each turns in out of the depth on its own side, its
-    //     ring closing round it, its light, rays and orbit coming up behind
-    //     it, a flare across it as it lands and light running over the crest
-    const logo = (s, t0, dir) => {
+    // 1 — the dark comes up; each team's light streaks across from its own side
+    tl.fromTo(q('.ar-base'), { opacity: 0 }, { opacity: 1, duration: 0.25, ease: 'power1.out' }, 0);
+    qa('.ar-streak').forEach((s, i) => {
+      const r = s.classList.contains('r'), t0 = 0.02 + (i % 4) * 0.045 + (r ? 0.03 : 0);
+      const gone = (j, t) => -t.offsetWidth - px(60);
+      tl.fromTo(s, { opacity: 1, x: r ? px(1980) : gone }, { x: r ? gone : px(1980), duration: 0.55, ease: 'power2.inOut' }, t0)
+        .set(s, { opacity: 0 }, t0 + 0.56);
+    });
+    // 2 — the two sides slam in and meet on the seam, which lights up
+    tl.fromTo(q('.ar-side.a'), { x: -px(1260) }, { x: 0, duration: 0.62, ease: 'expo.out' }, 0.24)
+      .fromTo(q('.ar-side.b'), { x: px(1260) }, { x: 0, duration: 0.62, ease: 'expo.out' }, 0.28)
+      .fromTo(q('.ar-seam'), { opacity: 0, scaleY: 0, rotation: 10.62 }, { opacity: 1, scaleY: 1, rotation: 10.62, duration: 0.5, ease: 'expo.out' }, 0.5);
+    // 3 — each logo lands on its own side with a hit of light
+    const land = (s, t0, dir) => {
       const T = (x) => q(`.ar-team.${s} ${x}`);
-      tl.fromTo(T('.ar-frame'), { opacity: 0, scaleX: 0.09, scaleY: 0.5, x: px(90 * dir) }, { opacity: 1, scaleX: 1, scaleY: 1, x: 0, duration: 1.0, ease: 'expo.out' }, t0)
-        .fromTo(T('.bcg-plate'), { scale: 1.3 }, { scale: 1, duration: 1.0, ease: 'expo.out' }, t0 + 0.05)
-        .fromTo(T('.ar-ring, .ar-glint'), { opacity: 0 }, { opacity: 1, duration: 0.5, ease: 'power1.out' }, t0 + 0.15)
-        .fromTo(T('.ar-glow'), { opacity: 0, scale: 0.6 }, { opacity: 1, scale: 1, duration: 1.1, ease: 'power2.out' }, t0)
-        .fromTo(T('.ar-rays'), { opacity: 0, scale: 0.7 }, { opacity: 1, scale: 1, duration: 1.4, ease: 'power2.out' }, t0 + 0.2)
-        .fromTo(T('.ar-orbit'), { opacity: 0, scale: 1.35 }, { opacity: 1, scale: 1, duration: 1.0, ease: 'expo.out' }, t0 + 0.25)
-        .fromTo(T('.ar-plinth'), { opacity: 0, scaleX: 0.2 }, { opacity: 1, scaleX: 1, duration: 0.8, ease: 'expo.out' }, t0 + 0.3)
-        .fromTo(T('.ar-flare'), { opacity: 0, scaleX: 0.1 }, { opacity: 1, scaleX: 1, duration: 0.3, ease: 'power2.out' }, t0 + 0.35)
-        .to(T('.ar-flare'), { opacity: 0, scaleX: 1.4, duration: 0.6, ease: 'power2.in' }, t0 + 0.65)
-        .fromTo(T('.bcg-plate-sheen i'), { xPercent: -160, opacity: 1 }, { xPercent: 330, duration: 0.8, ease: 'power2.inOut' }, t0 + 0.45);
+      // (a small layer, briefly: a big soft flash costs every frame it is up)
+      tl.fromTo(T('.ar-hit'), { opacity: 0, scale: 0.4 }, { opacity: 1, scale: 1, duration: 0.18, ease: 'power2.out' }, t0)
+        .to(T('.ar-hit'), { opacity: 0, scale: 1.3, duration: 0.42, ease: 'power2.out' }, t0 + 0.18)
+        .fromTo(T('.ar-frame'), { opacity: 0, scale: 1.7, x: px(40 * dir) }, { opacity: 1, scale: 1, x: 0, duration: 0.55, ease: 'expo.out' }, t0 + 0.02);
     };
-    logo('a', 1.62, -1);
-    logo('b', 1.92, 1);
-    // 5 — VS: a column of light drops through the middle, the diamond draws
-    //     itself in both colours, VS lands, rings and a shockwave run out
-    tl.fromTo(q('.ar-vs-beam'), { opacity: 0, scaleY: 0 }, { opacity: 1, scaleY: 1, duration: 0.35, ease: 'expo.out' }, 2.4)
-      .to(q('.ar-vs-beam'), { opacity: 0, duration: 0.8, ease: 'power2.out' }, 2.75)
-      .fromTo(q('.ar-vs-d'), { opacity: 0, scale: 0.4, rotation: -45 }, { opacity: 1, scale: 1, rotation: 0, duration: 0.75, ease: 'expo.out' }, 2.45)
-      .fromTo(qa('.ar-dia, .ar-dia2'), { strokeDasharray: 700, strokeDashoffset: 700 }, { strokeDashoffset: 0, duration: 0.6, ease: 'power2.out', stagger: 0.08 }, 2.45)
-      .fromTo(q('.ar-dia'), { fillOpacity: 0 }, { fillOpacity: 1, duration: 0.35 }, 2.6)
-      .fromTo(q('.ar-vs-t'), { opacity: 0, scale: 1.9 }, { opacity: 1, scale: 1, duration: 0.5, ease: 'expo.out' }, 2.62)
-      .fromTo(qa('.ar-vs-ring'), { opacity: 0.9, scale: 0.5 }, { opacity: 0, scale: 2.8, duration: 1.0, ease: 'power2.out', stagger: 0.14, immediateRender: false }, 2.68)
-      .fromTo(q('.ar-vs-wave'), { opacity: 1, scaleX: 0 }, { scaleX: 1, duration: 0.55, ease: 'expo.out', immediateRender: false }, 2.68)
-      .to(q('.ar-vs-wave'), { opacity: 0, duration: 0.5, ease: 'power1.in' }, 2.95);
-    // 6 — the match, down the right, line by line
-    const wipe = (t, t0, dx) => t && tl.fromTo(t, { opacity: 0, x: px(dx == null ? 28 : dx), clipPath: 'inset(-30% 100% -30% 0%)' },
-      { opacity: 1, x: 0, clipPath: 'inset(-30% -6% -30% 0%)', duration: 0.75, ease: 'expo.out', clearProps: 'clipPath' }, t0);
-    wipe(q('.ar-tour'), 2.05);
-    wipe(q('.ar-ko-plate'), 2.2, 0);
-    wipe(q('.ar-kick'), 2.3);
-    tl.fromTo(qa('.ar-bar'), { scaleY: 0 }, { scaleY: 1, duration: 0.5, ease: 'expo.out', stagger: 0.28 }, 2.36);
-    wipe(q('.ar-nm.a .ar-name'), 2.42, 40);
-    tl.fromTo(q('.ar-v'), { opacity: 0, scale: 0.4 }, { opacity: 1, scale: 1, duration: 0.5, ease: 'back.out(2.4)' }, 2.6);
-    wipe(q('.ar-nm.b .ar-name'), 2.7, 40);
-    if(q('.ar-rule')) tl.fromTo(q('.ar-rule'), { scaleX: 0 }, { scaleX: 1, duration: 0.8, ease: 'expo.out' }, 2.9);
-    wipe(q('.ar-venue'), 3.0);
-    wipe(q('.ar-date'), 3.1);
-    tl.fromTo(q('.ar-sign'), { opacity: 0, y: px(14) }, { opacity: 1, y: 0, duration: 0.6, ease: 'power3.out' }, 3.2);
-    if(q('.ar-ko-glint')) tl.fromTo(q('.ar-ko-glint'), { xPercent: -140, opacity: 1 }, { xPercent: 420, duration: 0.85, ease: 'power2.inOut' }, 2.7);
-    if(q('.ar-ko-ico')) tl.fromTo(qa('.ar-ko-ico'), { opacity: 0, scale: 0.3, rotation: -25 }, { opacity: 1, scale: 1, rotation: 0, duration: 0.55, ease: 'back.out(2.2)', stagger: 0.08 }, 2.45);
-    // 7 — the finish: one light sweeps the whole glass, its edges flare once
-    tl.fromTo(q('.ar-p-sweep'), { opacity: 1, x: offW(-1.1), skewX: -16 }, { x: offW(3.6), duration: 1.0, ease: 'power2.inOut' }, 3.45)
-      .to(q('.ar-p-sweep'), { opacity: 0, duration: 0.2 }, 4.45)
-      .fromTo(qa('.ar-p-line'), { opacity: 1 }, { opacity: 0.6, duration: 0.6, ease: 'power1.inOut', immediateRender: false }, 4.0);
-    // 8 — settled: the embers drift off and the glints stop — from here
-    //     nothing moves until the graphic goes (.ar-still)
-    tl.to(qa('.ar-embers > b'), { opacity: 0, duration: 1.0, ease: 'power1.inOut' }, 4.6)
-      .call(() => introSettle(sc), null, 5.6);
+    land('a', 0.62, -1);
+    land('b', 0.74, 1);
+    // VS locks onto the seam; a line of light runs out through both logos
+    tl.fromTo(q('.ar-vs-plate'), { opacity: 0, scale: 2.2 }, { opacity: 1, scale: 1, duration: 0.45, ease: 'power4.out' }, 0.95)
+      .fromTo(q('.ar-vs-t'), { opacity: 0, scale: 2.6 }, { opacity: 1, scale: 1, duration: 0.45, ease: 'power4.out' }, 1.0)
+      .fromTo(q('.ar-vs-flash'), { opacity: 1, scaleX: 0 }, { scaleX: 1, duration: 0.45, ease: 'expo.out', immediateRender: false }, 1.08)
+      .to(q('.ar-vs-flash'), { opacity: 0, duration: 0.45, ease: 'power1.in' }, 1.32);
+    // 4 — the names rise from behind their own edge, their bars run out
+    tl.fromTo(q('.ar-nm.a .ar-nm-in'), { y: offH(1.04) }, { y: 0, duration: 0.7, ease: 'expo.out' }, 1.15)
+      .fromTo(q('.ar-nm.b .ar-nm-in'), { y: offH(1.04) }, { y: 0, duration: 0.7, ease: 'expo.out' }, 1.25)
+      .fromTo(qa('.ar-bar'), { scaleX: 0, skewX: -24 }, { scaleX: 1, skewX: -24, duration: 0.6, ease: 'expo.out', stagger: 0.1 }, 1.4);
+    // the competition drops in at the top, a knockout round in gold under it
+    if(q('.ar-tour')) tl.fromTo(q('.ar-tour'), { opacity: 0, y: -px(70) }, { opacity: 1, y: 0, duration: 0.6, ease: 'expo.out' }, 1.3);
+    if(q('.ar-ko')) tl.fromTo(q('.ar-ko'), { opacity: 0, scale: 0.6 }, { opacity: 1, scale: 1, duration: 0.5, ease: 'back.out(1.8)' }, 1.5);
+    if(q('.ar-ko-ico')) tl.fromTo(qa('.ar-ko-ico'), { opacity: 0, scale: 0.3, rotation: -25 }, { opacity: 1, scale: 1, rotation: 0, duration: 0.5, ease: 'back.out(2.2)', stagger: 0.08 }, 1.62);
+    if(q('.ar-ko-glint')) tl.fromTo(q('.ar-ko-glint'), { xPercent: -140, opacity: 1 }, { xPercent: 420, duration: 0.8, ease: 'power2.inOut' }, 1.9);
+    // the details come up along the foot
+    if(q('.ar-foot-in')) tl.fromTo(q('.ar-foot-in'), { y: offH(1.1) }, { y: 0, duration: 0.6, ease: 'expo.out' }, 1.42);
+    tl.fromTo(q('.ar-sign'), { opacity: 0, ...LIFT }, { opacity: 1, ...LIFT, duration: 0.5, ease: 'power1.out' }, 1.6);
+    // 5 — one light across the whole picture; then nothing moves until it goes
+    tl.fromTo(q('.ar-sweep'), { opacity: 1, x: -px(420), skewX: -10.6 }, { x: px(2140), duration: 0.95, ease: 'power2.inOut' }, 2.0)
+      .set(q('.ar-sweep'), { opacity: 0 }, 2.96)
+      // the scrim was for the opening: the picture comes back under the sides
+      // (alone, once everything else is still — a whole-screen fade)
+      .to(q('.ar-base'), { opacity: 0, duration: 0.5, ease: 'power1.inOut' }, 3.0)
+      .call(() => introSettle(sc), null, 3.55);
     tl.to({}, { duration: 0.01 }, Math.max(5.6, timing.introEnterMs / 1000) - 0.01);
     return tl;
   }
   function introSettle(sc){ sc.el.classList.add('ar-still'); }
-  // off air: the words go, the logos turn away to their own sides, the
-  // glass folds into a band of light that shoots off, the strands withdraw
-  // to their corners, the dust scatters and the picture is clear
+  // off air: the details and names drop back behind their edges, the logos
+  // and VS go, the two sides slide back out to their own sides
   function introExit(sc){
     const el = sc.el, q = (s) => el.querySelector(s), qa = (s) => [...el.querySelectorAll(s)];
     const tl = gsap.timeline();
-    tl.set(q('.ar-env-lines'), { willChange: 'transform' }, 0)
-      .to(qa('.ar-text > *, .ar-sign').reverse(), { opacity: 0, x: px(30), duration: 0.28, ease: 'power2.in', stagger: 0.025 }, 0)
-      .to(qa('.ar-comet, .ar-p-sweep, .ar-flash'), { opacity: 0, duration: 0.2 }, 0)
-      .to(q('.ar-vs'), { opacity: 0, scale: 0.6, duration: 0.3, ease: 'power2.in' }, 0.05)
-      .to(q('.ar-team.a .ar-frame'), { opacity: 0, scaleX: 0.24, scaleY: 0.7, x: -px(60), duration: 0.4, ease: 'power2.in' }, 0.08)
-      .to(q('.ar-team.b .ar-frame'), { opacity: 0, scaleX: 0.24, scaleY: 0.7, x: px(60), duration: 0.4, ease: 'power2.in' }, 0.12)
-      .to(qa('.ar-glow, .ar-rays, .ar-orbit, .ar-plinth, .ar-flare, .ar-p-div'), { opacity: 0, duration: 0.35, ease: 'power1.in' }, 0.08)
-      .to(q('.ar-panel'), { scaleY: 0.012, duration: 0.32, ease: 'power3.in' }, 0.34)
-      .to(q('.ar-panel'), { scaleX: 0, x: px(380), duration: 0.28, ease: 'power3.in' }, 0.62)
-      .to(q('.ar-panel'), { opacity: 0, duration: 0.12, ease: 'none' }, 0.8)
-      .to(qa('.ar-str.a'), { strokeDashoffset: 1000, duration: 0.55, ease: 'power2.in', stagger: 0.02 }, 0.3)
-      .to(qa('.ar-str.b'), { strokeDashoffset: -1000, duration: 0.55, ease: 'power2.in', stagger: 0.02 }, 0.3)
-      .to(qa('.ar-env-side'), { opacity: 0, duration: 0.45, ease: 'steps(3)' }, 0.3)
-      .to(qa('.ar-shard.a'), { opacity: 0, x: -px(240), duration: 0.45, ease: 'power2.in', stagger: 0.04 }, 0.3)
-      .to(qa('.ar-shard.b'), { opacity: 0, x: px(240), duration: 0.45, ease: 'power2.in', stagger: 0.04 }, 0.3)
-      .to(qa('.ar-dust > b, .ar-embers > b'), { opacity: 0, duration: 0.5, ease: 'power2.in' }, 0.3)
-      .to(q('.ar-scrim'), { opacity: 0, ...LIFT, duration: 0.45, ease: 'power1.in' }, 0.55)
-      .to(el, { opacity: 0, ...LIFT, duration: 0.15, ease: 'power1.in' }, 0.9);
+    if(q('.ar-foot-in')) tl.to(q('.ar-foot-in'), { y: offH(1.1), duration: 0.3, ease: 'power2.in' }, 0);
+    tl.to(qa('.ar-top > *, .ar-sign'), { opacity: 0, y: -px(40), duration: 0.28, ease: 'power2.in', stagger: 0.03 }, 0)
+      .to(qa('.ar-nm-in'), { y: offH(1.04), duration: 0.3, ease: 'power2.in', stagger: 0.04 }, 0.02)
+      .to(qa('.ar-vs-plate, .ar-vs-t'), { opacity: 0, scale: 0.5, duration: 0.25, ease: 'power2.in' }, 0.08)
+      .to(q('.ar-team.a .ar-frame'), { opacity: 0, scale: 0.6, x: -px(40), duration: 0.3, ease: 'power2.in' }, 0.1)
+      .to(q('.ar-team.b .ar-frame'), { opacity: 0, scale: 0.6, x: px(40), duration: 0.3, ease: 'power2.in' }, 0.12)
+      .to(q('.ar-seam'), { opacity: 0, duration: 0.2, ease: 'power1.in' }, 0.25)
+      .to(q('.ar-side.a'), { x: -px(1260), duration: 0.45, ease: 'power3.in' }, 0.32)
+      .to(q('.ar-side.b'), { x: px(1260), duration: 0.45, ease: 'power3.in' }, 0.34)
+      .to(el, { opacity: 0, ...LIFT, duration: 0.1, ease: 'power1.in' }, 1.0);
     return tl;
   }
   function introRun(sc, first){
@@ -9149,7 +9071,7 @@ const bcg = (() => {
       const off = sec(t - g.startedAt);
       setTl(sc, introEnter(sc)).play(off);
       // (a page opened after the intro came in: settled at once — the jump skips the timeline's own call)
-      if(off >= 5.6) introSettle(sc);
+      if(off >= 3.55) introSettle(sc);
     }
     sc.el.dataset.hold = x.expiresAt == null ? 'until-hidden' : String(x.durationSec);
     if(x.expiresAt != null) at(sc, x.expiresAt, () => end(sc));

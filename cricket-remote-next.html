@@ -267,9 +267,11 @@
 
   /* ---------- scoring pad ---------- */
   .pad{display:grid;grid-template-columns:repeat(4,1fr);gap:8px}
-  .k{position:relative;min-height:58px;border-radius:var(--r-lg);background:var(--key-bg);border:1px solid var(--key-line);color:var(--key-tx);font-size:25px;font-weight:900;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:1px;transition:transform .1s var(--ease),filter .15s,box-shadow .2s;overflow:hidden;box-shadow:var(--key-sh)}
+  .k{position:relative;min-height:58px;border-radius:var(--r-lg);background:var(--key-bg);border:1px solid var(--key-line);color:var(--key-tx);font-size:25px;font-weight:900;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:1px;transition:transform .22s cubic-bezier(.3,1.4,.5,1),box-shadow .2s;overflow:hidden;box-shadow:var(--key-sh);-webkit-tap-highlight-color:transparent}
+  .k::before{content:"";position:absolute;inset:0;border-radius:inherit;background:#fff;opacity:0;transition:opacity .25s ease-out;pointer-events:none}
+  .k:active::before,.k.press::before{opacity:.12;transition:none}
   .k small{font-size:10px;font-weight:800;letter-spacing:.1em;opacity:.85}
-  .k:active,.k.press{transform:scale(.94);filter:brightness(1.12)}
+  .k:active,.k.press{transform:scale(.94);transition:transform .08s ease-out,box-shadow .2s}
   .k.s2{grid-column:span 2}
   .k.four{background:linear-gradient(160deg,var(--four-2),var(--four));border-color:transparent;color:#fff;min-height:66px;font-size:31px}
   .k.six{background:linear-gradient(160deg,var(--six-2),var(--six));border-color:transparent;color:#fff;min-height:66px;font-size:31px}
@@ -431,21 +433,29 @@
   .tag.wk{background:var(--info-soft);color:var(--info-tx);border-color:transparent}
   .tag.now{background:var(--ok-soft);color:var(--ok-tx);border-color:transparent}
   .tag.bench{color:var(--tx-3)}
-  .wwbox{display:flex;justify-content:center;margin:6px 0;position:relative}
-  .wwbox svg{width:min(86vw,360px);height:auto}
-  /* the ground: the zones are invisible until one is aimed at */
+  /* The wheel is three layers, stacked: the ground (drawn once, never again),
+     the regions and their names (redrawn only when the finger crosses into
+     another region), and on top the finger's line and label — the only thing
+     that moves with the finger. Each is its own GPU layer, so a drag repaints
+     a few lines on a clear layer, not the grass, 16 names and the earlier shots
+     at every move: on a slow phone that was what made the wheel lag. */
+  .wwbox{position:relative;width:min(86vw,360px);aspect-ratio:1;margin:6px auto}
+  .wwbox>svg{position:absolute;inset:0;width:100%;height:100%;display:block;will-change:transform}
+  .wwbox>.wwg,.wwbox>.wwfx{pointer-events:none}
+  .wwping{position:absolute;left:50%;top:44.87%;width:4.2%;aspect-ratio:1;margin:-2.1% 0 0 -2.1%;border-radius:50%;background:rgba(76,141,255,.45);opacity:0;pointer-events:none}
+  /* the regions are invisible until one is aimed at (no glow filter: a filter is redrawn off-screen at every frame) */
   .wwz{fill:transparent;stroke:none}
-  .wwz.hot{fill:rgba(250,204,21,.5);stroke:#FACC15;stroke-width:1.1;stroke-linejoin:round;filter:drop-shadow(0 0 2px rgba(250,204,21,.7))}
-  svg#ww.four .wwz.hot{fill:rgba(76,141,255,.5);stroke:#4C8DFF;filter:drop-shadow(0 0 2px rgba(76,141,255,.7))}
-  svg#ww.six .wwz.hot{fill:rgba(167,139,250,.55);stroke:#A78BFA;filter:drop-shadow(0 0 2px rgba(167,139,250,.7))}
-  .wwl{font-family:var(--font);font-size:7.3px;font-weight:800;fill:#fff;text-anchor:middle;dominant-baseline:central;pointer-events:none;paint-order:stroke;stroke:rgba(4,30,8,.55);stroke-width:1.5;stroke-linejoin:round;transition:opacity .16s ease-out,font-size .2s ease-out}
+  .wwz.hot{fill:rgba(250,204,21,.42);stroke:#FACC15;stroke-width:1.3;stroke-linejoin:round}
+  .wwbox.four .wwz.hot{fill:rgba(76,141,255,.42);stroke:#4C8DFF}
+  .wwbox.six .wwz.hot{fill:rgba(167,139,250,.47);stroke:#A78BFA}
+  .wwl{font-family:var(--font);font-size:7.3px;font-weight:800;fill:#fff;text-anchor:middle;dominant-baseline:central;pointer-events:none;paint-order:stroke;stroke:rgba(4,30,8,.55);stroke-width:1.5;stroke-linejoin:round}
   .wwl.in{font-size:5.5px;font-weight:700;fill:rgba(255,255,255,.86);stroke-width:1.2}
-  svg#ww.aiming .wwl,svg#ww.picked .wwl{opacity:.38}
-  svg#ww.aiming .wwl.hot{opacity:0}
-  svg#ww.picked .wwl.hot{opacity:1;font-size:8.4px;fill:#fff}
-  svg#ww.picked .wwl.in.hot{font-size:7px}
+  .wwbox.aiming .wwl,.wwbox.picked .wwl{opacity:.38}
+  .wwbox.aiming .wwl.hot{opacity:0}
+  .wwbox.picked .wwl.hot{opacity:1;font-size:8.4px;fill:#fff}
+  .wwbox.picked .wwl.in.hot{font-size:7px}
   .wwrim{font-family:var(--font);font-size:4.6px;font-weight:900;letter-spacing:1.6px;fill:rgba(255,255,255,.55);pointer-events:none}
-  svg#ww.nohist .wwh{display:none}
+  .wwbox.nohist .wwh{display:none}
 
   /* ---------- graphics tab ---------- */
   .onair{border-color:color-mix(in srgb,var(--air) 38%,transparent);background:linear-gradient(180deg,color-mix(in srgb,var(--air) 9%,var(--s1)),var(--s1))}
@@ -552,7 +562,7 @@
   .sheet-bg{position:fixed;inset:0;background:var(--scrim);opacity:0;pointer-events:none;transition:opacity .25s;z-index:40}
   .sheet-bg.show{opacity:1;pointer-events:auto}
   .sheet-bg.shield{pointer-events:auto}   /* for 0.4 s after a layer closes: a double tap's 2nd tap lands here, not on a key below */
-  .sheet{position:fixed;left:0;right:0;bottom:0;max-height:88vh;overflow-y:auto;overscroll-behavior:contain;background:var(--sheet);border-radius:24px 24px 0 0;border-top:1px solid var(--sheet-line);padding:6px 16px calc(18px + var(--safe-b));z-index:41;transform:translateY(105%);transition:transform .32s var(--ease-out);max-width:620px;margin:0 auto;box-shadow:var(--sh-2)}
+  .sheet{position:fixed;left:0;right:0;bottom:0;max-height:88vh;overflow-y:auto;overscroll-behavior:contain;background:var(--sheet);border-radius:24px 24px 0 0;border-top:1px solid var(--sheet-line);padding:6px 16px calc(18px + var(--safe-b));z-index:41;transform:translateY(105%);transition:transform .44s cubic-bezier(.32,.72,0,1);max-width:620px;margin:0 auto;box-shadow:var(--sh-2);will-change:transform}
   .sheet.show{transform:none}
   .sheet.drag{transition:none}
   .grab{width:40px;height:5px;border-radius:3px;background:var(--line-3);margin:4px auto 10px}
@@ -623,6 +633,7 @@
        it is not. Hidden = invisible and untouchable (it never covers the pad). */
     opacity:0;visibility:hidden;transform:translateY(-14px);transition:transform .2s var(--ease-out),opacity .14s linear,visibility 0s linear .2s}
   .wwdock.show{opacity:1;visibility:visible;transform:none;transition:transform .2s var(--ease-out),opacity .12s linear,visibility 0s}
+  .wwdock:not(.show):not(.after){pointer-events:none}   /* fading out: a tap goes to what is coming in */
   .wwdock.side{transform:translateX(-14px);border-bottom:0;border-right:1px solid var(--line-2)}
   .wwdock.side.show{transform:none}
   /* saved: the wheel stays up a moment (above the keys, never on them) with "Change" */
@@ -644,7 +655,11 @@
   .wwd-runs.four small,.wwd-runs.six small{color:rgba(255,255,255,.88)}
   .wwd-field{flex:1;min-height:0;display:flex;align-items:center;justify-content:center;position:relative}
   .wwd-field .wwbox{height:100%;width:auto;aspect-ratio:1;max-width:100%;margin:0}
-  .wwd-field svg{width:100%;height:100%;display:block}
+  /* always a square, the largest that fits: the layers line up and a tap lands where it looks */
+  @supports (width:1cqmin){
+    .wwd-field{container-type:size}
+    .wwd-field .wwbox{width:100cqmin;height:100cqmin;max-width:none}
+  }
   /* batter's hand, Skip and the earlier shots sit in the corners, off the ground */
   .wwd-hand{position:absolute;left:0;top:0;z-index:1;display:flex;padding:3px;border-radius:11px;background:var(--s3);border:1px solid var(--line)}
   .wwd-hand button{height:28px;padding:0 10px;border-radius:8px;font-size:12px;font-weight:800;color:var(--tx-3)}
@@ -662,7 +677,8 @@
   .wwd-foot.aim{background:var(--warn-soft);border-color:color-mix(in srgb,var(--warn) 45%,transparent)}
   .wwd-foot.aim #wwd-lbl{color:var(--warn-tx)}
   .wwd-foot.aim #wwd-lbl b{font-size:14.5px}
-  .wwd-foot.aim .wwd-ic{display:block;width:10px;height:10px;border-radius:50%;background:var(--warn);box-shadow:0 0 0 4px color-mix(in srgb,var(--warn) 25%,transparent);animation:wwpulse 1s ease-in-out infinite}
+  .wwd-foot.aim .wwd-ic{display:block;position:relative;width:10px;height:10px;border-radius:50%;background:var(--warn)}
+  .wwd-foot.aim .wwd-ic::after{content:"";position:absolute;inset:-4px;border-radius:50%;background:var(--warn);opacity:.28;animation:wwpulse 1s ease-in-out infinite}
   .wwd-foot.ok{background:var(--ok-soft);border-color:color-mix(in srgb,var(--ok) 50%,transparent)}
   .wwd-foot.ok #wwd-lbl,.wwd-foot #wwd-lbl.done{color:var(--ok-tx)}
   .wwd-foot.ok .wwd-ic{display:grid;place-items:center;width:24px;height:24px;border-radius:50%;background:var(--ok);color:#05230b;font-weight:900;font-size:13px}
@@ -671,7 +687,7 @@
   .wwd-foot.aim .wwd-off,.wwd-foot.ok .wwd-off{display:none}
   .wwd-off,.wwd-chg{flex:none;height:30px;padding:0 11px;border-radius:10px;border:1px solid var(--line-2);font-size:12px;font-weight:800;color:var(--tx-2);background:var(--s2)}
   .wwd-chg{color:var(--tx)}
-  @keyframes wwpulse{50%{box-shadow:0 0 0 7px color-mix(in srgb,var(--warn) 0%,transparent)}}
+  @keyframes wwpulse{50%{transform:scale(1.7);opacity:0}}
   svg#ww{touch-action:none}
   svg#ww .aim-l{fill:none;stroke:#fff;stroke-width:1.7;stroke-linecap:round}
   svg#ww .aim-l.run{stroke-dasharray:3 2}
@@ -696,11 +712,7 @@
   svg#ww .aim-n circle{stroke:#fff;stroke-width:1}
   svg#ww .aim-rp{fill:none;stroke:#FDE047;stroke-width:1.1;opacity:0}
   svg#ww .aim.four .aim-rp{stroke:#93C5FD} svg#ww .aim.six .aim-rp{stroke:#C4B5FD}
-  svg#ww .aim-b,svg#ww .aim-f,svg#ww .aim-f2,svg#ww .aim-n,svg#ww .aim-r,svg#ww .aim-rp,svg#ww .aim-c,svg#ww .wwbat,svg#ww .wwh circle,svg#ww .wwl{transform-box:fill-box;transform-origin:center}
-  /* the zone lights up softly, and flashes once when the shot is saved */
-  svg#ww .wwz{transition:fill .15s ease-out}
-  svg#ww.picked .wwz.hot{animation:wwFlash .55s ease-out}
-  @keyframes wwFlash{from{fill:rgba(255,255,255,.6)}}
+  svg#ww .aim-b,svg#ww .aim-f,svg#ww .aim-f2,svg#ww .aim-n,svg#ww .aim-r,svg#ww .aim-rp,svg#ww .aim-c{transform-box:fill-box;transform-origin:center}
   /* the line under the wheel: colours fade over, "saved" ticks in, a mistake shakes */
   .wwd-foot{transition:background-color .2s ease-out,border-color .2s ease-out}
   .wwd-foot.ok .wwd-ic{animation:wwTick .45s cubic-bezier(.2,1.5,.4,1)}
@@ -897,6 +909,33 @@
   .pms-read span{font-size:12px;font-weight:600;color:var(--tx-2)}
   .pms-read em{flex:none;font-style:normal;font-size:12px;font-weight:800;color:var(--ok-tx)}
   .pms-read em.wait{color:var(--tx-3)}
+  /* the pitch as a step after the shot: docked where the wheel was, above the keys */
+  .pmdock .pmd-body{flex:1;min-height:0;display:flex;flex-direction:column;gap:6px}
+  .pmdock .pmd-field{flex:1;min-height:0;display:flex;align-items:center;justify-content:center;position:relative}
+  .pmdock .oe-edit,.pmdock .oe-ball{display:none}   /* (the shot is changed from the next bowler's window) */
+  .pmdock.tight .pmd-flow,.pmdock .pmd-flow:empty{display:none}
+  .pmdock.tight .wwd-top{min-height:34px} .pmdock.tight .wwd-av{width:32px;height:32px;font-size:15px}
+  .pmdock.tight .wwd-t b{font-size:16px} .pmdock.tight .wwd-runs{height:34px}
+  /* very little room (a phone scrolled down, a small screen): the buttons beside the pitch, not under it */
+  .pmdock.tight .pmd-body{flex-direction:row}
+  .pmdock.tight .pmd-foot{flex:none;width:40%;flex-direction:column;align-items:stretch;justify-content:flex-end}
+  .pmdock.tight .pmd-foot .pms-read{flex:1;flex-direction:column;align-items:flex-start;justify-content:center}
+  .pmdock.tight .pmd-foot .pms-read b,.pmdock.tight .pmd-foot .pms-read span{white-space:normal}
+  .pmdock .pms-pitch{min-height:0;height:100%;width:100%}
+  .pmdock .pms-pitch .pmap-view{height:100%}
+  .pmdock .pms-pitch .pmap-svg{height:100%;max-height:100%;width:auto;max-width:100%}
+  .pmdock .wwd-av{font-size:18px;background:linear-gradient(135deg,#E0A458,#A8662A);box-shadow:0 0 0 2px rgba(224,164,88,.35)}
+  .pmdock .wwd-runs small{font-size:12px;letter-spacing:.06em}
+  .pmdock .pmd-foot{display:flex;align-items:center;gap:7px}
+  .pmdock .pmd-foot .pms-read{flex:1;min-width:0;margin:0;min-height:44px;padding:5px 11px}
+  .pmdock .pmd-foot .pms-read b{font-size:13.5px} .pmdock .pmd-foot .pms-read span{font-size:11.5px}
+  .pmdock .pmd-foot .pms-read b,.pmdock .pmd-foot .pms-read span{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  .pmdock .pmd-foot button{flex:none;height:44px;padding:0 13px;border-radius:13px;background:var(--s3);border:1px solid var(--line-2);font:inherit;font-size:13.5px;font-weight:800;color:var(--tx);transition:transform .12s var(--ease),opacity .18s}
+  .pmdock .pmd-foot button:active{transform:scale(.96)}
+  .pmdock .pmd-foot button:disabled{opacity:.4}
+  .pmdock .pmd-foot .pri{background:var(--acc);border-color:transparent;color:var(--acc-ink)}
+  .pmdock.marked .pms-read{background:var(--ok-soft);border-color:color-mix(in srgb,var(--ok) 50%,transparent)}
+  .pmdock.marked .pms-read em{animation:wwTick .45s cubic-bezier(.2,1.5,.4,1)}
   .pms-acts{display:flex;gap:8px;margin-top:10px}
   .pms-acts button{flex:1;height:46px;border-radius:14px;background:var(--s3);border:1px solid var(--line-2);font:inherit;font-size:14px;font-weight:800;color:var(--tx);transition:transform .12s var(--ease),opacity .18s}
   .pms-acts button:active{transform:scale(.97)}
@@ -926,6 +965,7 @@
   </div>
 </header>
 <div class="netbar" id="netbar"></div>
+<div class="wwdock pmdock" id="pmdock" role="dialog" aria-label="Pitch map: where the ball pitched"></div>
 <div class="wwdock" id="wwdock" role="dialog" aria-label="Wagon wheel"></div>
 <div class="notes" id="notes"></div>
 
@@ -1542,6 +1582,7 @@
     $('pk').style.transform = '';
     try{ $('pk-q').blur(); }catch(e){}
     if(!fromBack) dropLayer('pk');
+    if(typeof pmStepSoon === 'function') pmStepSoon(120);
   }
   function renderPickerList(){
     if(!picker) return;
@@ -1688,6 +1729,11 @@
     // the wagon wheel's own drawing (aim line) is not in the markup: keep the
     // wheel as it is when it is still the same ball's wheel
     if(x.tagName === 'svg' && x.id === 'ww' && x.getAttribute('data-id') === y.getAttribute('data-id') && x.getAttribute('data-sig') === y.getAttribute('data-sig')) return;
+    // …and its layers with it (the ground, the lit region): the same ball's wheel is left alone
+    if(x.tagName === 'DIV' && x.classList.contains('wwbox')){
+      const p = x.querySelector('svg#ww'), q = y.querySelector && y.querySelector('svg#ww');
+      if(p && q && p.getAttribute('data-id') === q.getAttribute('data-id') && p.getAttribute('data-sig') === q.getAttribute('data-sig')) return;
+    }
     for(const at of Array.prototype.slice.call(x.attributes)) if(!y.hasAttribute(at.name)) x.removeAttribute(at.name);
     for(const at of Array.prototype.slice.call(y.attributes)) if(x.getAttribute(at.name) !== at.value) x.setAttribute(at.name, at.value);
     const active = x === document.activeElement;
@@ -1967,11 +2013,20 @@
   /* ---------------- the laptop's popup / a card / a question, as a sheet ---------------- */
   const SOFT = new Set(['ww-overlay', 'auto-card-modal-overlay']);
   // The over's end, as the laptop runs it: what is done, what is now, what is next.
-  const STEP_NAME = { wicket: 'Wicket', batter: 'New batter', shot: 'Shot', bowler: 'Next bowler' };
+  const STEP_NAME = { wicket: 'Wicket', batter: 'New batter', shot: 'Shot', pitch: 'Pitch', bowler: 'Next bowler' };
   function flowHtml(m){
     const f = m && m.flow;
     if(!f || !Array.isArray(f.steps) || !f.steps.length) return '';
-    const steps = f.steps.map((x, i) => `<li class="${esc(x.state)}"><i>${x.state === 'done' ? '✓' : i + 1}</i>${esc(STEP_NAME[x.k] || x.k)}</li>`).join('<span class="oe-sep">›</span>');
+    // a ball scored on this phone with the pitch map on: its pitch is a step of its own, before the next bowler
+    let list = f.steps;
+    const ps = f.ball && f.ball.id && typeof pmFlowState === 'function' ? pmFlowState(f.ball.id) : null;
+    if(ps){
+      const at = list.findIndex(x => x.k === 'bowler');
+      list = list.slice(); list.splice(at < 0 ? list.length : at, 0, { k: 'pitch', state: ps });
+      // the pitch now: what came before it is done (the laptop may not have closed its wheel yet); what comes after it waits
+      if(ps !== 'done'){ let seen = false; list = list.map(x => { if(x.k === 'pitch'){ seen = true; return x; } if(!seen) return ps === 'now' && x.state !== 'done' ? { k: x.k, state: 'done' } : x; return x.state === 'now' ? { k: x.k, state: 'next' } : x; }); }
+    }
+    const steps = list.map((x, i) => `<li class="${esc(x.state)}"><i>${x.state === 'done' ? '✓' : i + 1}</i>${esc(STEP_NAME[x.k] || x.k)}</li>`).join('<span class="oe-sep">›</span>');
     const b = f.ball;
     const ball = b ? `<div class="oe-ball">Last ball <b>${esc(b.over || '')}</b>${b.striker ? ` · ${esc(b.striker)}` : ''}${b.kind ? ` · ${esc(KIND_TEXT[b.kind] || b.kind)}` : ''}</div>` : '';
     // the shot is saved: it can still be changed, until the next ball
@@ -2008,10 +2063,12 @@
     if($('sheet').classList.contains('show')) shieldTaps('sheet-bg');
     $('sheet').classList.remove('show'); $('sheet-bg').classList.remove('show');
     $('sheet').style.transform = '';
+    if(was === 'pmap' && pmStep && pmStep.at === 'sheet'){ pmStep = null; clearTimeout(pmCloseT); }
     if(LAYERED(was)){
       if(!fromBack) dropLayer('sheet');
       if(P.modal){ lastModalJson = ''; renderModal(P.modal); }   // a laptop popup waiting under it comes back
     }
+    pmStepSoon();
   }
   /* The wagon wheel sits ABOVE the scoring pad (over the score card), never on
      top of it: the next ball is always one tap away, and a tap meant for a
@@ -2047,19 +2104,44 @@
       + (it && Array.isArray(it.hist) && it.hist.length ? `<button type="button" class="wwd-hist${wwHistOn ? ' on' : ''}" data-ww-hist aria-pressed="${wwHistOn}"><i></i>${it.hist.length} earlier</button>` : '')
       + `</div>`
       + `<div class="wwd-foot"><span class="wwd-ic"></span><span id="wwd-lbl">${hint}</span>${off ? `<button class="wwd-off" ${ds(off)}>Turn off</button>` : ''}</div>`;
-    const rc = dockRect() || { top: 0, left: 0, width: innerWidth, height: Math.round(padTop() - 6) };
-    d.style.top = rc.top + 'px'; d.style.left = rc.left + 'px'; d.style.width = rc.width + 'px'; d.style.height = rc.height + 'px';
-    d.style.right = 'auto'; d.style.margin = '0'; d.style.maxWidth = 'none';
-    d.classList.toggle('side', !!rc.side);
+    placeDock(d, dockRect() || { top: 0, left: 0, width: innerWidth, height: Math.round(padTop() - 6) });
     setHtml(d, html);
     if(typeof pmDock === 'function') pmDock();
     d.classList.add('show');
   }
+  // the dock's place and size, written only when they change
+  function placeDock(d, rc){
+    const k = [rc.top, rc.left, rc.width, rc.height, rc.side ? 1 : 0].join(',');
+    if(d._at === k) return;
+    d._at = k;
+    d.style.top = rc.top + 'px'; d.style.left = rc.left + 'px'; d.style.width = rc.width + 'px'; d.style.height = rc.height + 'px';
+    d.style.right = 'auto'; d.style.margin = '0'; d.style.maxWidth = 'none';
+    d.classList.toggle('side', !!rc.side);
+  }
+  // a scroll or a turn of the phone: the docked wheel only moves (it was drawn
+  // again from scratch at every scroll step); it is drawn again only when it
+  // no longer fits above the keys, or fits again
   let dockRaf = 0;
-  function redockSoon(){ if(dockRaf) return; dockRaf = requestAnimationFrame(() => { dockRaf = 0; if(P.modal && P.modal.id === 'ww-overlay'){ lastModalJson = ''; renderModal(P.modal); } }); }
+  function redockSoon(){ if(dockRaf) return; dockRaf = requestAnimationFrame(() => {
+    dockRaf = 0;
+    if(!(P.modal && P.modal.id === 'ww-overlay')) return;
+    const d = $('wwdock'), rc = dockRect();
+    if(rc && tab === 'score' && d.classList.contains('show') && /\|1$/.test(lastModalJson)){ placeDock(d, rc); return; }
+    lastModalJson = ''; renderModal(P.modal);
+  }); }
   window.addEventListener('resize', redockSoon);
   $('v-score').addEventListener('scroll', redockSoon, { passive: true });
   function renderModal(m){
+    // a pitch step still up for the ball before, or a window of its own ball arriving: settled now, before anything is drawn
+    if(pmStep && !pmStep.ending) pmStepCheck(); else pmStepSoon();
+    if(pmHolds(m)){
+      // shot → pitch → bowler: the laptop's next window waits on the phone until the pitch is marked or skipped
+      lastModalJson = '';
+      if(sheetMode === 'modal') closeSheet();
+      if(!$('wwdock').classList.contains('after')) hideDock();
+      refreshFlow();
+      return;
+    }
     const json = m ? JSON.stringify(m) + (hiddenSig === sigOfModal(m) ? '#hidden' : '') + '|' + tab + '|' + (dockFits() ? 1 : 0) : '';
     if(json === lastModalJson) return;
     lastModalJson = json;
@@ -2135,6 +2217,7 @@
     pmDock();
     if(!v){
       if(!row.hidden) row.hidden = true;
+      if(pmStep) pmStepEnd('off');
       if(sheetMode === 'pmap') closeSheet();
       return;
     }
@@ -2142,7 +2225,8 @@
     row.hidden = false;
     row.classList.toggle('done', !!(b && b.mark));
     $('pm-s').textContent = !b ? 'After a ball, tap here to mark where it pitched' : b.mark ? `${b.over} · ${pmWords(b.mark)} ✓` : `${b.over} · tap to mark where it pitched`;
-    if(sheetMode === 'pmap') pmRender();
+    pmRender();
+    pmStepSoon();
   };
   // the wheel docked over the score card (the row under it): its ball's pitch is one tap on the wheel
   function pmDock(){
@@ -2160,37 +2244,51 @@
     if(btn.textContent !== txt) btn.textContent = txt;
     btn.setAttribute('aria-label', b.mark ? `Pitch of ${b.over}: ${b.mark.text}, ${b.mark.sub} — change it` : `Mark where ${b.over} pitched`);
   }
+  // where the pitch is on screen now: the sheet, or the step docked over the score card
+  function pmHost(){
+    if(sheetMode === 'pmap') return $('sheet-body');
+    const d = $('pmdock');
+    return pmStep && pmStep.at === 'dock' && d.classList.contains('show') ? d : null;
+  }
   function pmOpen(id){
     if(!P.pmap) return;
+    if(pmStep && pmStep.at === 'dock') pmStepEnd('sheet');   // the full sheet instead: the step is over
     pmSel = typeof id === 'string' && id ? id : null; pmHeld = null; pmBusy = null; pmView = null; clearTimeout(pmCloseT);
     openSheet(`<h3>🎯 Where did it pitch?</h3><div class="pms-sub" id="pms-sub"></div><div class="pms-balls" id="pms-balls"></div>`
       + `<div class="pms-pitch" id="pms-pitch"><div class="pms-load">Loading the pitch…</div></div>`
       + `<div class="pms-read" id="pms-read"></div>`
       + `<div class="pms-acts"><button type="button" data-pm="ft">Full toss</button><button type="button" data-pm="clear">Clear</button><button type="button" class="pri" data-pm="done">Done</button></div>`, 'pmap', { closable: true });
     pmRender();
-    pmLoad().then(() => { if(sheetMode === 'pmap') pmRender(); }, () => {
+    pmLoad().then(() => pmRender(), () => {
       const box = $('pms-pitch');
       if(box && sheetMode === 'pmap') box.innerHTML = '<div class="pms-load">The pitch could not load — check the connection, then open it again.</div>';
     });
   }
   function pmRender(){
-    const box = $('pms-pitch');
-    if(!box || sheetMode !== 'pmap') return;
+    const H = pmHost(); if(!H) return;
+    const q = (c) => H.querySelector('.' + c);
+    const box = q('pms-pitch'); if(!box) return;
     const v = P.pmap || {}, list = pmBalls();
     if(pmSel && !list.some(b => b.id === pmSel)) pmSel = null;   // no longer one of the last balls: the newest again
     const t = pmTarget(), bw = v.bowler;
-    $('pms-sub').innerHTML = t
+    const subEl = q('pms-sub');
+    if(subEl) subEl.innerHTML = t
       ? `<b>${esc(t.over)}</b> · ${esc(t.result)} · ${esc(t.bowler || (bw && bw.name) || 'Bowler')} to ${esc(t.striker || 'the batter')} (${t.hand === 'L' ? 'left' : 'right'}-handed)<br>`
         + `${bw && bw.type ? esc(bw.type) : 'Bowling type not set (set it on the laptop)'} · ${v.marked || 0} of ${v.total || 0} marked ${esc(v.scope || '')}`
       : 'No ball bowled yet — the pitch is ready for the first one.';
-    setHtml($('pms-balls'), list.length > 1 ? list.map(b => `<button type="button" data-pm-ball="${esc(b.id)}" class="${t && b.id === t.id ? 'on' : ''}${b.mark ? ' mk' : ''}" aria-pressed="${!!(t && b.id === t.id)}"><i class="o-${esc(b.outcome)}">${esc(b.glyph)}</i>${esc(b.over)}</button>`).join('') : '');
+    const chips = q('pms-balls');
+    if(chips) setHtml(chips, list.length > 1 ? list.map(b => `<button type="button" data-pm-ball="${esc(b.id)}" class="${t && b.id === t.id ? 'on' : ''}${b.mark ? ' mk' : ''}" aria-pressed="${!!(t && b.id === t.id)}"><i class="o-${esc(b.outcome)}">${esc(b.glyph)}</i>${esc(b.over)}</button>`).join('') : '');
     const m = t && t.mark, busy = !!(pmBusy && t && pmBusy.id === t.id);
-    $('pms-read').innerHTML = busy ? `<div class="r"><b>${esc(pmBusy.text || 'Saving')}</b><span>${esc(pmBusy.sub || '')}</span></div><em class="wait">saving…</em>`
+    const readEl = q('pms-read');
+    if(readEl) readEl.innerHTML = busy ? `<div class="r"><b>${esc(pmBusy.text || 'Saving')}</b><span>${esc(pmBusy.sub || '')}</span></div><em class="wait">saving…</em>`
       : m ? `<div class="r"><b>${esc(m.text)}</b><span>${esc(m.sub)}</span></div><em>✓ saved</em>`
       : `<div class="r"><b>${t ? 'Tap where it pitched' : 'Nothing to mark yet'}</b><span>Optional — scoring never waits</span></div>`;
-    const ft = document.querySelector('#sheet-body [data-pm="ft"]'), cl = document.querySelector('#sheet-body [data-pm="clear"]');
+    const ft = H.querySelector('[data-pm="ft"]'), cl = H.querySelector('[data-pm="clear"]'), dn = H.querySelector('[data-pm="done"]');
     if(ft) ft.disabled = !t;
     if(cl) cl.disabled = !(t && m);
+    // the step after a ball: "Skip" until it is marked
+    if(dn){ const w = pmStep && t && t.id === pmStep.id && !m && !busy ? 'Skip' : 'Done'; if(dn.textContent !== w) dn.textContent = w; }
+    if(H.id === 'pmdock') H.classList.toggle('marked', !!m && !busy);
     const PM = window.PitchMap;
     if(!PM || !PM.createView) return;
     const hand = t ? t.hand : 'R', k = t ? t.k : ((bw && bw.k) || 'pace');
@@ -2220,33 +2318,179 @@
     send(cmd, btn, { label: `Pitch ${t.over}`, done: (res) => {
       if(pmBusy && pmBusy.id === t.id) pmBusy = null;
       if(res && res.ok && res.ball && P.pmap && Array.isArray(P.pmap.balls)) P.pmap = Object.assign({}, P.pmap, { balls: P.pmap.balls.map(b => (b.id === res.ball.id ? res.ball : b)) });
+      if(res && res.ok && !cmd.clear) vibrate(10);
       renderers.pmap();
       // the newest ball marked: back to the scoring keys
       if(res && res.ok && !cmd.clear && wasNewest && sheetMode === 'pmap') pmCloseT = setTimeout(() => { if(sheetMode === 'pmap') closeSheet(); }, 850);
     } });
     // refused before it went (another phone is the main scorer, no line to the laptop): nothing is on its way
     if(!queue.some(it => it.cmd === cmd) && pmBusy && pmBusy.id === t.id) pmBusy = null;
-    if(sheetMode === 'pmap') pmRender();
+    pmRender();
   }
   $('pmrow').addEventListener('click', () => pmOpen());
   document.addEventListener('click', (e) => { const b = e.target.closest && e.target.closest('[data-pm-open]'); if(b){ vibrate(6); pmOpen(b.dataset.pmOpen); } });
   // the ball under the finger is the one shown when it went down (a new ball arriving mid-tap never takes the mark)
-  $('sheet-body').addEventListener('pointerdown', (e) => {
-    if(sheetMode !== 'pmap' || !(e.target.closest && e.target.closest('#pms-pitch svg'))) return;
+  function pmDown(e){
+    if(pmHost() !== e.currentTarget || !(e.target.closest && e.target.closest('.pms-pitch svg'))) return;
     const t = pmTarget(); pmHeld = t ? t.id : null; clearTimeout(pmCloseT);
-  }, true);
-  $('sheet-body').addEventListener('click', (e) => {
-    if(sheetMode !== 'pmap') return;
+  }
+  $('sheet-body').addEventListener('pointerdown', pmDown, true);
+  $('pmdock').addEventListener('pointerdown', pmDown, true);
+  $('pmdock').addEventListener('click', pmClick);
+  $('sheet-body').addEventListener('click', pmClick);
+  function pmClick(e){
+    if(pmHost() !== e.currentTarget) return;
     const ball = e.target.closest && e.target.closest('[data-pm-ball]');
     if(ball){ pmSel = ball.dataset.pmBall; clearTimeout(pmCloseT); vibrate(6); pmRender(); return; }
     const b = e.target.closest && e.target.closest('[data-pm]');
     if(!b || b.disabled) return;
-    if(b.dataset.pm === 'done'){ closeSheet(); return; }
+    if(b.dataset.pm === 'done'){ vibrate(6); if(pmStep) pmStepEnd('done'); else closeSheet(); return; }
     const t = pmTarget();
     if(!t) return;
     if(b.dataset.pm === 'ft'){ pmBusy = { id: t.id, text: 'Full toss', sub: 'did not pitch' }; pmSend({ t: 'pmap', id: t.id, ft: true }, t, b); }
     else if(b.dataset.pm === 'clear') pmSend({ t: 'pmap', id: t.id, clear: true }, t, b);
-  });
+  }
+
+  /* ---------------- the pitch, as a step after the ball ----------------
+     A ball scored on THIS phone while the laptop's pitch map is on: once the
+     ball's own windows are answered (a wicket, the new batter, the wagon
+     wheel), the pitch comes up by itself where the wheel was — above the
+     keys, never on them — tap where it pitched, Full toss, or Skip. At the
+     over's end it comes before the next bowler: shot → pitch → bowler, the
+     laptop's "next bowler" waiting on the phone until it is marked or
+     skipped. Scoring never waits: the next ball, scored, ends it. Each ball
+     is asked once. A ball scored on the laptop is asked there, by the
+     laptop's own pitch popup. Nothing here changes how a ball is scored. */
+  const PM_AFTER = new Set(['newover-modal-overlay', 'midover-bowler-overlay', 'auto-card-modal-overlay']);
+  let pmStep = null, pmStepT = 0, pmLastN, pmFresh = null, pmFreshAt = 0, wwSavedAt = 0;
+  const pmAsked = new Set();
+  function pmAsk(id){ pmAsked.add(id); while(pmAsked.size > 60) pmAsked.delete(pmAsked.values().next().value); }
+  // the newest ball, if a pitch step is for it: scored on this phone (seen arriving here), the map on, not marked, not asked yet
+  function pmStepFor(){
+    const L = P.score && P.score.last;
+    if(!P.pmap || !L || !L.id || L.id !== pmFresh || !L.byDevice || L.byDevice !== DEVICE || pmAsked.has(L.id)) return null;
+    const b = pmBalls().find(x => x.id === L.id);
+    if(b && b.mark) return null;
+    return { id: L.id, ball: b || null };   // (the map's own copy of the ball can come a moment after the score)
+  }
+  // the laptop's window for the ball itself (a wicket, the new batter, the wheel, a wide's runs) comes first
+  function pmBallFirst(){ const m = P.modal; return !!(m && hiddenSig !== sigOfModal(m) && !PM_AFTER.has(m.id)); }
+  function pmHolds(m){
+    return !!m && PM_AFTER.has(m.id) && hiddenSig !== sigOfModal(m) && tab === 'score' && !!(pmStep || pmStepFor());
+  }
+  function pmFlowState(id){
+    if(pmStep && pmStep.id === id) return 'now';
+    const L = P.score && P.score.last;
+    if(!P.pmap || id !== pmFresh || !L || L.id !== id || L.byDevice !== DEVICE) return null;
+    const b = pmBalls().find(x => x.id === id);
+    return (b && b.mark) || pmAsked.has(id) ? 'done' : 'next';
+  }
+  function pmStepSoon(ms){ clearTimeout(pmStepT); pmStepT = setTimeout(pmStepCheck, ms == null ? 30 : ms); }
+  function pmStepCheck(){
+    pmStepT = 0;
+    if(pmStep){
+      const L = P.score && P.score.last;
+      // the next ball was scored, the map turned off, another screen: the step is over (the row still marks it later)
+      if(!P.pmap || !L || L.id !== pmStep.id || tab !== 'score') pmStepEnd('gone');   // …and the new ball's step may follow, below
+      else if(pmBallFirst() && !(pmBalls().find(x => x.id === pmStep.id) || {}).mark){
+        // the laptop's window for this ball came after all (its parts arrive one by one): it goes first, the pitch after it
+        const id = pmStep.id;
+        pmStepEnd('yield');
+        pmAsked.delete(id);
+        return;
+      } else {
+        const b = pmBalls().find(x => x.id === pmStep.id);
+        if(pmStep.at === 'dock'){
+          if(b && b.mark && !pmBusy){ if(!pmStep.closing){ pmStep.closing = true; clearTimeout(pmCloseT); pmCloseT = setTimeout(() => pmStepEnd('marked'), 750); } }
+          else if(pmStep.closing){ pmStep.closing = false; clearTimeout(pmCloseT); }   // cleared again on the laptop: it stays
+        }
+        return;
+      }
+    }
+    const due = pmStepFor();
+    if(!due || tab !== 'score' || pmBallFirst()) return;
+    if(sheetMode && sheetMode !== 'modal') return;          // a card or Settings the operator opened: after it closes
+    if(picker || confirmYes || confirmNo || $('dlg').classList.contains('show')) return;
+    if(!due.ball){ pmStepSoon(250); return; }               // the map's copy of the ball is on its way
+    // a moment for the ball's own window (the wheel, a wicket) to arrive: its parts come one by one
+    const age = performance.now() - pmFreshAt;
+    if(age < 400){ pmStepSoon(400 - age); return; }
+    // the wheel has just saved the shot: its ✓ is seen first
+    const since = performance.now() - wwSavedAt;
+    if($('wwdock').classList.contains('after') && since < 650){ pmStepSoon(650 - since); return; }
+    pmStepOpen(due.ball);
+  }
+  function pmStepOpen(b){
+    pmAsk(b.id);
+    pmStep = { id: b.id, at: null, closing: false, room: null };
+    pmSel = b.id; pmHeld = null; pmBusy = null; clearTimeout(pmCloseT);
+    if(sheetMode === 'modal') closeSheet();
+    wwEndAfter(); hideDock();
+    const rc = dockRect();
+    pmStep.room = rc ? rc.height : 0;
+    vibrate(8);
+    if(rc){ pmStep.at = 'dock'; pmDockShow(b, rc); }
+    else { pmStep.at = 'sheet'; pmSel = b.id; pmOpenStep(b.id); }
+    if(P.modal && P.modal.flow) refreshFlow();
+  }
+  // the sheet, when there is no room above the keys (landscape, a small phone)
+  function pmOpenStep(id){
+    const keep = pmStep; pmStep = null;   // (pmOpen ends a docked step; this one is the sheet's)
+    pmOpen(id);
+    pmStep = keep;
+    pmRender();
+  }
+  function pmStepEnd(why){
+    const s = pmStep; if(!s) return;
+    s.ending = true;
+    pmStep = null; clearTimeout(pmCloseT);
+    if(s.at === 'dock'){ const d = $('pmdock'); d.classList.remove('show', 'marked'); }
+    else if(s.at === 'sheet' && sheetMode === 'pmap' && why !== 'sheet'){ closeSheet(); return; }
+    if(P.modal){ lastModalJson = ''; renderModal(P.modal); }   // the next bowler (or a card prompt) now
+  }
+  function pmDockShow(b, rc){
+    const d = $('pmdock'), v = P.pmap || {}, bw = v.bowler;
+    placeDock(d, rc);
+    // little room above the keys: the steps strip goes, the pitch keeps the space
+    d.classList.toggle('tight', !rc.side && rc.height < 430);
+    d.innerHTML = `<div class="pmd-flow">${P.modal && P.modal.flow ? flowHtml(P.modal) : ''}</div>`
+      + `<div class="wwd-top"><div class="wwd-av" aria-hidden="true">🎯</div>`
+      + `<div class="wwd-t"><small>Pitch · Over <em>${esc(b.over || '')}</em></small><b>${esc(b.bowler || (bw && bw.name) || 'Bowler')} <span>to ${esc(b.striker || 'the batter')}</span></b></div>`
+      + (b.result ? `<div class="wwd-runs"><small>${esc(b.result)}</small></div>` : '') + `</div>`
+      + `<div class="pmd-body"><div class="pmd-field"><div class="pms-pitch"><div class="pms-load">Loading the pitch…</div></div></div>`
+      + `<div class="pmd-foot"><div class="pms-read"></div><button type="button" data-pm="ft">Full toss</button><button type="button" class="pri" data-pm="done">Skip</button></div></div>`;
+    pmView = null;
+    d.classList.remove('marked');
+    d.classList.add('show');
+    pmRender();
+    pmLoad().then(() => pmRender(), () => {
+      const box = d.querySelector('.pms-pitch');
+      if(box && pmStep && pmStep.at === 'dock') box.innerHTML = '<div class="pms-load">The pitch could not load — Skip, and mark it from the score card later.</div>';
+    });
+    // the docked pitch opens like the wheel: one fade and settle of the whole field, on the GPU
+    const f = d.querySelector('.pmd-field');
+    if(f && !WW_RM && f.animate) try{ f.animate([{ opacity: 0, transform: 'scale(.96)' }, { opacity: 1, transform: 'none' }], { duration: 300, easing: WW_OUT }); }catch(e){}
+  }
+  // the steps on top of the docked pitch follow the laptop's
+  function refreshFlow(){
+    const box = document.querySelector('#pmdock .pmd-flow');
+    if(box && pmStep && pmStep.at === 'dock') setHtml(box, P.modal && P.modal.flow ? flowHtml(P.modal) : '');
+  }
+  // a ball seen arriving here (the count went up), with the map on: its step can come
+  const _pmScore = renderers.score;
+  renderers.score = function(){
+    _pmScore();
+    const L = P.score && P.score.last, n = L ? Number(L.n) || 0 : 0;
+    if(pmLastN === undefined) pmLastN = n;   // the page's first score: no step for a ball already there
+    else if(n !== pmLastN){
+      const grew = n > pmLastN;
+      pmLastN = n;
+      pmFresh = grew && L && L.id && P.pmap ? L.id : null;
+      pmFreshAt = performance.now();
+      if(pmFresh && L.byDevice === DEVICE) pmLoad().catch(() => {});   // the drawing ready by the time its step comes
+    }
+    pmStepSoon();
+  };
 
   /* ---------------- the phone's own question: a centred dialog ----------------
      (the laptop's confirm(), a discard, unpairing). Irreversible ones are red;
@@ -2273,6 +2517,7 @@
     if($('dlg').classList.contains('show')) shieldTaps('dlg-bg');
     $('dlg').classList.remove('show'); $('dlg-bg').classList.remove('show');
     if(drop) dropLayer('dlg');
+    pmStepSoon(120);
   }
   function answer(yes, fromBack){
     const y = confirmYes, n = confirmNo;
@@ -2396,9 +2641,11 @@
       + `<text class="wwrim"><textPath href="#wwg-arcr" xlink:href="#wwg-arcr" startOffset="50%" text-anchor="middle">${L ? 'OFF SIDE' : 'LEG SIDE'}</textPath></text>`);
     // the grass: mowing stripes, a lighter square in the middle
     parts.push(`<g clip-path="url(#wwg-clip)"><circle r="100" fill="url(#wwg-og)"/><rect x="-100" y="-100" width="200" height="200" fill="url(#wwg-st)"/><circle r="55" fill="url(#wwg-in)"/></g>`);
+    // the regions (lit when aimed at) and their names: a layer of their own, above the ground
+    const fx = [];
     zones.forEach(z => {
-      parts.push(`<path class="wwz" data-z="${esc(z.id)}" data-d="inner" d="${sector(16, 55, z.a0, z.a1)}"/>`);
-      parts.push(`<path class="wwz" data-z="${esc(z.id)}" data-d="deep" d="${sector(55, 100, z.a0, z.a1)}"/>`);
+      fx.push(`<path class="wwz" data-z="${esc(z.id)}" data-d="inner" d="${sector(16, 55, z.a0, z.a1)}"/>`);
+      fx.push(`<path class="wwz" data-z="${esc(z.id)}" data-d="deep" d="${sector(55, 100, z.a0, z.a1)}"/>`);
     });
     parts.push(`<g stroke="rgba(255,255,255,.13)" stroke-width=".45" pointer-events="none">` + zones.map(z => { const [x0, y0] = pt(16, z.a0), [x1, y1] = pt(100, z.a0); return `<line x1="${f2(x0)}" y1="${f2(y0)}" x2="${f2(x1)}" y2="${f2(y1)}"/>`; }).join('') + `</g>`);
     // the 30-yard ring and the rope
@@ -2423,15 +2670,18 @@
     }
     zones.forEach(z => {
       const m = (z.a0 + z.a1) / 2, [xd, yd] = pt(79, m), [xi, yi] = pt(37, m);
-      parts.push(`<text class="wwl" data-z="${esc(z.id)}" data-d="deep" x="${f2(xd)}" y="${f2(yd)}">${esc(WW_SHORT[z.deep] || z.deep)}</text>`
+      fx.push(`<text class="wwl" data-z="${esc(z.id)}" data-d="deep" x="${f2(xd)}" y="${f2(yd)}">${esc(WW_SHORT[z.deep] || z.deep)}</text>`
         + `<text class="wwl in" data-z="${esc(z.id)}" data-d="inner" x="${f2(xi)}" y="${f2(yi)}">${esc(z.inner)}</text>`);
     });
-    parts.push(`<g class="aim" pointer-events="none"></g>`);
     // the batter, at the top
     parts.push(`<g pointer-events="none"><circle class="wwbat" cx="0" cy="-11.5" r="4.6" fill="rgba(76,141,255,.28)"/><circle cx="0" cy="-11.5" r="2.4" fill="#fff" stroke="#1F6FEB" stroke-width=".9"/></g>`);
     const sig = zones.map(z => z.a0).join(',') + '|' + (it.boundary ? 1 : 0);
     const cls = ((six ? 'six' : it.boundary ? 'four' : '') + (wwHistOn ? '' : ' nohist')).trim();
-    return `<div class="wwbox"><svg id="ww"${cls ? ` class="${cls}"` : ''} viewBox="-112 -112 224 224" data-boundary="${it.boundary ? 1 : 0}" data-hand="${L ? 'L' : 'R'}" data-id="${esc(it.id || '')}" data-sig="${esc(sig)}">${parts.join('')}</svg></div>`;
+    const VB = 'viewBox="-112 -112 224 224"';
+    // on top, the layer the finger works on: it takes the taps, and only its line and label move
+    return `<div class="wwbox${cls ? ' ' + cls : ''}"><svg class="wwg" ${VB} aria-hidden="true">${parts.join('')}</svg>`
+      + `<svg class="wwfx" ${VB} aria-hidden="true">${fx.join('')}</svg><i class="wwping" aria-hidden="true"></i>`
+      + `<svg id="ww"${cls ? ` class="${cls}"` : ''} ${VB} data-boundary="${it.boundary ? 1 : 0}" data-hand="${L ? 'L' : 'R'}" data-id="${esc(it.id || '')}" data-sig="${esc(sig)}"><g class="aim" pointer-events="none"></g></svg></div>`;
   }
   // the heading over the docked wheel: the batter, off whom, what it was worth
   function wwInitials(n){
@@ -2470,14 +2720,14 @@
   }
   // saved: the docked wheel stays up a moment with the shot and "Change"; the
   // next ball, another popup or another tab ends it at once
-  function wwAfter(ms){ const d = $('wwdock'); clearTimeout(wwAfterT); d.classList.add('after'); wwAfterT = setTimeout(wwEndAfter, ms || 3500); }
+  function wwAfter(ms){ const d = $('wwdock'); clearTimeout(wwAfterT); d.classList.add('after'); wwSavedAt = performance.now(); wwAfterT = setTimeout(wwEndAfter, ms || 3500); }
   function wwEndAfter(){ clearTimeout(wwAfterT); wwAfterT = 0; const d = $('wwdock'); if(d && d.classList.contains('after')) d.classList.remove('after'); }
   // the earlier shots: on / off, remembered on this phone
   document.addEventListener('click', (e) => {
     const b = e.target.closest && e.target.closest('[data-ww-hist]'); if(!b) return;
     wwHistOn = !wwHistOn; store.set('crWwHist', wwHistOn ? null : '0');
     document.querySelectorAll('[data-ww-hist]').forEach(x => { x.classList.toggle('on', wwHistOn); x.setAttribute('aria-pressed', String(wwHistOn)); });
-    document.querySelectorAll('svg#ww').forEach(s => s.classList.toggle('nohist', !wwHistOn));
+    document.querySelectorAll('svg#ww').forEach(s => { s.classList.toggle('nohist', !wwHistOn); if(s.parentNode && s.parentNode.classList) s.parentNode.classList.toggle('nohist', !wwHistOn); });
     vibrate(5);
   });
 
@@ -2499,7 +2749,9 @@
       svg.dataset.openAt = String(performance.now());
       svg.classList.remove('done');
       const g = svg.querySelector('.aim'); if(g) g.innerHTML = '';
-      svg.querySelectorAll('.wwz.hot').forEach(p => p.classList.remove('hot'));
+      const box = wwBoxOf(svg);
+      box.querySelectorAll('.wwz.hot, .wwl.hot').forEach(p => p.classList.remove('hot'));
+      box.classList.remove('aiming', 'picked'); svg.classList.remove('aiming', 'picked');
       wwShown(svg);
     });
   }
@@ -2523,31 +2775,34 @@
   const WW_POP = 'cubic-bezier(.2,1.5,.4,1)', WW_OUT = 'cubic-bezier(.16,1,.3,1)';
   function wwAnim(el, kf, o){ if(WW_RM || !el || typeof el.animate !== 'function') return null; try{ return el.animate(kf, o); }catch(e){ return null; } }
   function wwLen(el){ try{ const n = el.getTotalLength(); if(n > 0) return n; }catch(e){} return 0; }
-  const wwSet = (el, o) => { for(const k in o) el.setAttribute(k, o[k]); };
+  const wwSet = (el, o) => { const c = el._wa || (el._wa = {}); for(const k in o){ const v = String(o[k]); if(c[k] !== v){ c[k] = v; el.setAttribute(k, v); } } };
+  const wwText = (el, t) => { if(el.textContent !== t) el.textContent = t; };
+  const wwBoxOf = (svg) => (svg.parentNode && svg.parentNode.classList && svg.parentNode.classList.contains('wwbox') ? svg.parentNode : svg);
   function wwLayer(svg){
     const g = svg.querySelector('.aim'); if(!g) return null;
     if(g._l && g._l.l.parentNode === g) return g._l;
+    // the finger's rings and the label are drawn once around (0, 0) and moved
+    // by one translate on their group: the label's text is never laid out
+    // again as the finger moves, only when the spot's name changes
     g.innerHTML = '<path class="aim-s"/><path class="aim-l"/><circle class="aim-r r1"/><circle class="aim-r r2"/><circle class="aim-rp" r="3"/><circle class="aim-b"/>'
-      + '<g class="aim-n"><circle r="7"/><text></text></g><circle class="aim-f2" r="15.5"/><circle class="aim-f" r="11"/>'
-      + '<g class="aim-c"><rect class="cb" height="22" rx="6"/><path class="tip"/><rect class="tc" width="8" height="2"/><text class="t1"></text><text class="t2"></text></g>';
+      + '<g class="aim-n"><circle r="7"/><text></text></g><g class="aim-fp"><circle class="aim-f2" r="15.5" cx="0" cy="0"/><circle class="aim-f" r="11" cx="0" cy="0"/></g>'
+      + '<g class="aim-cp"><g class="aim-c"><rect class="cb" height="22" rx="6" y="-11"/><path class="tip"/><rect class="tc" width="8" height="2"/><text class="t1" x="0" y="-3"></text><text class="t2" x="0" y="5.6"></text></g></g>';
     const q = (sel) => g.querySelector(sel);
     g._l = { g, s: q('.aim-s'), l: q('.aim-l'), r1: q('.r1'), r2: q('.r2'), rp: q('.aim-rp'), b: q('.aim-b'), n: q('.aim-n'), nc: q('.aim-n circle'), nt: q('.aim-n text'),
-      f: q('.aim-f'), f2: q('.aim-f2'), c: q('.aim-c'), cb: q('.aim-c .cb'), tip: q('.aim-c .tip'), tc: q('.aim-c .tc'), t1: q('.aim-c .t1'), t2: q('.aim-c .t2'), key: '', fades: [] };
+      fp: q('.aim-fp'), f: q('.aim-f'), f2: q('.aim-f2'), cp: q('.aim-cp'), c: q('.aim-c'), cb: q('.aim-c .cb'), tip: q('.aim-c .tip'), tc: q('.aim-c .tc'), t1: q('.aim-c .t1'), t2: q('.aim-c .t2'), key: '', fades: [] };
     return g._l;
   }
   // the field's opening: the names and the rim come up, this batter's earlier shots run out from the bat
+  // Only opacity and transform of whole layers move here: the phone's GPU plays
+  // them, and the wheel takes a tap from its first frame without a stutter.
   function wwEnter(svg){
     if(WW_RM) return;
-    wwAnim(svg, [{ opacity: .35 }, { opacity: 1 }], { duration: 200, easing: 'ease-out' });
-    svg.querySelectorAll('.wwl').forEach((t, i) => wwAnim(t, [{ opacity: 0, transform: 'translateY(2.5px)' }, { opacity: 1, transform: 'none' }], { duration: 320, delay: 50 + i * 14, easing: WW_OUT, fill: 'backwards' }));
-    svg.querySelectorAll('.wwrim').forEach(t => wwAnim(t, [{ opacity: 0 }, { opacity: 1 }], { duration: 400, delay: 120, easing: 'ease-out', fill: 'backwards' }));
-    svg.querySelectorAll('.wwh line').forEach((p, i) => {
-      const n = wwLen(p) || Math.hypot(p.x2.baseVal.value - p.x1.baseVal.value, p.y2.baseVal.value - p.y1.baseVal.value);
-      if(n) wwAnim(p, [{ strokeDasharray: `${n}`, strokeDashoffset: n }, { strokeDasharray: `${n}`, strokeDashoffset: 0 }], { duration: 420, delay: 160 + i * 45, easing: WW_OUT, fill: 'backwards' });
-    });
-    svg.querySelectorAll('.wwh path').forEach((p, i) => wwAnim(p, [{ opacity: 0 }, { opacity: 1 }], { duration: 380, delay: 160 + i * 45, easing: 'ease-out', fill: 'backwards' }));
-    svg.querySelectorAll('.wwh circle').forEach((c, i) => wwAnim(c, [{ transform: 'scale(0)' }, { transform: 'scale(1)' }], { duration: 260, delay: 420 + i * 45, easing: WW_POP, fill: 'backwards' }));
-    const h = svg.querySelector('.wwbat'); if(h) wwAnim(h, [{ transform: 'scale(1)', opacity: 1 }, { transform: 'scale(2.4)', opacity: 0 }], { duration: 900, iterations: 2, easing: 'ease-out' });
+    const box = wwBoxOf(svg);
+    wwAnim(box, [{ opacity: 0, transform: 'scale(.96)' }, { opacity: 1, transform: 'none' }], { duration: 300, easing: WW_OUT });
+    const fx = box.querySelector('.wwfx');
+    if(fx) wwAnim(fx, [{ opacity: 0 }, { opacity: 1 }], { duration: 260, delay: 90, easing: 'ease-out', fill: 'backwards' });
+    const h = box.querySelector('.wwping');
+    if(h) wwAnim(h, [{ transform: 'scale(1)', opacity: .9 }, { transform: 'scale(2.6)', opacity: 0 }], { duration: 900, delay: 150, iterations: 2, easing: 'ease-out' });
     // docked: the batter's badge and the runs pop in over the wheel
     const dk = svg.closest('#wwdock');
     if(dk) dk.querySelectorAll('.wwd-av, .wwd-runs').forEach((el, i) => wwAnim(el, [{ transform: 'scale(.55)', opacity: 0 }, { transform: 'none', opacity: 1 }], { duration: 380, delay: 40 + i * 70, easing: WW_POP, fill: 'backwards' }));
@@ -2562,17 +2817,27 @@
   }
   // the batter's hand changed: the mirrored names cross-fade in
   function wwRelabel(svg){
-    svg.querySelectorAll('.wwl, .wwrim').forEach((t, i) => wwAnim(t, [{ opacity: 0 }, { opacity: 1 }], { duration: 260, delay: i * 8, easing: 'ease-out', fill: 'backwards' }));
+    const fx = wwBoxOf(svg).querySelector('.wwfx');
+    if(fx) wwAnim(fx, [{ opacity: 0 }, { opacity: 1 }], { duration: 240, easing: 'ease-out' });
   }
   // a "4" / "6" mark beside where the ball reached the rope
   function wwMarkAt(ang){ const a = ang + .16; return [r1(86 * Math.sin(a)), r1(-86 * Math.cos(a))]; }
   function wwDraw(svg, x, y, hit, final){
-    svg.querySelectorAll('.wwz, .wwl').forEach(p => p.classList.toggle('hot', !!hit && p.dataset.z === hit.z.id && p.dataset.d === hit.depth));
-    svg.classList.toggle('aiming', !!hit && !final);
-    svg.classList.toggle('picked', !!hit && !!final);
     const L = wwLayer(svg); if(!L) return;
-    L.fades.forEach(a => { try{ a.cancel(); }catch(e){} }); L.fades = [];
-    if(!hit){ L.g.setAttribute('class', 'aim'); L.key = ''; return; }
+    // the region, the names' dimming and the line under the wheel: only when they change (not at every move)
+    const zk = (hit ? hit.z.id + '/' + hit.depth : '') + (hit ? (final ? '!' : '~') : '');
+    const box = wwBoxOf(svg);
+    // (a redraw of the dock under the finger puts the classes back as the page wrote them: then redo them)
+    const stale = hit ? !box.classList.contains(final ? 'picked' : 'aiming') : (box.classList.contains('aiming') || box.classList.contains('picked'));
+    const zoneChanged = L.zk !== zk || stale;
+    if(zoneChanged){
+      L.zk = zk;
+      box.querySelectorAll('.wwz.hot, .wwl.hot').forEach(p => { if(!hit || p.dataset.z !== hit.z.id || p.dataset.d !== hit.depth) p.classList.remove('hot'); });
+      if(hit) box.querySelectorAll(`.wwz[data-d="${hit.depth}"], .wwl[data-d="${hit.depth}"]`).forEach(p => { if(p.dataset.z === hit.z.id) p.classList.add('hot'); });
+      [svg, box].forEach(el => { el.classList.toggle('aiming', !!hit && !final); el.classList.toggle('picked', !!hit && !!final); });
+    }
+    if(L.fades.length){ L.fades.forEach(a => { try{ a.cancel(); }catch(e){} }); L.fades = []; }
+    if(!hit){ if(L.gc !== 'aim'){ L.gc = 'aim'; L.g.setAttribute('class', 'aim'); } L.key = ''; return; }
     const boundary = svg.dataset.boundary === '1';
     const kind = svg.classList.contains('six') ? 'six' : boundary ? 'four' : 'run';
     const ang = Math.atan2(x, -y);
@@ -2596,16 +2861,17 @@
       wwSet(L.r2, { cx: end[0], cy: end[1], r: 4.6, stroke: '#93C5FD', 'stroke-opacity': .7 });
     }
     wwSet(L.b, { cx: tipPt[0], cy: tipPt[1], r: final ? 3 : 2.7 });
-    L.b.style.stroke = kind === 'six' ? '#5B21B6' : '';
+    const bs = kind === 'six' ? '#5B21B6' : '';
+    if(L.b.style.stroke !== bs) L.b.style.stroke = bs;
     wwSet(L.rp, { cx: tipPt[0], cy: tipPt[1] });
     if(kind !== 'run'){
       const [mx, my] = wwMarkAt(ang);
       wwSet(L.nc, { cx: mx, cy: my, fill: kind === 'six' ? '#7C5BD6' : '#1F6FEB' });
-      wwSet(L.nt, { x: mx, y: r1(my + .3) }); L.nt.textContent = kind === 'six' ? '6' : '4';
+      wwSet(L.nt, { x: mx, y: r1(my + .3) }); wwText(L.nt, kind === 'six' ? '6' : '4');
     }
     // the finger on the glass, and the spot's name above it (never under the finger)
     const fx = r1(x), fy = r1(y);
-    wwSet(L.f, { cx: fx, cy: fy }); wwSet(L.f2, { cx: fx, cy: fy });
+    wwSet(L.fp, { transform: `translate(${fx} ${fy})` });
     const side = Math.abs(x) < 3 ? 'STRAIGHT' : ((x < 0) !== (svg.dataset.hand === 'L') ? 'OFF SIDE' : 'LEG SIDE');
     const name = String(hit.label || '').toUpperCase();
     const sub = side + ' · ' + (kind === 'six' ? 'SIX' : kind === 'four' ? 'BOUNDARY' : hit.depth === 'deep' ? 'DEEP' : 'INFIELD');
@@ -2613,13 +2879,18 @@
     const below = fy - 41 < -108;
     const cy = below ? fy + 30 : fy - 30;
     const cx = r1(Math.max(-108 + w / 2, Math.min(108 - w / 2, fx)));
-    wwSet(L.cb, { x: r1(cx - w / 2), y: r1(cy - 11), width: r1(w) });
-    wwSet(L.tip, { d: below ? `M${r1(fx - 3.4)} ${r1(cy - 11)}L${fx} ${r1(cy - 15)}L${r1(fx + 3.4)} ${r1(cy - 11)}Z` : `M${r1(fx - 3.4)} ${r1(cy + 11)}L${fx} ${r1(cy + 15)}L${r1(fx + 3.4)} ${r1(cy + 11)}Z` });
-    wwSet(L.tc, { x: r1(fx - 4), y: r1(below ? cy - 11.9 : cy + 9.9) });
-    wwSet(L.t1, { x: cx, y: r1(cy - 3) }); L.t1.textContent = name;
-    wwSet(L.t2, { x: cx, y: r1(cy + 5.6) }); L.t2.textContent = sub;
-    L.c.style.transformOrigin = below ? '50% 0%' : '50% 100%';
-    L.g.setAttribute('class', `aim on ${kind}${final ? ' final' : ''}`);
+    // the label: its box and words set only when they change; the whole label is then moved by one translate
+    const dx = r1(fx - cx);   // where the tip points, from the label's middle (0 unless the label is held in at an edge)
+    wwSet(L.cp, { transform: `translate(${cx} ${r1(cy)})` });
+    wwSet(L.cb, { x: r1(-w / 2), width: r1(w) });
+    wwSet(L.tip, { d: below ? `M${r1(dx - 3.4)} -11L${dx} -15L${r1(dx + 3.4)} -11Z` : `M${r1(dx - 3.4)} 11L${dx} 15L${r1(dx + 3.4)} 11Z` });
+    wwSet(L.tc, { x: r1(dx - 4), y: below ? -11.9 : 9.9 });
+    wwText(L.t1, name);
+    wwText(L.t2, sub);
+    const org = below ? '50% 0%' : '50% 100%';
+    if(L.org !== org){ L.org = org; L.c.style.transformOrigin = org; }
+    const gc = `aim on ${kind}${final ? ' final' : ''}`;
+    if(L.gc !== gc){ L.gc = gc; L.g.setAttribute('class', gc); }
     const key = hit.z.id + '/' + hit.depth;
     if(!final){
       if(!L.key){
@@ -2650,12 +2921,13 @@
       }
       L.key = '';
     }
-    if(svg.closest('#wwdock')) wwFoot(final ? '' : 'aim', final ? `📍 <b>${esc(hit.label)}</b> — saving…` : `<b>${esc(hit.label)}</b> · lift to save`);
+    if(zoneChanged && svg.closest('#wwdock')) wwFoot(final ? '' : 'aim', final ? `📍 <b>${esc(hit.label)}</b> — saving…` : `<b>${esc(hit.label)}</b> · lift to save`);
   }
-  function wwPoint(svg, e){
-    const r = svg.getBoundingClientRect();
+  function wwPoint(svg, e, rc){
+    const r = rc || svg.getBoundingClientRect();
     if(!r.width || !r.height) return null;
-    return [((e.clientX - r.left) / r.width) * 224 - 112, ((e.clientY - r.top) / r.height) * 224 - 112];
+    const sz = Math.min(r.width, r.height), ox = r.left + (r.width - sz) / 2, oy = r.top + (r.height - sz) / 2;
+    return [((e.clientX - ox) / sz) * 224 - 112, ((e.clientY - oy) / sz) * 224 - 112];
   }
   document.addEventListener('pointerdown', (e) => {
     const svg = e.target.closest && e.target.closest('svg#ww');
@@ -2673,19 +2945,35 @@
     }
     e.preventDefault();
     try{ svg.setPointerCapture(e.pointerId); }catch(err){}
-    const p = wwPoint(svg, e); if(!p) return;
-    aim = { svg, pid: e.pointerId, x: p[0], y: p[1], hit: wwHit(p[0], p[1]) };
+    const rc = svg.getBoundingClientRect();
+    const p = wwPoint(svg, e, rc); if(!p) return;
+    aim = { svg, rc, pid: e.pointerId, x: p[0], y: p[1], hit: wwHit(p[0], p[1]) };
     wwDraw(svg, aim.x, aim.y, aim.hit, false);
   }, { passive: false });
+  // a move is drawn once per frame, with the newest point (a phone can send two or more a frame)
+  let aimRaf = 0, aimEv = null;
+  const aimStop = () => { if(aimRaf){ cancelAnimationFrame(aimRaf); aimRaf = 0; } aimEv = null; };
   document.addEventListener('pointermove', (e) => {
     if(!aim || e.pointerId !== aim.pid) return;
-    const p = wwPoint(aim.svg, e); if(!p) return;
-    aim.x = p[0]; aim.y = p[1]; aim.hit = wwHit(p[0], p[1]);
-    wwDraw(aim.svg, aim.x, aim.y, aim.hit, false);
-  });
-  document.addEventListener('pointercancel', (e) => { if(aim && e.pointerId === aim.pid){ wwDraw(aim.svg, 0, 0, null); aim = null; } });
+    aimEv = { clientX: e.clientX, clientY: e.clientY };
+    if(aimRaf) return;
+    aimRaf = requestAnimationFrame(() => {
+      aimRaf = 0;
+      const ev = aimEv; aimEv = null;
+      if(!aim || !ev) return;
+      // measured at the start of the frame, before anything is written: no forced layout, and right
+      // even while the wheel is still settling from its opening
+      aim.rc = aim.svg.getBoundingClientRect();
+      const p = wwPoint(aim.svg, ev, aim.rc); if(!p) return;
+      if(Math.abs(p[0] - aim.x) < .25 && Math.abs(p[1] - aim.y) < .25) return;
+      aim.x = p[0]; aim.y = p[1]; aim.hit = wwHit(p[0], p[1]);
+      wwDraw(aim.svg, aim.x, aim.y, aim.hit, false);
+    });
+  }, { passive: true });
+  document.addEventListener('pointercancel', (e) => { if(aim && e.pointerId === aim.pid){ aimStop(); wwDraw(aim.svg, 0, 0, null); aim = null; } });
   document.addEventListener('pointerup', (e) => {
     if(!aim || e.pointerId !== aim.pid) return;
+    aimStop();
     const a = aim; aim = null;
     const p = wwPoint(a.svg, e); if(p){ a.x = p[0]; a.y = p[1]; a.hit = wwHit(p[0], p[1]); }
     if(!a.hit){
@@ -3182,7 +3470,10 @@
     box.innerHTML = rows.map(r => `<span>${esc(r[0]).replace(/^ {2}/, '&nbsp;&nbsp;↳ ')}</span><span>${r[1]}</span>`).join('');
   }
   // for support / tests: what this phone measured and holds
-  window.__crPhone = { diag, queue, state: () => connState(), device: DEVICE, next: true, press: () => pressShown, op: () => opOf() };
+  window.__crPhone = { diag, queue, state: () => connState(), device: DEVICE, next: true, press: () => pressShown, op: () => opOf(),
+    pitchStep: () => ({ step: pmStep ? { id: pmStep.id, at: pmStep.at, room: pmStep.room } : null, fresh: pmFresh, asked: [...pmAsked], modal: P.modal ? P.modal.id : null, sheet: sheetMode,
+      room: dockRect(), padTop: Math.round(padTop()), scroll: $('v-score').scrollTop,
+      last: P.score && P.score.last ? { id: P.score.last.id, n: P.score.last.n, mine: P.score.last.byDevice === DEVICE } : null, map: P.pmap ? pmBalls().map(b => b.id.slice(0, 6) + (b.mark ? '✓' : '')) : null }) };
   $('conn').addEventListener('click', () => { go('match'); setTimeout(() => { const d = $('diag'); if(d) d.scrollIntoView({ behavior: 'smooth', block: 'start' }); }, 60); });
   setInterval(() => { if(tab === 'match') renderDiag(); }, 3000);
 

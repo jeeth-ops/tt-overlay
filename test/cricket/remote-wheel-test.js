@@ -97,7 +97,8 @@ function ok(name, cond, info){
   await press(-70, 20);
   const aim = await Ph.evaluate(() => {
     const s = document.querySelector('#wwdock svg#ww');
-    const hot = [...s.querySelectorAll('.wwz.hot')].map(p => p.dataset.z + '/' + p.dataset.d);
+    // (the wheel is layers: the lit region is on the one under the finger's layer)
+    const hot = [...s.parentNode.querySelectorAll('.wwz.hot')].map(p => p.dataset.z + '/' + p.dataset.d);
     return { cls: s.getAttribute('class') || '', hot, t1: (s.querySelector('.aim-c .t1') || {}).textContent, t2: (s.querySelector('.aim-c .t2') || {}).textContent,
       line: !!s.querySelector('.aim-l.run'), finger: !!s.querySelector('.aim-f') };
   });
@@ -107,7 +108,8 @@ function ok(name, cond, info){
   const f1 = await foot();
   ok('the line under it: "Deep cover · lift to save"', /\baim\b/.test(f1.cls) && /Deep cover/.test(f1.text) && /lift to save/.test(f1.text), f1);
   await shot('2-aiming');
-  await Ph.mouse.move(...(await at(-30, 30)));
+  // (-32, 28): inside cover, clear of its edge with mid-off at 225° — (-30, 30) sat exactly on that line
+  await Ph.mouse.move(...(await at(-32, 28)));
   await sleep(80);
   const re = await Ph.evaluate(() => [...document.querySelectorAll('#wwdock .wwz.hot')].map(p => p.dataset.z + '/' + p.dataset.d));
   ok('sliding re-aims (now inner: cover)', JSON.stringify(re) === JSON.stringify(['cover/inner']), re);

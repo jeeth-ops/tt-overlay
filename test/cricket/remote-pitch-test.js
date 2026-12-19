@@ -69,6 +69,12 @@ function ok(name, cond, info){
       chips: [...document.querySelectorAll('#pms-balls [data-pm-ball]')].map(b => b.textContent + (b.classList.contains('on') ? '*' : '') + (b.classList.contains('mk') ? '✓' : '')),
       ft: !!(document.querySelector('#sheet-body [data-pm="ft"]') || {}).disabled, clear: !!(document.querySelector('#sheet-body [data-pm="clear"]') || {}).disabled };
   });
+  // the pitch as a step after a ball from the phone: docked where the wheel goes, above the keys
+  const pdock = () => Ph.evaluate(() => {
+    const d = document.getElementById('pmdock'), pad = document.getElementById('pad').getBoundingClientRect(), r = d.getBoundingClientRect(), em = d.querySelector('.wwd-t small em');
+    return { show: d.classList.contains('show'), over: em ? em.textContent : '', above: r.bottom <= pad.top + 1, pitch: !!d.querySelector('.pms-pitch svg.pmap-svg'),
+      btns: [...d.querySelectorAll('.pmd-foot button')].map(b => b.textContent).join('|') };
+  });
   const isPitchSheet = async () => { const s = await sheet(); return s.open && /Where did it pitch/.test(s.title); };
   const press = () => Ph.evaluate(() => (document.getElementById('press') || {}).textContent || '');
   // the sheet slides up (.32 s): a point is taken only once it has stopped —
@@ -168,9 +174,23 @@ function ok(name, cond, info){
   await shot('row-done');
 
   // ---------------------------------------------------------------- older balls
-  console.log('\n— an older ball, Full toss, Clear');
+  console.log('\n— a ball from the phone: its pitch comes up by itself');
   const b2 = await phoneBall('0');
+  const st2 = await until(async () => { const d = await pdock(); return d.show && d.pitch ? d : null; }, 6000, 40);
+  ok('the pitch comes up by itself after the ball, above the keys (0.2)', !!st2 && st2.over === '0.2' && st2.above, st2 || [await pdock(), await Ph.evaluate(() => window.__crPhone.pitchStep()), await Ph.evaluate(() => ({ last: null })), await R.phoneView(), await R.laptopOpen()]);
+  ok('…with “Full toss” and “Skip”', !!st2 && st2.btns === 'Full toss|Skip', st2);
+  await sleep(350); await shot('step-dock');
+  ok('…the sheet stays shut (the keys are free)', !(await sheet()).open);
   const b3 = await phoneBall('4');
+  const st3 = await until(async () => { const d = await pdock(); return d.show && d.over === '0.3' ? d : null; }, 6000, 40);
+  ok('the next ball scored while it is up: 0.2 is let go, the pitch of 0.3 comes up', !!st3 && !(await byId(b2.id)).pitch, st3 || [await pdock(), await Ph.evaluate(() => window.__crPhone.pitchStep()), await R.phoneView(), await R.laptopOpen()]);
+  await Ph.tap('#pmdock [data-pm="done"]');
+  await until(async () => !(await pdock()).show, 3000, 40);
+  ok('Skip: it goes, nothing saved on 0.3', !(await pdock()).show && !(await byId(b3.id)).pitch);
+  await sleep(700);
+  ok('…and it is not asked again', !(await pdock()).show && !(await sheet()).open);
+
+  console.log('\n— an older ball, Full toss, Clear');
   await until(async () => /^0\.3 · tap to mark/.test((await row()).text), 4000, 40);
   ok('a new ball: the row moves on to it (“0.3 · tap to mark …”)', /^0\.3 · tap to mark where it pitched$/.test((await row()).text), await row());
   await openSheet();
@@ -253,7 +273,7 @@ function ok(name, cond, info){
   const dockBtn = () => Ph.evaluate(() => {
     const b = document.querySelector('#wwdock.show .wwd-pm, #wwdock.after .wwd-pm'); if(!b) return null;
     const r = b.getBoundingClientRect(), el = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2);
-    return { text: b.textContent, id: b.dataset.pmOpen, top: !!el && !!el.closest('.wwd-pm') };
+    return { text: b.textContent, id: b.dataset.pmOpen, top: !!el && !!el.closest('.wwd-pm'), over: el && !el.closest('.wwd-pm') ? (el.id || el.className || el.tagName) + ' in ' + ((el.closest('[id]') || {}).id || '') : '' };
   });
   const db = await until(dockBtn, 4000, 40);
   ok('a run: the wheel docks over the score card, with its own “🎯 Pitch” for that ball', dockUp && db && db.text === '🎯 Pitch' && db.id === b5.id && db.top, { dockUp, db });
