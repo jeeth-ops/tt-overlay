@@ -5,8 +5,10 @@
 // look as they always have; this checks how they come and go:
 //   1. the rotation, and each card painted from the payload frozen at the
 //      over's end (a new bowler on the bar meanwhile changes nothing)
-//   2. the bar leaves first and the card comes in on its last fade; the card
-//      is mostly gone before the bar comes back — never both on screen
+//   2. the bar leaves first and the card comes in on its last fade, behind a
+//      band that sweeps across its place (and takes it away again); the card
+//      is gone before the bar comes back — never both on screen, and never
+//      a half-faded, empty card
 //   3. exactly 4 s of full card between its entrance and its exit
 //   4. a duplicate delivery is ignored; a newer over supersedes cleanly
 //   5. only transform and opacity are animated (no clip-path: without a GPU,
@@ -128,6 +130,9 @@ async function main(){
   ok('…the card starts in only as the bar has (all but) gone', cardIn && barGone && cardIn[0] >= barGone[0] - 120, { cardIn, barGone });
   const peak = fr.findIndex(f => f[2] > 0.99), cardGone = [...fr].reverse().find(f => f[2] > 0.02), barBack = fr.slice(peak).find(f => f[1] > 0.02);
   ok('…and the bar starts back only as the card is (all but) gone', cardGone && barBack && barBack[0] >= cardGone[0] - 120, { cardGone, barBack });
+  const pale = fr.filter(f => f[2] > 0.05 && f[2] < 0.95);
+  ok(`…the card comes and goes behind the band, whole — never a half-faded, empty box (${pale.length} frames)`, pale.length === 0, pale.slice(0, 5));
+  ok('…and the band is off the screen once it is over', await ev(() => getComputedStyle(document.getElementById('cycle-sweep')).display === 'none'));
   eq('…then the bar is back and the card is gone', [await ev(() => hasEntered), await shown()], [true, []]);
 
   await send(over({ overNumber: 9 }));
