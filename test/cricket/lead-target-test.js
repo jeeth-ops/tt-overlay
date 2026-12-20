@@ -161,13 +161,18 @@ async function main(){
   console.log('\n=== 4. Custom, multiple innings ON ===');
   newMatch('Custom', 'A', `state.customOvers = 2; state.oversPerInnings = 2;`);
   eq('4 the switch shows for Custom only', P.E(`document.getElementById('ms-multi-row').hidden`), false);
+  eq('4 …free to use in a new match (no lock note)', [P.E(`document.getElementById('ms-multi-innings').disabled`), P.E(`document.getElementById('ms-multi-note').hidden`)], [false, true]);
   P.E(`const c = document.getElementById('ms-multi-innings'); c.checked = true; c.dispatchEvent(new Event('change'));`);
   eq('4 on: 4 innings, declare and draw shown, no Super Over', [P.E('isMultiInnings()'), P.E('matchRules().inningsCount'), P.E(`document.getElementById('declare-btn').style.display`), P.E(`document.getElementById('draw-btn').style.display`), P.E('matchRules().superOverEnabled')], [true, 4, 'block', 'block', false]);
   open('A', 'X'); runs(30); dots(12);
   eq('4 1st innings ends on its 2 overs', P.E('isInningsOver()'), true);
   next(); open('B', 'Y');
   eq('4 2nd innings: no target, Tigers trail by 30', [tgtOf(sit()), leadOf(sit())], [null, ['B', 'TRAIL', 30]]);
+  P.E(`renderMatchSetup()`);
   eq('4 the switch is locked after the 1st innings', P.E(`document.getElementById('ms-multi-innings').disabled`), true);
+  eq('4 …and says so under it (a locked switch used to look like a working one and just not move)', P.E(`!document.getElementById('ms-multi-note').hidden && /past its 1st innings/.test(document.getElementById('ms-multi-note').textContent)`), true);
+  P.E(`window.__t = []; const t0 = toast; toast = function(m){ window.__t.push(m); return t0.apply(this, arguments); }; document.querySelector('#ms-multi-row .switch').dispatchEvent(new Event('click', { bubbles: true })); toast = t0;`);
+  eq('4 …a tap on it says why it will not move', P.E(`window.__t.some(m => /past its 1st innings/.test(m))`), true);
   P.E(`const c = document.getElementById('ms-multi-innings'); c.checked = false; c.dispatchEvent(new Event('change'));`);
   eq('4 …and a change is refused', P.E('state.customMultiInnings'), true);
   runs(18); declare();
