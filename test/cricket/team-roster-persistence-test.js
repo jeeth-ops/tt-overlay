@@ -209,7 +209,7 @@ const rec = (matchId, savedAt, teamA, squadA, teamB, squadB) => ({ ownerUid: OWN
   const savedTeam = await teamsCol.findOne({ ownerUid: OWNER, nameKey: 'panel kings' });
   eq('💾 Save Team → the team is saved with all 3 players and their ids', savedTeam ? [savedTeam.players.map(p => p.id), savedTeam.rev, P.E(`state.teamA.teamId`) === savedTeam.teamId] : null, [ids1, 1, true]);
   eq('…the squad says "saved", and the toast came after the server\'s answer', [P.$('#squadA-save-status').textContent, toasts(P, /^✅ Panel Kings saved — 3 players/).length], ['✓ Saved team · 3 players with their Player IDs', 1]);
-  P.E(`state.teamA.players[2].isXI = false; renderRosterControls();`);
+  P.E(`state.teamA.players[2].isXI = !(state.teamA.players[2].isXI !== false); renderRosterControls();`);   // (its Playing XI tick turned the other way)
   eq('a change after saving: "changes not saved" until Save Team', P.$('#squadA-save-status').textContent, '● Changes not saved to the team yet');
   P.E(`state.teamA.players[2].isXI = true; renderRosterControls();`);
   const playersBefore = (await players.find({ ownerUid: OWNER }).toArray()).length;

@@ -737,6 +737,12 @@
   }
   .squad-player-row .remove-player-btn:hover{ color:#f87171; background:rgba(239,68,68,.12); border-color:rgba(239,68,68,.32); }
 
+  /* ✅ selection: SELECTED x / y PLAYERS, with Select all / Deselect all */
+  .squad-sel-row{ display:flex; align-items:center; gap:6px; flex-wrap:wrap; margin:0 0 8px; }
+  .squad-sel-n{ margin-right:auto; font-size:11px; font-weight:800; letter-spacing:.7px; color:var(--text-dim); font-variant-numeric:tabular-nums; }
+  .squad-sel-n.none{ color:#fbbf24; }
+  .squad-sel-btn{ padding:4px 10px; font-size:10.5px; font-weight:800; letter-spacing:.6px; border-radius:99px; }
+  html[data-theme="light"] .squad-sel-n.none{ color:#b45309; }
   /* running count: in the Playing XI · on the bench · in the squad */
   .squad-tally{ display:flex; flex-wrap:wrap; gap:6px; margin-top:10px; }
   .squad-tally span{ display:inline-flex; align-items:center; gap:6px; padding:5px 10px; border-radius:99px; font-size:11px; font-weight:700; color:var(--text-dim); background:var(--panel); border:1px solid var(--border); }
@@ -2958,6 +2964,11 @@
         </div>
       </div>
       <div class="squad-list-headrow"><span>XI</span><span title="Player photo">📷</span><span>Player name</span><span></span><span>Player ID</span><span></span></div>
+      <div class="squad-sel-row" data-squad-sel="A">
+        <span class="squad-sel-n" id="squadA-sel-n" role="status" aria-live="polite">SELECTED: 0 / 0 PLAYERS</span>
+        <button type="button" class="small ghost squad-sel-btn" data-sel-all="A" title="Tick every player of this squad (the Playing XI graphic shows the ticked players, in this order)">SELECT ALL</button>
+        <button type="button" class="small ghost squad-sel-btn" data-sel-none="A" title="Untick every player of this squad">DESELECT ALL</button>
+      </div>
       <div id="squadA-list" class="squad-list"></div>
       <div class="squad-tally" aria-hidden="true"><span class="t-xi"></span><span class="t-bench"></span><span class="t-all"></span></div>
       <div class="squad-roles-row">
@@ -2986,6 +2997,11 @@
         </div>
       </div>
       <div class="squad-list-headrow"><span>XI</span><span title="Player photo">📷</span><span>Player name</span><span></span><span>Player ID</span><span></span></div>
+      <div class="squad-sel-row" data-squad-sel="B">
+        <span class="squad-sel-n" id="squadB-sel-n" role="status" aria-live="polite">SELECTED: 0 / 0 PLAYERS</span>
+        <button type="button" class="small ghost squad-sel-btn" data-sel-all="B" title="Tick every player of this squad (the Playing XI graphic shows the ticked players, in this order)">SELECT ALL</button>
+        <button type="button" class="small ghost squad-sel-btn" data-sel-none="B" title="Untick every player of this squad">DESELECT ALL</button>
+      </div>
       <div id="squadB-list" class="squad-list"></div>
       <div class="squad-tally" aria-hidden="true"><span class="t-xi"></span><span class="t-bench"></span><span class="t-all"></span></div>
       <div class="squad-roles-row">
@@ -13544,6 +13560,13 @@ function genMatchRoomId(){
 }
 function teamObj(key){ return key === 'A' ? state.teamA : state.teamB; }
 function rosterPlayers(key){ return teamObj(key).players || []; }
+// 🏏 In the Playing XI, for the scoring pickers (fielders, the next batter,
+// a ball's bowler, the cards' "yet to bat"): the ticked players — or, while
+// no one in that squad is ticked at all, the whole squad, as it was before a
+// new player started unticked. (The squad graphic never falls back like
+// this: it sends only ticked players — see bcgLineup.)
+function xiChosen(key){ return rosterPlayers(key).some(p => p && p.isXI !== false); }
+function inPlayingXI(key, p){ return !!p && (p.isXI !== false || !xiChosen(key)); }
 function findPlayerById(key, id){
   if(!id) return null;
   return rosterPlayers(key).find(p => p.id === id) || null;
@@ -17662,7 +17685,7 @@ function bcgInfo(){
 // The innings a match of this format can have, and which have been played.
 function bcgInningsList(){
   const played = matchInningsList();
-  const count = Math.max((FORMAT_RULES[state.format] || FORMAT_RULES.T20).inningsCount || 2, ...played.map(e => e.no));
+  const count = Math.max(matchRules().inningsCount || 2, ...played.map(e => e.no));
   return Array.from({ length: Math.min(4, count) }, (_, i) => ({ no: i + 1, entry: played.find(e => e.no === i + 1) || null }));
 }
 // the innings a scorecard shows: the one picked, else the live one
@@ -18200,6 +18223,7 @@ function renderSquadList(key){
     xiCb.addEventListener('change', () => {
       p.isXI = xiCb.checked;
       if(xiCb.checked && p.impactSub && !p.impactIn) p.impactSub = false; // into the XI → no longer a substitute
+      renderSquadSelCount(key);
       renderRosterControls();
       pushState(true);
     });
@@ -18264,7 +18288,47 @@ function renderSquadList(key){
     list.appendChild(row);
   });
 }
+/* ✅ SQUAD SELECTION — who the Playing XI graphic shows is each player's own
+   tick (p.isXI, on the player's record, found by their permanent Player ID —
+   never by a position in the list), so adding, renaming or removing one
+   player never changes anyone else's. A player newly added (+ Add, Import
+   from List, the team editor) starts UNSELECTED; Select all / Deselect all
+   change the whole squad at once. The graphic sends the ticked players in
+   the squad's order, and with nobody ticked it says so instead of going on
+   air with the whole squad. */
+function squadSelectable(p){ return !!(p && String(p.name || '').trim()) && !p.impactIn && !p.impactOut; }
+function renderSquadSelCount(key){
+  const el = document.getElementById(`squad${key}-sel-n`);
+  if(!el) return;
+  const ps = rosterPlayers(key).filter(p => p && String(p.name || '').trim());
+  const on = ps.filter(p => p.isXI !== false).length;
+  el.textContent = ps.length ? `SELECTED: ${on} / ${ps.length} PLAYER${ps.length === 1 ? '' : 'S'}` : 'SELECTED: 0 PLAYERS';
+  el.classList.toggle('none', ps.length > 0 && on === 0);
+  el.title = ps.length && !on ? 'Nobody is selected — the Playing XI graphic will not go on air for this side' : '';
+}
+function setSquadSelection(key, on){
+  const ps = rosterPlayers(key).filter(squadSelectable);
+  if(!ps.length){ toast('No players in this squad yet'); return; }
+  let changed = 0;
+  ps.forEach(p => {
+    // an impact substitute stays one (out of the XI) on Select all
+    if(on && p.impactSub) return;
+    const want = !!on;
+    if((p.isXI !== false) !== want){ p.isXI = want; changed++; }
+  });
+  renderSquadUI();
+  renderRosterControls();
+  pushState(true);
+  if(!on) toast(`⚠️ ${teamObj(key).name || 'Team ' + key}: nobody selected — tick the players for the Playing XI graphic`);
+  else if(!changed) toast('Everyone is already selected');
+}
+document.getElementById('card-team-squads').addEventListener('click', (e) => {
+  const all = e.target.closest('[data-sel-all]'), none = e.target.closest('[data-sel-none]');
+  if(all) setSquadSelection(all.getAttribute('data-sel-all'), true);
+  else if(none) setSquadSelection(none.getAttribute('data-sel-none'), false);
+});
 function renderSquadSelects(key){
+  renderSquadSelCount(key);
   const capSel = document.getElementById(key === 'A' ? 'squadA-captain' : 'squadB-captain');
   const wkSel = document.getElementById(key === 'A' ? 'squadA-wk' : 'squadB-wk');
   const t = teamObj(key);
@@ -18543,7 +18607,7 @@ async function addSquadPlayer(key){
   // call above was in flight (e.g. double-click, or Enter + click both
   // firing) — same playerId means same person, don't duplicate the row.
   if(t.players.some(p => p.id === playerId)) { renderSquadUI(); return; }
-  t.players.push({ id: playerId, name, isXI: true });
+  t.players.push({ id: playerId, name, isXI: false });   // ✅ a new player starts unselected
   renderSquadUI();
   renderRosterControls();
   pushState(true);
@@ -19013,7 +19077,7 @@ document.getElementById('import-modal-confirm').addEventListener('click', async 
     toAdd.forEach((name, i) => {
       const playerId = playerIds[i];
       if(t.players.some(p => p.id === playerId)) return; // already on the squad
-      t.players.push({ id: playerId, name, isXI: true });
+      t.players.push({ id: playerId, name, isXI: false });   // ✅ imported players start unselected
     });
   } finally {
     btn.disabled = false;
@@ -20105,10 +20169,10 @@ function openBowlerAssignModal(opts){
     }).join('');
     const bsel = document.getElementById('ba-bowler-select');
     const input = document.getElementById('ba-bowler-input');
-    const roster = rosterPlayers(bowlingTeamKey()).filter(p => p.isXI !== false);
+    const roster = rosterPlayers(bowlingTeamKey()).filter(p => inPlayingXI(bowlingTeamKey(), p));
     if(roster.length){
       fillPlayerSelect(bsel, roster, { teamKey: bowlingTeamKey(), keepValue: false });
-      if(!baBowlerDD) baBowlerDD = makeProDropdown(bsel, { placeholder: '— choose bowler —', getItems: () => rosterPlayers(bowlingTeamKey()).filter(p => p.isXI !== false).map(p => ({ id: p.id, label: p.name, sub: bowlerFiguresLabel(bowlingTeamKey(), p.id) })) });
+      if(!baBowlerDD) baBowlerDD = makeProDropdown(bsel, { placeholder: '— choose bowler —', getItems: () => rosterPlayers(bowlingTeamKey()).filter(p => inPlayingXI(bowlingTeamKey(), p)).map(p => ({ id: p.id, label: p.name, sub: bowlerFiguresLabel(bowlingTeamKey(), p.id) })) });
       bsel.value = '';
       baBowlerDD.refreshLabel();
       baBowlerDD.wrap.style.display = 'block';
@@ -23424,7 +23488,7 @@ document.getElementById('hide-current-card-btn').addEventListener('click', hideA
 function lineupRest(teamKey, rows, exclude){
   const has = (p) => rows.some(r => (p.id && r.id && String(r.id) === String(p.id)) || (r.name && p.name && r.name.trim().toLowerCase() === p.name.trim().toLowerCase()))
     || (exclude || []).some(x => x && ((p.id && x.id && String(x.id) === String(p.id)) || (x.name && x.name === p.name)));
-  return rosterPlayers(teamKey).filter(p => p && p.name && p.isXI !== false && !has(p) && !impactBlocked(p, 'bat', teamKey));
+  return rosterPlayers(teamKey).filter(p => p && p.name && inPlayingXI(teamKey, p) && !has(p) && !impactBlocked(p, 'bat', teamKey));
 }
 const yetToBatRow = (p) => ({ name: p.name, id: p.id || null, runs: null, balls: null, fours: null, sixes: null, sr: null,
   striker: false, nonStriker: false, out: false, howOut: 'yet to bat', status: 'yet', yetToBat: true });
@@ -26419,7 +26483,7 @@ function wdEligibleNewBatters(snap, extraExclude){
   // By id: a name only stands in for a batter at the crease who has none
   // (two players called "Rahul" are two players).
   return eligibleBatters(key, { excludeIds: [snap.strikerId, snap.nonStrikerId, extraExclude].filter(Boolean) })
-    .filter(p => p.isXI !== false && !(!snap.strikerId && p.name === snap.strikerName) && !(!snap.nonStrikerId && p.name === snap.nonStrikerName));
+    .filter(p => inPlayingXI(key, p) && !(!snap.strikerId && p.name === snap.strikerName) && !(!snap.nonStrikerId && p.name === snap.nonStrikerName));
 }
 function wdChip(label, sub, on, attrs, extraCls){
   return `<button type="button" class="wd-chip${on ? ' on' : ''}${extraCls ? ' ' + extraCls : ''}" ${attrs || ''}>${escapeHtmlPanel(label)}${sub ? `<small>${escapeHtmlPanel(sub)}</small>` : ''}</button>`;
@@ -26991,7 +27055,7 @@ function ensureBowlerDropdowns(){
 // Any current fielding-side player, for catch/run-out fielder pickers —
 // unlike batting-side pickers this never excludes anyone (a fielder can
 // take multiple catches/run-outs across an innings).
-function fieldingSidePlayers(){ return rosterPlayers(bowlingTeamKey()).filter(p => p.isXI !== false && !impactBlocked(p, 'field')); }
+function fieldingSidePlayers(){ const k = bowlingTeamKey(); return rosterPlayers(k).filter(p => inPlayingXI(k, p) && !impactBlocked(p, 'field')); }
 function fielderDropdownItems(){
   const key = bowlingTeamKey();
   return fieldingSidePlayers().map(p => ({ id: p.id, label: p.name + playerBadge(key, p.id) }));
@@ -28750,7 +28814,7 @@ function mrSnapshot(){
   const teams = {}, hands = {};
   ['A', 'B'].forEach(k => {
     const t = k === 'A' ? state.teamA : state.teamB;
-    const players = rosterPlayers(k).filter(p => p && p.name && p.isXI !== false);
+    const players = rosterPlayers(k).filter(p => p && p.name && inPlayingXI(k, p));
     teams[k] = { name: t.name || `Team ${k}`, short: t.short || '', color: t.color || '', logo: t.logoUrl || '',
       captain: mrPlayerName(k, t.captainId), keeper: mrPlayerName(k, t.wkId), players: players.map(p => ({ name: p.name })) };
     rosterPlayers(k).forEach(p => { if(p && p.name) hands[p.name] = batHandOf(p); });
@@ -32302,7 +32366,7 @@ function teAddPlayer(name, id){
     umEl('te-player-input').value = ''; // never re-added later by Save
     return false;
   }
-  teEdit.players.push({ id: id || null, name, isXI: true, saved: !!id });
+  teEdit.players.push({ id: id || null, name, isXI: false, saved: !!id });   // ✅ a new player starts unselected
   umEl('te-msg').textContent = '';
   renderTeamEditorPlayers();
   return true;

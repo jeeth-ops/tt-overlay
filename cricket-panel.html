@@ -178,6 +178,16 @@
   .ms-custom{ margin-top:2px; }
   .ms-toggle{ display:flex; align-items:center; justify-content:space-between; gap:10px; margin-top:10px; font-size:12.5px; }
   .ms-toggle[hidden]{ display:none; }
+  /* 📊 Match situation — what the overlay is told (see matchSituation) */
+  .ms-sit{ display:grid; grid-template-columns:repeat(2, minmax(0,1fr)); gap:6px; margin-top:10px; }
+  .ms-sit-i{ display:flex; flex-direction:column; gap:2px; padding:7px 10px; border-radius:9px; background:var(--panel-2); border:1px solid var(--border); min-width:0; }
+  .ms-sit-i span{ font-size:10px; font-weight:800; letter-spacing:.08em; text-transform:uppercase; color:var(--text-dim); }
+  .ms-sit-i b{ font-size:13.5px; font-weight:800; font-variant-numeric:tabular-nums; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+  .ms-sit-i b.lead{ color:#4ade80; } .ms-sit-i b.trail{ color:#fbbf24; }
+  .ms-sit-i.off b{ opacity:.45; text-decoration:line-through; }
+  .ms-sit-i.off span::after{ content:' · off'; }
+  .ms-sit-note{ grid-column:1 / -1; font-size:11px; color:var(--text-dim); }
+  html[data-theme="light"] .ms-sit-i b.lead{ color:#15803d; } html[data-theme="light"] .ms-sit-i b.trail{ color:#b45309; }
   .ms-rules{ display:flex; flex-wrap:wrap; gap:5px; margin-top:9px; }
   .ms-rules span{ font-size:10.5px; padding:2px 8px; border-radius:99px; background:rgba(255,255,255,.05); border:1px solid var(--border); color:var(--text-dim); }
   .ms-teams{ display:flex; flex-direction:column; gap:6px; }
@@ -836,6 +846,12 @@
   }
   .squad-player-row .remove-player-btn:hover{ color:#f87171; background:rgba(239,68,68,.12); border-color:rgba(239,68,68,.32); }
 
+  /* ✅ selection: SELECTED x / y PLAYERS, with Select all / Deselect all */
+  .squad-sel-row{ display:flex; align-items:center; gap:6px; flex-wrap:wrap; margin:0 0 8px; }
+  .squad-sel-n{ margin-right:auto; font-size:11px; font-weight:800; letter-spacing:.7px; color:var(--text-dim); font-variant-numeric:tabular-nums; }
+  .squad-sel-n.none{ color:#fbbf24; }
+  .squad-sel-btn{ padding:4px 10px; font-size:10.5px; font-weight:800; letter-spacing:.6px; border-radius:99px; }
+  html[data-theme="light"] .squad-sel-n.none{ color:#b45309; }
   /* running count: in the Playing XI · on the bench · in the squad */
   .squad-tally{ display:flex; flex-wrap:wrap; gap:6px; margin-top:10px; }
   .squad-tally span{ display:inline-flex; align-items:center; gap:6px; padding:5px 10px; border-radius:99px; font-size:11px; font-weight:700; color:var(--text-dim); background:var(--panel); border:1px solid var(--border); }
@@ -3186,6 +3202,11 @@
         </div>
       </div>
       <div class="squad-list-headrow"><span>XI</span><span title="Player photo">📷</span><span>Player name</span><span>Bats</span><span></span><span>Player ID</span><span></span></div>
+      <div class="squad-sel-row" data-squad-sel="A">
+        <span class="squad-sel-n" id="squadA-sel-n" role="status" aria-live="polite">SELECTED: 0 / 0 PLAYERS</span>
+        <button type="button" class="small ghost squad-sel-btn" data-sel-all="A" title="Tick every player of this squad (the Playing XI graphic shows the ticked players, in this order)">SELECT ALL</button>
+        <button type="button" class="small ghost squad-sel-btn" data-sel-none="A" title="Untick every player of this squad">DESELECT ALL</button>
+      </div>
       <div id="squadA-list" class="squad-list"></div>
       <div class="squad-tally" aria-hidden="true"><span class="t-xi"></span><span class="t-bench"></span><span class="t-all"></span></div>
       <div class="squad-roles-row">
@@ -3218,6 +3239,11 @@
         </div>
       </div>
       <div class="squad-list-headrow"><span>XI</span><span title="Player photo">📷</span><span>Player name</span><span>Bats</span><span></span><span>Player ID</span><span></span></div>
+      <div class="squad-sel-row" data-squad-sel="B">
+        <span class="squad-sel-n" id="squadB-sel-n" role="status" aria-live="polite">SELECTED: 0 / 0 PLAYERS</span>
+        <button type="button" class="small ghost squad-sel-btn" data-sel-all="B" title="Tick every player of this squad (the Playing XI graphic shows the ticked players, in this order)">SELECT ALL</button>
+        <button type="button" class="small ghost squad-sel-btn" data-sel-none="B" title="Untick every player of this squad">DESELECT ALL</button>
+      </div>
       <div id="squadB-list" class="squad-list"></div>
       <div class="squad-tally" aria-hidden="true"><span class="t-xi"></span><span class="t-bench"></span><span class="t-all"></span></div>
       <div class="squad-roles-row">
@@ -3642,6 +3668,10 @@
           <div><label for="custom-overs">Overs per innings</label><input type="number" id="custom-overs" value="20" min="1"></div>
           <div><label for="ms-wickets">Wickets per innings</label><select id="ms-wickets"></select></div>
         </div>
+        <div class="ms-toggle" id="ms-multi-row" hidden>
+          <span>Enable multiple innings <small class="ms-opt">— Custom: two innings a side, like a Test (declare, draw, 4th-innings chase), with the overs and wickets above for every innings · off: the usual one innings a side</small></span>
+          <label class="switch"><input type="checkbox" id="ms-multi-innings"><span class="slider"></span></label>
+        </div>
         <div class="ms-toggle" id="ms-ip-row">
           <span>Impact Player rule <small class="ms-opt">— one substitute per side</small></span>
           <label class="switch"><input type="checkbox" id="ms-impact"><span class="slider"></span></label>
@@ -3679,8 +3709,21 @@
         <div class="ms-rules" id="ms-rules"></div>
       </section>
 
+      <section class="ms-sec" id="ms-situation-sec">
+        <div class="ms-sec-t"><b>3</b>Lead / Trail &amp; Target</div>
+        <div class="ms-toggle" id="ms-lead-row">
+          <span>Show Lead / Trail runs <small class="ms-opt">— Test &amp; Custom: "LEAD BY 101" / "TRAIL BY 150" on the overlay from the 2nd innings, over every innings played · off: never shown</small></span>
+          <label class="switch"><input type="checkbox" id="ms-show-lead" checked><span class="slider"></span></label>
+        </div>
+        <div class="ms-toggle" id="ms-target-row">
+          <span>Show Target runs <small class="ms-opt">— Test &amp; Custom: TARGET and the runs still needed, once there is a target to chase · off: never shown</small></span>
+          <label class="switch"><input type="checkbox" id="ms-show-target" checked><span class="slider"></span></label>
+        </div>
+        <div class="ms-sit" id="ms-sit" aria-live="polite"></div>
+      </section>
+
       <section class="ms-sec">
-        <div class="ms-sec-t"><b>3</b>Teams</div>
+        <div class="ms-sec-t"><b>4</b>Teams</div>
         <div class="ms-teams">
         <div class="ms-team" id="ms-team-A" data-ms-team="A">
           <div class="ms-team-top">
@@ -3743,7 +3786,7 @@
       </section>
 
       <section class="ms-sec">
-        <div class="ms-sec-t"><b>4</b>Innings</div>
+        <div class="ms-sec-t"><b>5</b>Innings</div>
         <label for="batting-team">Batting team (this innings) — controls which side sits on the left, auto-swaps on change</label>
         <select id="batting-team">
           <option value="A">Team A</option>
@@ -3758,7 +3801,7 @@
       </section>
 
       <section class="ms-sec ms-review">
-        <div class="ms-sec-t"><b>5</b>Match review</div>
+        <div class="ms-sec-t"><b>6</b>Match review</div>
         <div class="ms-rv" id="ms-review"></div>
         <ul class="ms-check" id="ms-check"></ul>
         <button type="button" class="primary full ms-start" id="ms-start">Start Match →</button>
@@ -12571,11 +12614,74 @@ function matchRules(){
   if(state.format === 'Test'){ resolved.testDays = testDaysForFollowOn(); resolved.followOnDeficit = followOnLeadFor(resolved.testDays); }
   if(state.customMaxWickets) resolved.maxWickets = state.customMaxWickets;
   if(typeof state.customSuperOverEnabled === 'boolean') resolved.superOverEnabled = state.customSuperOverEnabled;
+  // 🏏 A Custom match with "Multiple innings" on runs the Test innings
+  // structure (two innings a side, declarations, a draw, the 4th-innings
+  // chase) with its own overs and wickets per innings — no follow-on law and
+  // no Super Over, the same as a Test.
+  if(state.format === 'Custom' && state.customMultiInnings){ resolved.inningsCount = 4; resolved.superOverEnabled = false; resolved.followOnDeficit = null; }
   resolved.superOver = { ...SUPER_OVER_RULES_DEFAULT, ...(state.superOverRules || {}) };
   resolved.lawsEdition = state.lawsEdition || LAWS_EDITION_DEFAULT;
   return resolved;
 }
 function ballsPerOver(){ return matchRules().ballsPerOver || 6; }
+// 🏏 A match of two innings a side: every Test, and a Custom match with
+// "Multiple innings" switched on in Match Setup (off by default — a Custom
+// match with it off is the 2-innings match it always was). Every innings
+// rule that used to ask "is this a Test?" asks this instead.
+function isMultiInnings(){ return state.format === 'Test' || (state.format === 'Custom' && !!state.customMultiInnings); }
+
+/* 📊 MATCH SITUATION — lead / trail, target, runs required. ONE function,
+   fed only by the innings totals the match keeps (state.inningsArchive, the
+   completed innings, plus the innings in play), so a correction to any
+   earlier innings, a penalty, an undo, a declaration or an all-out all
+   change it the same way. The panel's own Situation box and the overlay
+   both show what this returns (send() adds it to the state it sends, as
+   situation — it is never kept in the state), so the two can never disagree.
+     lead   — the batting side against the other side, over every innings
+              both have batted (innings 2 and 3 of a two-innings-a-side
+              match); none in the 1st innings or once a target is set
+     target — the target set for the chase innings (state.target, which
+              recomputeTarget re-derives from the innings totals), with the
+              runs still needed
+   Each part is null when the situation does not have it, or when Match
+   Setup's switch for it is off (the overlay then shows nothing of it).
+   Switches: state.showLeadTrail / state.showTargetRuns — on unless set off. */
+function leadTrailOn(){ return state.showLeadTrail !== false; }
+function targetRunsOn(){ return state.showTargetRuns !== false; }
+// the switches are for Test and Custom matches; a T20 / ODI chase is as always
+const situationSwitchesApply = () => state.format === 'Test' || state.format === 'Custom';
+function matchSituation(){
+  const inn = state.inningsNumber || 1;
+  const bat = state.battingTeam === 'B' ? 'B' : 'A', other = bat === 'A' ? 'B' : 'A';
+  const archive = (state.inningsArchive || []).filter(i => i && i.no !== inn);
+  const runsNow = Number(state.score && state.score.runs) || 0;
+  const totals = { A: 0, B: 0 }, innings = { A: 0, B: 0 };
+  archive.forEach(i => { const k = i.team === 'B' ? 'B' : 'A'; totals[k] += Number(i.runs) || 0; innings[k]++; });
+  totals[bat] += runsNow; innings[bat]++;
+  const multi = isMultiInnings();
+  const soNow = typeof inSuperOver === 'function' && inSuperOver();
+  const decided = !!(state.milestonesHit && state.milestonesHit['match-result']);
+  const chaseInn = multi ? 4 : 2;
+  // the target only belongs to the chase innings (never a stale one carried over)
+  // (a Custom match's target typed in Match Setup → Innings counts from the 2nd innings on)
+  const target = !soNow && Number(state.target) > 0 && (inn === chaseInn || (state.format === 'Custom' && inn >= 2)) ? Number(state.target) : null;
+  let lead = null;
+  if(multi && !soNow && inn >= 2 && !target && innings[other] > 0){
+    const diff = totals[bat] - totals[other];
+    lead = { team: bat, runs: Math.abs(diff), state: diff > 0 ? 'LEAD' : diff < 0 ? 'TRAIL' : 'LEVEL' };
+  }
+  const tgt = target ? { runs: target, need: Math.max(0, target - runsNow), team: bat } : null;
+  return {
+    v: 1, multi, innings: inn, inningsCount: matchRules().inningsCount || 2, chaseInnings: chaseInn,
+    battingTeam: bat, inningsRuns: runsNow, inningsWickets: Number(state.score && state.score.wickets) || 0,
+    totals, decided,
+    showLeadTrail: leadTrailOn() || !situationSwitchesApply(), showTargetRuns: targetRunsOn() || !situationSwitchesApply(),
+    lead: leadTrailOn() || !situationSwitchesApply() ? lead : null,
+    target: targetRunsOn() || !situationSwitchesApply() ? tgt : null,
+    // what the panel's Situation box shows even with a switch off (marked off there)
+    leadAny: lead, targetAny: tgt
+  };
+}
 /* Wickets that end the innings in progress. Phase-aware: a Super
    Over innings ends on its own (much smaller) wicket limit, which
    is exactly why this is one accessor and not `>= 10` written out
@@ -12748,7 +12854,7 @@ function recomputeTarget(){
     // regulation innings) — see state.superOver.archive.
     const mine = state.superOver.archive.filter(i => i.number === state.superOver.number);
     if(state.superOver.inningsIndex === 1 && mine.length >= 1) state.target = mine[0].runs + 1;
-  } else if(state.format !== 'Test'){
+  } else if(!isMultiInnings()){
     if(state.inningsNumber === 2 && state.inningsArchive.length >= 1) state.target = state.inningsArchive[0].runs + 1;
   } else if(state.inningsNumber === 4 && state.inningsArchive.length >= 3){
     const twiceTeam = state.inningsArchive[2].team;
@@ -13274,6 +13380,8 @@ function mergeWithDefaults(saved){
   // Shallow merge for top-level fields, but deep-merge every nested object so
   // old/partial localStorage data (saved before a field like "theme" existed)
   // can never leave a nested key undefined and crash init()/renderPanel().
+  const { situation, ...kept } = saved;   // (sent with the score, never kept — see send)
+  saved = kept;
   return {
     ...def, ...saved,
     // Survives a reload so a refresh mid-outage doesn't reset our revision
@@ -13352,6 +13460,13 @@ function genMatchRoomId(){
 }
 function teamObj(key){ return key === 'A' ? state.teamA : state.teamB; }
 function rosterPlayers(key){ return teamObj(key).players || []; }
+// 🏏 In the Playing XI, for the scoring pickers (fielders, the next batter,
+// a ball's bowler, the cards' "yet to bat"): the ticked players — or, while
+// no one in that squad is ticked at all, the whole squad, as it was before a
+// new player started unticked. (The squad graphic never falls back like
+// this: it sends only ticked players — see bcgLineup.)
+function xiChosen(key){ return rosterPlayers(key).some(p => p && p.isXI !== false); }
+function inPlayingXI(key, p){ return !!p && (p.isXI !== false || !xiChosen(key)); }
 function findPlayerById(key, id){
   if(!id) return null;
   return rosterPlayers(key).find(p => p.id === id) || null;
@@ -15589,6 +15704,14 @@ function ownEcho(s){
   return 'echo';
 }
 function send(obj){
+  // 📊 the score goes out with its match situation (matchSituation) — worked
+  // out here, from this very state, and never kept in the state itself, so
+  // Undo, saves and the server's copy hold only what was scored
+  if(obj === state){
+    let situation = null;
+    try { situation = matchSituation(); } catch(e){}
+    obj = Object.assign({}, state, { situation });
+  }
   // ⚡ once the server has said it takes them, only what changed goes up
   // (see /live-sync.js) — the server rebuilds the whole state from it
   if(socket && socket.connected){
@@ -15610,6 +15733,13 @@ function pushState(immediate, force){
   // See the liveCricketScore handler.
   state.localRev = (state.localRev || 0) + 1;
   state.localRevAt = Date.now();
+  // 📊 The match situation (lead / trail, target, runs required) goes out
+  // WITH the score it was worked out from — the overlay shows exactly this,
+  // never a figure of its own. A 4th-innings target follows any correction
+  // to an earlier innings total first (see recomputeTarget).
+  try {
+    if(isMultiInnings() && state.inningsNumber === 4 && !inSuperOver()) recomputeTarget();
+  } catch(e){}
   // ⚡ The score leaves for the overlay FIRST, and this laptop's own work
   // comes after it: saving the match here, redrawing the panel. In a long
   // match (a Test's ball log runs past 1 MB) that work took 25 ms a ball on
@@ -16230,7 +16360,7 @@ function bcgInfo(){
 // The innings a match of this format can have, and which have been played.
 function bcgInningsList(){
   const played = matchInningsList();
-  const count = Math.max((FORMAT_RULES[state.format] || FORMAT_RULES.T20).inningsCount || 2, ...played.map(e => e.no));
+  const count = Math.max(matchRules().inningsCount || 2, ...played.map(e => e.no));
   return Array.from({ length: Math.min(4, count) }, (_, i) => ({ no: i + 1, entry: played.find(e => e.no === i + 1) || null }));
 }
 // the innings a scorecard shows: the one picked, else the live one
@@ -16710,7 +16840,7 @@ document.getElementById('format').addEventListener('change', (e) => {
 });
 // Declare / Draw only make sense in Test cricket — hide them everywhere else.
 function applyTestButtonsVisibility(){
-  const isTest = state.format === 'Test';
+  const isTest = isMultiInnings();   // a Test, or a Custom match with multiple innings
   const declareBtn = document.getElementById('declare-btn');
   const drawBtn = document.getElementById('draw-btn');
   if(declareBtn) declareBtn.style.display = isTest ? 'block' : 'none';
@@ -16752,6 +16882,7 @@ function renderSquadList(key){
     xiCb.addEventListener('change', () => {
       p.isXI = xiCb.checked;
       if(xiCb.checked && p.impactSub && !p.impactIn) p.impactSub = false; // into the XI → no longer a substitute
+      renderSquadSelCount(key);
       renderRosterControls();
       pushState(true);
     });
@@ -16845,7 +16976,47 @@ function paintSquadHands(){
     });
   });
 }
+/* ✅ SQUAD SELECTION — who the Playing XI graphic shows is each player's own
+   tick (p.isXI, on the player's record, found by their permanent Player ID —
+   never by a position in the list), so adding, renaming or removing one
+   player never changes anyone else's. A player newly added (+ Add, Import
+   from List, the team editor) starts UNSELECTED; Select all / Deselect all
+   change the whole squad at once. The graphic sends the ticked players in
+   the squad's order, and with nobody ticked it says so instead of going on
+   air with the whole squad. */
+function squadSelectable(p){ return !!(p && String(p.name || '').trim()) && !p.impactIn && !p.impactOut; }
+function renderSquadSelCount(key){
+  const el = document.getElementById(`squad${key}-sel-n`);
+  if(!el) return;
+  const ps = rosterPlayers(key).filter(p => p && String(p.name || '').trim());
+  const on = ps.filter(p => p.isXI !== false).length;
+  el.textContent = ps.length ? `SELECTED: ${on} / ${ps.length} PLAYER${ps.length === 1 ? '' : 'S'}` : 'SELECTED: 0 PLAYERS';
+  el.classList.toggle('none', ps.length > 0 && on === 0);
+  el.title = ps.length && !on ? 'Nobody is selected — the Playing XI graphic will not go on air for this side' : '';
+}
+function setSquadSelection(key, on){
+  const ps = rosterPlayers(key).filter(squadSelectable);
+  if(!ps.length){ toast('No players in this squad yet'); return; }
+  let changed = 0;
+  ps.forEach(p => {
+    // an impact substitute stays one (out of the XI) on Select all
+    if(on && p.impactSub) return;
+    const want = !!on;
+    if((p.isXI !== false) !== want){ p.isXI = want; changed++; }
+  });
+  renderSquadUI();
+  renderRosterControls();
+  pushState(true);
+  if(!on) toast(`⚠️ ${teamObj(key).name || 'Team ' + key}: nobody selected — tick the players for the Playing XI graphic`);
+  else if(!changed) toast('Everyone is already selected');
+}
+document.getElementById('card-team-squads').addEventListener('click', (e) => {
+  const all = e.target.closest('[data-sel-all]'), none = e.target.closest('[data-sel-none]');
+  if(all) setSquadSelection(all.getAttribute('data-sel-all'), true);
+  else if(none) setSquadSelection(none.getAttribute('data-sel-none'), false);
+});
 function renderSquadSelects(key){
+  renderSquadSelCount(key);
   const capSel = document.getElementById(key === 'A' ? 'squadA-captain' : 'squadB-captain');
   const wkSel = document.getElementById(key === 'A' ? 'squadA-wk' : 'squadB-wk');
   const t = teamObj(key);
@@ -17263,7 +17434,7 @@ async function addSquadPlayer(key){
   // call above was in flight (e.g. double-click, or Enter + click both
   // firing) — same playerId means same person, don't duplicate the row.
   if(t.players.some(p => p.id === playerId)) { renderSquadUI(); return; }
-  t.players.push({ id: playerId, name, isXI: true });
+  t.players.push({ id: playerId, name, isXI: false });   // ✅ a new player starts unselected
   renderSquadUI();
   renderRosterControls();
   pushState(true);
@@ -17733,7 +17904,7 @@ document.getElementById('import-modal-confirm').addEventListener('click', async 
     toAdd.forEach((name, i) => {
       const playerId = playerIds[i];
       if(t.players.some(p => p.id === playerId)) return; // already on the squad
-      t.players.push({ id: playerId, name, isXI: true });
+      t.players.push({ id: playerId, name, isXI: false });   // ✅ imported players start unselected
     });
   } finally {
     btn.disabled = false;
@@ -18783,10 +18954,10 @@ function openBowlerAssignModal(opts){
     }).join('');
     const bsel = document.getElementById('ba-bowler-select');
     const input = document.getElementById('ba-bowler-input');
-    const roster = rosterPlayers(bowlingTeamKey()).filter(p => p.isXI !== false);
+    const roster = rosterPlayers(bowlingTeamKey()).filter(p => inPlayingXI(bowlingTeamKey(), p));
     if(roster.length){
       fillPlayerSelect(bsel, roster, { teamKey: bowlingTeamKey(), keepValue: false });
-      if(!baBowlerDD) baBowlerDD = makeProDropdown(bsel, { placeholder: '— choose bowler —', getItems: () => rosterPlayers(bowlingTeamKey()).filter(p => p.isXI !== false).map(p => ({ id: p.id, label: p.name, sub: bowlerFiguresLabel(bowlingTeamKey(), p.id) })) });
+      if(!baBowlerDD) baBowlerDD = makeProDropdown(bsel, { placeholder: '— choose bowler —', getItems: () => rosterPlayers(bowlingTeamKey()).filter(p => inPlayingXI(bowlingTeamKey(), p)).map(p => ({ id: p.id, label: p.name, sub: bowlerFiguresLabel(bowlingTeamKey(), p.id) })) });
       bsel.value = '';
       baBowlerDD.refreshLabel();
       baBowlerDD.wrap.style.display = 'block';
@@ -19326,7 +19497,8 @@ function checkMilestones(){
     }
   }
 
-  if(state.target){
+  // (Match Setup's "Show Target runs" off: no "NEED x OFF y" on the overlay either)
+  if(state.target && (targetRunsOn() || !situationSwitchesApply())){
     const totalBallsAllowed = ballsPerInnings();
     const ballsBowled = state.score.overs*6 + state.score.balls;
     const ballsLeft = totalBallsAllowed ? totalBallsAllowed - ballsBowled : null;
@@ -20152,6 +20324,8 @@ function buildMatchRecordForLeague(){
     dayLabel: state.dayLabel || '',
     format: state.format,
     customOvers: state.format === 'Custom' ? (Number(state.customOvers) || null) : null,
+    // 🏏 a Custom match played over two innings a side (Match Setup)
+    customMultiInnings: state.format === 'Custom' && !!state.customMultiInnings,
     matchStage: state.matchStage || '',
     // 🪙 who won the toss and what they chose — the public scorecard shows it
     toss: state.toss && (state.toss.winner === 'A' || state.toss.winner === 'B') ? { winner: state.toss.winner, decision: state.toss.decision === 'BOWL' ? 'BOWL' : 'BAT' } : null,
@@ -21883,7 +22057,7 @@ function refreshLiveStatCards(){
 function lineupRest(teamKey, rows, exclude){
   const has = (p) => rows.some(r => (p.id && r.id && String(r.id) === String(p.id)) || (r.name && p.name && r.name.trim().toLowerCase() === p.name.trim().toLowerCase()))
     || (exclude || []).some(x => x && ((p.id && x.id && String(x.id) === String(p.id)) || (x.name && x.name === p.name)));
-  return rosterPlayers(teamKey).filter(p => p && p.name && p.isXI !== false && !has(p) && !impactBlocked(p, 'bat', teamKey));
+  return rosterPlayers(teamKey).filter(p => p && p.name && inPlayingXI(teamKey, p) && !has(p) && !impactBlocked(p, 'bat', teamKey));
 }
 const yetToBatRow = (p) => ({ name: p.name, id: p.id || null, runs: null, balls: null, fours: null, sixes: null, sr: null,
   striker: false, nonStriker: false, out: false, howOut: 'yet to bat', status: 'yet', yetToBat: true });
@@ -22252,7 +22426,7 @@ function rowsForInnings(arr, inningsNo){
 }
 // Which innings number is the run-chase: always the last one — 2nd for
 // limited-overs (only ever 2 innings), 4th for Test (2 innings each side).
-function chaseInningsNumber(){ return state.format === 'Test' ? 4 : 2; }
+function chaseInningsNumber(){ return isMultiInnings() ? 4 : 2; }
 function inningsScoreString(runs, wickets, declared){
   return `${runs}${wickets < 10 ? '/' + wickets : ''}${declared ? ' d' : ''}`;
 }
@@ -24542,7 +24716,7 @@ function wdEligibleNewBatters(snap, extraExclude){
   // By id: a name only stands in for a batter at the crease who has none
   // (two players called "Rahul" are two players).
   return eligibleBatters(key, { excludeIds: [snap.strikerId, snap.nonStrikerId, extraExclude].filter(Boolean) })
-    .filter(p => p.isXI !== false && !(!snap.strikerId && p.name === snap.strikerName) && !(!snap.nonStrikerId && p.name === snap.nonStrikerName));
+    .filter(p => inPlayingXI(key, p) && !(!snap.strikerId && p.name === snap.strikerName) && !(!snap.nonStrikerId && p.name === snap.nonStrikerName));
 }
 function wdChip(label, sub, on, attrs, extraCls){
   return `<button type="button" class="wd-chip${on ? ' on' : ''}${extraCls ? ' ' + extraCls : ''}" ${attrs || ''}>${escapeHtmlPanel(label)}${sub ? `<small>${escapeHtmlPanel(sub)}</small>` : ''}</button>`;
@@ -25114,7 +25288,7 @@ function ensureBowlerDropdowns(){
 // Any current fielding-side player, for catch/run-out fielder pickers —
 // unlike batting-side pickers this never excludes anyone (a fielder can
 // take multiple catches/run-outs across an innings).
-function fieldingSidePlayers(){ return rosterPlayers(bowlingTeamKey()).filter(p => p.isXI !== false && !impactBlocked(p, 'field')); }
+function fieldingSidePlayers(){ const k = bowlingTeamKey(); return rosterPlayers(k).filter(p => inPlayingXI(k, p) && !impactBlocked(p, 'field')); }
 function fielderDropdownItems(){
   const key = bowlingTeamKey();
   return fieldingSidePlayers().map(p => ({ id: p.id, label: p.name + playerBadge(key, p.id) }));
@@ -26228,7 +26402,7 @@ function startNextInnings(followOnPick){
   const foQ = followOnQuestion();
   if(foQ && !sameFollowOn(foQ, followOnPick)){ openFollowOnModal(foQ); return; }
 
-  const isTest = state.format === 'Test';
+  const isTest = isMultiInnings();   // two innings a side: a Test, or a Custom match with multiple innings
   pushHistory();
 
   const oldBattingTeam = state.battingTeam;
@@ -26373,8 +26547,10 @@ function startNextInnings(followOnPick){
   }
 
   const fo = isTest && state.inningsNumber === 3 && state.followOn;
-  const subText = fo && fo.enforced ? `${teamLabel(fo.team)} follow on — ${fo.lead} behind`
-    : isTest ? `Innings ${state.inningsNumber}${state.target ? ' — Target: ' + state.target : ''}` : `Target: ${state.target}`;
+  // (no target and no lead in the text when Match Setup has them switched off)
+  const tShow = targetRunsOn() || !situationSwitchesApply();
+  const subText = fo && fo.enforced ? (leadTrailOn() ? `${teamLabel(fo.team)} follow on — ${fo.lead} behind` : `${teamLabel(fo.team)} follow on`)
+    : isTest ? `Innings ${state.inningsNumber}${state.target && tShow ? ' — Target: ' + state.target : ''}` : (tShow ? `Target: ${state.target}` : `${teamLabel(nextTeam)} to bat`);
   fireEvent('INNINGS_BREAK', 'INNINGS BREAK', subText, 4000);
   pushState(true, true);
   toast(fo && fo.enforced ? `📜 Follow-on enforced — ${teamLabel(fo.team)} bat again, ${fo.lead} behind (innings 3)`
@@ -26406,7 +26582,7 @@ document.getElementById('next-innings-btn').addEventListener('click', () => star
   });
 });
 document.getElementById('declare-btn').addEventListener('click', () => {
-  if(state.format !== 'Test') return;
+  if(!isMultiInnings()) return;
   if(isInningsOver()){ toast('This innings is already over'); return; }
   if(!confirm(`Declare ${teamLabel(state.battingTeam)}'s innings closed at ${state.score.runs}-${state.score.wickets}?`)) return;
   pushHistory();
@@ -26426,7 +26602,7 @@ document.getElementById('declare-btn').addEventListener('click', () => {
    the operator instead of being auto-detected.
    ============================================================ */
 document.getElementById('draw-btn').addEventListener('click', () => {
-  if(state.format !== 'Test') return;
+  if(!isMultiInnings()) return;
   if(state.milestonesHit['match-result']){ toast('Match is already complete'); return; }
   if(!confirm('Call the match a draw right now? This ends the match.')) return;
   pushHistory();
@@ -26822,7 +26998,7 @@ function mrSnapshot(){
   const teams = {}, hands = {};
   ['A', 'B'].forEach(k => {
     const t = k === 'A' ? state.teamA : state.teamB;
-    const players = rosterPlayers(k).filter(p => p && p.name && p.isXI !== false);
+    const players = rosterPlayers(k).filter(p => p && p.name && inPlayingXI(k, p));
     teams[k] = { name: t.name || `Team ${k}`, short: t.short || '', color: t.color || '', logo: t.logoUrl || '',
       captain: mrPlayerName(k, t.captainId), keeper: mrPlayerName(k, t.wkId), players: players.map(p => ({ name: p.name })) };
     rosterPlayers(k).forEach(p => { if(p && p.name) hands[p.name] = batHandOf(p); });
@@ -28073,6 +28249,29 @@ function msChecklist(){
   out.push({ ok: !!(state.venue || '').trim(), warn: !(state.venue || '').trim(), text: (state.venue || '').trim() ? 'Venue set' : 'No venue (optional)' });
   return out;
 }
+// 📊 The Situation box in Match Setup — the same figures the overlay is sent
+// (matchSituation), so the panel and the overlay always agree.
+function renderMatchSituation(){
+  const box = document.getElementById('ms-sit');
+  if(!box) return;
+  const lt = document.getElementById('ms-show-lead'), tg = document.getElementById('ms-show-target');
+  if(lt) lt.checked = leadTrailOn();
+  if(tg) tg.checked = targetRunsOn();
+  let v;
+  try { v = matchSituation(); } catch(e){ return; }
+  const name = k => { const t = teamObj(k) || {}; return t.short || t.name || ('Team ' + k); };
+  const ord = n => n + (['th', 'st', 'nd', 'rd'][(n % 100 - 20) % 10] || ['th', 'st', 'nd', 'rd'][n % 100] || 'th');
+  const item = (lbl, val, cls, off) => `<div class="ms-sit-i${off ? ' off' : ''}"><span>${escapeHtmlPanel(lbl)}</span><b${cls ? ` class="${cls}"` : ''}>${escapeHtmlPanel(val)}</b></div>`;
+  const leadTxt = v.leadAny ? (v.leadAny.state === 'LEVEL' ? 'SCORES LEVEL' : `${name(v.leadAny.team)} ${v.leadAny.state === 'LEAD' ? 'LEAD' : 'TRAIL'} BY ${v.leadAny.runs}`) : '—';
+  const leadCls = v.leadAny ? (v.leadAny.state === 'LEAD' ? 'lead' : v.leadAny.state === 'TRAIL' ? 'trail' : '') : '';
+  box.innerHTML = item('Current innings', `${ord(v.innings)} · ${name(v.battingTeam)}`)
+    + item('Innings score', `${v.inningsRuns}/${v.inningsWickets}`)
+    + item('Total match runs', `${name('A')} ${v.totals.A} · ${name('B')} ${v.totals.B}`)
+    + item('Lead / Trail', leadTxt, leadCls, !v.showLeadTrail)
+    + item('Target', v.targetAny ? String(v.targetAny.runs) : '—', '', !v.showTargetRuns)
+    + item('Runs required', v.targetAny ? (v.targetAny.need ? `${v.targetAny.need} RUN${v.targetAny.need === 1 ? '' : 'S'}` : 'REACHED') : '—', '', !v.showTargetRuns)
+    + (state.format === 'Test' || state.format === 'Custom' ? '' : '<div class="ms-sit-note">T20 / ODI: the chase on the overlay is as always — these two switches are for Test and Custom matches.</div>');
+}
 function renderMatchSetup(){
   const card = document.getElementById('card-match-setup');
   if(!card || !document.getElementById('ms-formats')) return;
@@ -28100,7 +28299,17 @@ function renderMatchSetup(){
     const d1r = document.getElementById('ms-day1-lost-row'); if(d1r) d1r.hidden = testDaysScheduled() < 2;
   }
   const so = document.getElementById('ms-so-row');
-  so.hidden = state.format === 'Test';
+  so.hidden = isMultiInnings();
+  const mr = document.getElementById('ms-multi-row');
+  if(mr){
+    mr.hidden = state.format !== 'Custom';
+    const mi = document.getElementById('ms-multi-innings');
+    mi.checked = !!state.customMultiInnings;
+    // the innings structure can't change once a 2nd innings has started
+    mi.disabled = (state.inningsNumber || 1) > 1 || (state.inningsArchive || []).length > 0;
+    mi.title = mi.disabled ? 'The match is past its 1st innings — the innings structure is fixed now' : '';
+  }
+  renderMatchSituation();
   document.getElementById('ms-superover').checked = !!R.superOverEnabled;
   document.getElementById('ms-impact').checked = !!state.impactPlayerEnabled;
   const msWagon = document.getElementById('ms-wagon'); if(msWagon) msWagon.checked = wwOn();
@@ -28108,6 +28317,8 @@ function renderMatchSetup(){
   const msBa = document.getElementById('ms-ball-archive'); if(msBa) msBa.checked = ballArchiveOn();
   const rules = state.format === 'Test'
     ? [`${testDaysScheduled()}-day match`, '2 innings each', 'No over limit', `Follow-on ${R.followOnDeficit || 200}${state.testDay1Lost ? ' (Day 1 lost)' : ''}`, 'No free hit']
+    : isMultiInnings()
+    ? [`${R.oversPerInnings} overs an innings`, '2 innings each', `${R.maxWickets} wickets`, 'Declare / draw', ...(R.freeHitOnNoBall ? ['Free hit'] : []), 'No Super Over']
     : [`${R.oversPerInnings} overs`, `${R.ballsPerOver}-ball overs`, `${R.maxWickets} wickets`, ...(R.freeHitOnNoBall ? ['Free hit'] : []), R.superOverEnabled ? 'Super Over on' : 'No Super Over'];
   document.getElementById('ms-rules').innerHTML = rules.map(r => `<span>${escapeHtmlPanel(r)}</span>`).join('');
   // 3 · teams
@@ -28209,6 +28420,30 @@ function msStartMatch(){
   document.getElementById('ms-wickets').addEventListener('change', (e) => {
     const n = Number(e.target.value) || 10;
     state.customMaxWickets = n >= 10 ? null : n;
+    renderMatchSetup();
+    pushState(true);
+  });
+  // 🏏 Custom: multiple innings (off by default — off is the Custom match as it always was)
+  document.getElementById('ms-multi-innings').addEventListener('change', (e) => {
+    if((state.inningsNumber || 1) > 1 || (state.inningsArchive || []).length){
+      e.target.checked = !!state.customMultiInnings;
+      toast('⚠️ The match is past its 1st innings — the number of innings can no longer change');
+      return;
+    }
+    state.customMultiInnings = !!e.target.checked;
+    applyTestButtonsVisibility();
+    renderMatchSetup();
+    pushState(true);
+    toast(state.customMultiInnings ? '🏏 Multiple innings on — two innings a side, like a Test' : 'One innings a side (Custom)');
+  });
+  // 📊 Lead / Trail and Target on the overlay — each its own switch
+  document.getElementById('ms-show-lead').addEventListener('change', (e) => {
+    state.showLeadTrail = !!e.target.checked;
+    renderMatchSetup();
+    pushState(true);
+  });
+  document.getElementById('ms-show-target').addEventListener('change', (e) => {
+    state.showTargetRuns = !!e.target.checked;
     renderMatchSetup();
     pushState(true);
   });
@@ -30487,7 +30722,7 @@ function teAddPlayer(name, id, hand){
     umEl('te-player-input').value = ''; // never re-added later by Save
     return false;
   }
-  teEdit.players.push({ id: id || null, name, isXI: true, saved: !!id, hand: hand === 'L' ? 'L' : null, handTouched: false });
+  teEdit.players.push({ id: id || null, name, isXI: false, saved: !!id, hand: hand === 'L' ? 'L' : null, handTouched: false });   // ✅ a new player starts unselected
   umEl('te-msg').textContent = '';
   renderTeamEditorPlayers();
   return true;

@@ -67,9 +67,10 @@ async function suite(file, label){
   P.E(`state.teamA.players = ['Rohit','Ishan','Surya','Tilak','Hardik','Tim','Krunal','Piyush','Jasprit','Akash','Arjun','Naman'].map((n, i) => ({ id: 'a' + i, name: n, isXI: i < 11 }));
        state.teamA.name = 'Mumbai Warriors'; state.teamB.name = 'DY Patil XI'; renderSquadUI(); renderPanel();`);
 
-  eq(L('the five sections, in order (no Playing XI step — Team Squads has it)'), P.$$('#card-match-setup .ms-sec-t').map(e => e.textContent.replace(/^\d/, '').replace('Manage squads', '').trim()),
-    ['Match information', 'Match format', 'Teams', 'Innings', 'Match review']);
-  eq(L('the steps are numbered 1-5'), P.$$('#card-match-setup .ms-sec-t > b').map(e => e.textContent), ['1', '2', '3', '4', '5']);
+  // (the Clipper panel's Match Setup has its own Lead / Trail & Target step — see lead-target-test.js)
+  const SECS = file === 'cricket-panel.html' ? ['Match information', 'Match format', 'Lead / Trail & Target', 'Teams', 'Innings', 'Match review'] : ['Match information', 'Match format', 'Teams', 'Innings', 'Match review'];
+  eq(L(`the ${SECS.length} sections, in order (no Playing XI step — Team Squads has it)`), P.$$('#card-match-setup .ms-sec-t').map(e => e.textContent.replace(/^\d/, '').replace('Manage squads', '').trim()), SECS);
+  eq(L(`the steps are numbered 1-${SECS.length}`), P.$$('#card-match-setup .ms-sec-t > b').map(e => e.textContent), SECS.map((x, i) => String(i + 1)));
   eq(L('every old input is still there (same ids)'), ['format', 'custom-overs', 'custom-overs-wrap', 'venue', 'stream-url', 'teamA-name', 'teamA-short', 'teamA-color', 'teamA-logo-file', 'teamA-logo-remove', 'teamA-logo-preview', 'teamB-name', 'batting-team', 'target', 'visible-toggle'].filter(id => !P.$('#' + id)), []);
 
   eq(L('format chips show the format'), P.$('#ms-formats .on').dataset.msFormat, 'T20');
