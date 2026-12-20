@@ -1627,8 +1627,8 @@
      team's colours — the "/" of the bar's caps and the headers' stripes,
      gold on its leading edge — sweeps across the card. Laid over the cards'
      frame by script; one moving layer. */
-  #card-sweep{ position:absolute; display:none; overflow:hidden; pointer-events:none; --u:min(0.1111vh, 1.2px); }
-  #card-sweep i{ position:absolute; left:0; top:0; height:100%; will-change:transform;
+  #card-sweep, #cycle-sweep{ position:absolute; display:none; overflow:hidden; pointer-events:none; --u:min(0.1111vh, 1.2px); }
+  #card-sweep i, #cycle-sweep i{ position:absolute; left:0; top:0; height:100%; will-change:transform;
     background:
       linear-gradient(180deg, rgba(255,255,255,0.16) 0%, rgba(255,255,255,0) 38%),
       repeating-linear-gradient(90deg, rgba(255,255,255,0.035) 0 2px, rgba(255,255,255,0) 2px 14px),
@@ -1636,6 +1636,10 @@
     border-left:calc(10 * var(--u)) solid var(--bc-gold,#f5c518);
     border-right:calc(3 * var(--u)) solid var(--card-glow,rgba(255,255,255,0.7));
     box-shadow:calc(-16 * var(--u)) 0 calc(36 * var(--u)) rgba(0,0,0,0.3); }
+  /* the between-overs band: the same band in one plain gradient — without a
+     GPU (vMix) the fine stripes and the sheen take a frame or more to draw
+     the moment it shows, mid-move */
+  #cycle-sweep i{ background:linear-gradient(90deg, var(--card-accent,#0b3d91) 0%, var(--card-deep,#06204d) 100%); }
 
   .sc-header{
     display:flex; align-items:center; gap:18px;
@@ -3231,6 +3235,8 @@
 
   <!-- 🔄 the band that turns one full card into the next (turnFullCard) -->
   <div id="card-sweep" aria-hidden="true"><i></i></div>
+  <!-- 🎞 the band the between-overs cards come in and go out behind (overFlow) -->
+  <div id="cycle-sweep" aria-hidden="true"><i></i></div>
 
   <!-- 🎬 Playing XI / Toss / Match Intro (BROADCAST GRAPHICS) -->
   <div id="bcg" aria-hidden="true"></div>
@@ -8296,9 +8302,9 @@ const OVER_SUMMARY_HOLD_MS = 4000;
 const overFlow = (() => {
   const BAR_OUT_MS = () => reduceMotion() ? 200 : 880;        // the bar's exit (animateExit: off by ~0.92 s): the card comes in as it goes, never over it
   const FILL_AHEAD_MS = 120;                                   // the card is laid out (unseen) this long before it moves
-  const ENTER_MS = () => reduceMotion() ? 260 : 900;          // card fully in
-  const EXIT_MS = () => reduceMotion() ? 260 : 520;           // card fully out
-  const BAR_RETURN_LEAD_MS = () => reduceMotion() ? 0 : 480;   // bar starts back this long after the card starts leaving (the card gone by then)
+  const ENTER_MS = () => reduceMotion() ? 260 : 960;          // card fully in (the band's sweep across it, SWEEP_IN)
+  const EXIT_MS = () => reduceMotion() ? 260 : 820;           // card fully out (the band's sweep, SWEEP_OUT)
+  const BAR_RETURN_LEAD_MS = () => reduceMotion() ? 0 : 640;   // bar starts back this long after the card starts leaving (the card gone, the band all but off)
   const BAR_SETTLE_MS = () => reduceMotion() ? 300 : 1500;    // bar's own entrance animation (animateEntry: content in by ~1.45 s)
   const LEGACY_DUP_WINDOW_MS = 8000;                           // only used when a payload has no eventId
 
@@ -8352,6 +8358,7 @@ const overFlow = (() => {
       gsap.killTweensOf(el); gsap.killTweensOf(el.querySelectorAll(CARD_BANDS));
       el.style.display = 'none';
     });
+    sweepOff();
   }
   // Next face in the rotation that this payload can actually fill.
   function pickFace(d){
@@ -8362,18 +8369,68 @@ const overFlow = (() => {
     cycleIdx = 1;
     return CYCLE[0];   // over summary always works — it needs no extra arrays
   }
-  // 🎞 IN / OUT — transform and opacity only. (The card used to open through
-  // an animated clip-path: without a GPU — vMix — that repaints the whole
-  // card on every frame, which is what made it stutter.) The look of the
-  // three cards is untouched; only how they come and go.
-  //   in : the card rises and settles · its header · the header's badge
-  //        · the bands one after another, top to bottom
-  //   out: the bands, bottom to top · the header · the card sinks away
-  // A design pixel on this canvas (the card itself is sized in 1080p pixels).
-  const px = () => Math.min(window.innerHeight / 1080, 1.2);
-  // the bands that rise in one by one: everything but the header, which
-  // has its own step
-  const bandsOf = (card) => [...card.querySelectorAll(CARD_BANDS)].filter(el => !el.classList.contains('sc-header'));
+  // 🎞 IN / OUT — a broadcast wipe, transform and opacity only. (The card
+  // used to open through an animated clip-path: without a GPU — vMix — that
+  // repaints the whole card on every frame, which is what made it stutter;
+  // and a card fading in showed an empty pale box first.) The look of the
+  // three cards is untouched; only how they come and go:
+  //   in : a slanted band in the two teams' colours, gold on its edge (the
+  //        innings summary's turn, the "/" of the bar), sweeps across the
+  //        card's place; the card is there behind it as it passes, revealed
+  //        left to right, and the header's team badges pop in as it goes
+  //   out: the same band sweeps across again and takes the card with it
+  // One moving layer (the band, inside a plain rounded frame); the card
+  // itself never moves, so nothing of it is redrawn while it comes and goes.
+  const SWEEP_IN = 0.95, SWEEP_OUT = 0.8, SWEEP_SLANT = 22;
+  const cycleSweep = document.getElementById('cycle-sweep');
+  const cycleBand = cycleSweep && cycleSweep.firstElementChild;
+  let sweepColours = null;
+  function sweepOff(){ if(cycleSweep) cycleSweep.style.display = 'none'; }
+  // the band's path over this card: where it is at p (0 → 1), and the p at
+  // which it covers the whole card (the card is switched on / off there)
+  function sweepOver(card){
+    const paper = card._in || card;
+    cycleSweep.style.display = 'block';                    // (laid out, so it has a frame to measure against)
+    const host = cycleSweep.offsetParent || document.body;
+    const b = paper.getBoundingClientRect(), o = host.getBoundingClientRect();
+    const W = b.width, H = b.height, u = Math.min(innerHeight * 0.001111, 1.2);
+    const S = H * Math.tan(SWEEP_SLANT * Math.PI / 180);   // the slant, end to end
+    const BW = Math.round(W + S + 160 * u);                // wider than the card: it covers it whole for a moment
+    const c = sweepColours || {};
+    cycleSweep.style.setProperty('--card-accent', c.a || 'var(--bc-blue,#0b3d91)');
+    cycleSweep.style.setProperty('--card-deep', c.b || '#06204d');
+    Object.assign(cycleSweep.style, { left: (b.left - o.left) + 'px', top: (b.top - o.top) + 'px', width: W + 'px', height: H + 'px',
+      borderRadius: card._radius || '20px', zIndex: '33', display: 'block' });
+    cycleBand.style.width = BW + 'px';
+    const x0 = -(BW + S / 2), x1 = W + S / 2;               // all off the card, left → all off it, right
+    const place = (p) => { cycleBand.style.transform = `translate3d(${(x0 + p * (x1 - x0)).toFixed(2)}px,0,0) skewX(${-SWEEP_SLANT}deg)`; };
+    // covered: the band's right edge past the card's right side, all the way down
+    const pCover = (W - BW + S / 2 - x0) / (x1 - x0);
+    place(0);
+    return { place, pCover };
+  }
+  // Drawn once, unseen, a moment before it moves: the band over the card at
+  // (all but) no opacity. Without a GPU (vMix) the first frame that shows it
+  // would otherwise draw it — a dropped frame as it starts to move.
+  function warmSweep(){
+    if(!cycleSweep || reduceMotion()) return;
+    try {
+      const path = sweepOver(cardEls().card);
+      cycleBand.style.opacity = '0.01';
+      path.place(path.pCover);
+    } catch(e){ sweepOff(); }
+  }
+  function sweep(card, dur, atCover, done){
+    const path = sweepOver(card), st = { p: 0 };
+    cycleBand.style.opacity = '';
+    let switched = false;
+    return gsap.timeline()
+      .to(st, { p: 1, duration: dur, ease: 'power2.inOut', onUpdate: () => {
+        path.place(st.p);
+        if(!switched && st.p >= path.pCover){ switched = true; atCover(); }
+      } })
+      .call(() => { if(!switched) atCover(); sweepOff(); if(done) done(); });
+  }
   // Laid out, measured and fitted while still unseen — never on the frame
   // the card first moves (that frame would drop).
   function prepare(){
@@ -8383,46 +8440,38 @@ const overFlow = (() => {
     card.style.display = 'flex';
     fitCycleCard(card);      // lay out -> measure -> shrink to fit, before any tween
     fitCardNames(card);      // then a name too long for its cell: initials + surname
+    warmSweep();
   }
   function playIn(){
     const { card, rows } = cardEls();
     if(card.style.display !== 'flex') prepare();
     gsap.killTweensOf(card); gsap.killTweensOf(rows);
-    const head = card.querySelector('.sc-header'), badge = head && head.querySelector('.sc-badge');
-    const bands = bandsOf(card), u = px();
-    if(reduceMotion()){
-      gsap.set(card, { xPercent: -50, x: 0, y: 0, scale: 1 });
-      gsap.set(rows, { opacity: 1, y: 0 });
-      if(badge) gsap.set(badge, { opacity: 1, scale: 1 });
+    const badge = [...card.querySelectorAll('.sc-header .sc-badge')];   // the team badges (both, on the over summary)
+    gsap.set(card, { xPercent: -50, x: 0, y: 0, scale: 1 });
+    gsap.set(rows, { opacity: 1, y: 0 });
+    if(reduceMotion() || !cycleSweep){
+      if(badge.length) gsap.set(badge, { opacity: 1, scale: 1 });
       tl = gsap.fromTo(card, { opacity: 0 }, { opacity: 1, duration: 0.25, ease: 'power1.out' });
       return;
     }
-    gsap.set(card, { xPercent: -50, x: 0, y: 28 * u, scale: 0.965, opacity: 0, transformOrigin: '50% 60%' });
-    gsap.set(rows, { opacity: 0, y: 16 * u });
-    if(head) gsap.set(head, { y: -12 * u });
-    if(badge) gsap.set(badge, { opacity: 0, scale: 0.7 });
-    const stagger = Math.min(0.04, 0.36 / Math.max(bands.length, 1));
+    gsap.set(card, { opacity: 0 });
+    if(badge.length) gsap.set(badge, { opacity: 0, scale: 0.6 });
     const t = tl = gsap.timeline();
-    t.to(card, { opacity: 1, duration: 0.3, ease: 'power1.out' }, 0)
-     .to(card, { y: 0, scale: 1, duration: 0.6, ease: 'expo.out' }, 0);
-    if(head) t.to(head, { opacity: 1, y: 0, duration: 0.4, ease: 'power3.out' }, 0.1);
-    if(badge) t.to(badge, { opacity: 1, scale: 1, duration: 0.42, ease: 'back.out(1.8)' }, 0.18);
-    // the bands move inside the card's own layer (no layer of their own each)
-    if(bands.length) t.to(bands, { opacity: 1, y: 0, duration: 0.34, stagger, ease: 'power3.out', force3D: false }, 0.2);
+    try { t.add(sweep(card, SWEEP_IN, () => gsap.set(card, { opacity: 1 })), 0); }
+    catch(e){ sweepOff(); t.to(card, { opacity: 1, duration: 0.25 }, 0); }   // never a card that does not come in
+    if(badge.length) t.to(badge, { opacity: 1, scale: 1, duration: 0.4, ease: 'back.out(2)', stagger: 0.08 }, SWEEP_IN - 0.3);
   }
   function playOut(){
     const { card, rows } = cardEls();
     if(tl){ tl.kill(); tl = null; }
     gsap.killTweensOf(card); gsap.killTweensOf(rows);
-    if(reduceMotion()){
+    if(reduceMotion() || !cycleSweep){
+      sweepOff();
       tl = gsap.to(card, { opacity: 0, duration: 0.25, ease: 'power1.in' });
       return;
     }
-    const head = card.querySelector('.sc-header'), bands = bandsOf(card).reverse(), u = px();
-    const t = tl = gsap.timeline({ defaults: { ease: 'power2.in' } });
-    if(bands.length) t.to(bands, { opacity: 0, y: -8 * u, duration: 0.18, stagger: Math.min(0.014, 0.16 / bands.length), force3D: false }, 0);
-    if(head) t.to(head, { opacity: 0, y: -10 * u, duration: 0.22 }, 0.08);
-    t.to(card, { opacity: 0, y: -18 * u, scale: 0.97, duration: 0.34 }, 0.14);
+    try { tl = sweep(card, SWEEP_OUT, () => gsap.set(card, { opacity: 0 })); }
+    catch(e){ sweepOff(); tl = gsap.to(card, { opacity: 0, duration: 0.25 }); }
   }
 
   function start(d){
@@ -8451,6 +8500,7 @@ const overFlow = (() => {
 
     cancelRunningEvent();             // the last ball's own FOUR/SIX/WICKET graphic yields immediately
     face.fill(d);                     // frozen payload -> DOM, before it becomes visible
+    sweepColours = { a: d.teamColor || '', b: d.oppTeamColor || '' };   // the band: the two teams' colours
     const barWasUp = !barOut && hasEntered;
     if(!barOut){ barOut = true; if(hasEntered) animateExit(); }
     endOverEndHold(overSummaryKeyOf(d)); // the bar leaves showing the over's six balls; it comes back with the new over
@@ -8461,6 +8511,7 @@ const overFlow = (() => {
 
     later(() => { if(run === myRun && phase === 'entering'){ phase = 'holding'; mark('hold-begin'); } }, lead + ENTER_MS());
     // The ONE hold timer of this sequence: card fully in + exactly 4000 ms.
+    later(() => { if(run === myRun && phase === 'holding') warmSweep(); }, lead + ENTER_MS() + OVER_SUMMARY_HOLD_MS - 150);
     later(() => beginExit(myRun), lead + ENTER_MS() + OVER_SUMMARY_HOLD_MS);
   }
 
