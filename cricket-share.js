@@ -131,7 +131,8 @@
   // A Day 1 link alone — or a panel without day links (Stream Engine) — is a
   // plain WATCH LIVE, as for any other format: just the stream link.
   function videoDaysOf(s){
-    const isTest = String(s.format || '') === 'Test' && Array.isArray(s.streamMoreDays);
+    // (a Test, or any match the panel gives a link per day — streamPerDay)
+    const isTest = (String(s.format || '') === 'Test' || !!s.streamPerDay) && Array.isArray(s.streamMoreDays);
     const urls = [s.streamUrl].concat(isTest ? s.streamMoreDays.slice(0, 3) : []).map(u => clean(u));
     const out = [];
     urls.forEach((url, i) => {
@@ -151,7 +152,7 @@
   // else the latest day that has one.
   function videoLinkOf(s, days){
     days = days || videoDaysOf(s);
-    if(String(s.format || '') !== 'Test') return (days[0] || {}).url || '';
+    if(String(s.format || '') !== 'Test' && !s.streamPerDay) return (days[0] || {}).url || '';
     const m = /day\s*(\d)/i.exec(String(s.dayLabel || ''));
     const on = m ? days.find(v => v.days.includes(Number(m[1]))) : null;
     return (on || days[days.length - 1] || {}).url || '';

@@ -3642,13 +3642,17 @@
           <span class="ms-stream-tick" id="stream-url-tick" hidden>✓</span>
         </div>
         <div class="ms-stream-note" id="stream-url-status" hidden></div>
+        <div class="ms-toggle" id="stream-perday-row">
+          <span>Stream link for each day <small class="ms-opt">— a match over two or more days: the link above is Day 1, add a link for each later day · can be switched on at any time, mid-match too</small></span>
+          <label class="switch"><input type="checkbox" id="stream-perday"><span class="slider"></span></label>
+        </div>
         <div class="ms-days" id="stream-days" hidden>
-          <div class="ms-day-hint">Test match — the link above is <b>Day 1</b>. Add the other days' streams; only the days you fill show on the scorecard.</div>
+          <div class="ms-day-hint" id="stream-days-hint">Test match — the link above is <b>Day 1</b>. Add the other days' streams; only the days you fill show on the scorecard.</div>
           <div class="ms-day-row" data-day-row="2"><span class="ms-day-tag">DAY 2</span><input type="text" id="stream-url-d2" data-stream-day="2" placeholder="Day 2 YouTube link (optional)"></div>
           <div class="ms-day-row" data-day-row="3"><span class="ms-day-tag">DAY 3</span><input type="text" id="stream-url-d3" data-stream-day="3" placeholder="Day 3 YouTube link (optional)"></div>
           <div class="ms-day-row" data-day-row="4"><span class="ms-day-tag">DAY 4</span><input type="text" id="stream-url-d4" data-stream-day="4" placeholder="Day 4 YouTube link (optional)"></div>
         </div>
-        <label for="day-label">Day on the overlay <span class="ms-opt">Test match — type e.g. DAY 2; empty = DAY 1</span></label>
+        <label for="day-label">Day on the overlay <span class="ms-opt">Test or multi-day match — type e.g. DAY 2; empty = DAY 1</span></label>
         <div style="display:flex; gap:6px; align-items:center;">
           <input type="text" id="day-label" maxlength="24" placeholder="DAY 1" autocomplete="off" style="flex:1;">
           <button type="button" class="small ghost" id="day-label-prev" title="Previous day" style="flex:none;">−</button>
@@ -13717,6 +13721,8 @@ function defaultState(){
     streamUrl: '',
     // 📺 Test only: the Day 2, Day 3, Day 4 YouTube links (Day 1 = streamUrl).
     streamMoreDays: ['', '', ''],
+    // 📺 a link for each day in any format (a Test always has them)
+    streamPerDay: false,
     // 📅 The day text on the overlay's DAY badge (Test). '' = "DAY 1".
     dayLabel: '',
     teamA: { name:'Mumbai Indians', short:'MI', color:'#17337a', logoUrl:'', players: [], captainId: null, wkId: null },
@@ -16128,11 +16134,29 @@ bindLive('stream-url', el => { state.streamUrl = el.value.trim(); renderStreamUr
   renderStreamDaysUI();
   setTimeout(pushDayLabelDuringBreak, 0);
 }));
+// 📺 A link per day: always in a Test; in any other format when Match Setup's
+// "Stream link for each day" is on (a two-day 70-over match, say) — switched
+// on or off at any time, the match itself is not touched.
+function streamDaysOn(){ return state.format === 'Test' || !!state.streamPerDay; }
 function renderStreamDaysUI(){
   const box = document.getElementById('stream-days');
   if(!box) return;
-  const isTest = state.format === 'Test';
+  const isTest = streamDaysOn();
   box.hidden = !isTest;
+  const pr = document.getElementById('stream-perday-row');
+  if(pr){
+    pr.hidden = state.format === 'Test';   // a Test always has them
+    const c = document.getElementById('stream-perday'); if(c) c.checked = !!state.streamPerDay;
+  }
+  const hint = document.getElementById('stream-days-hint');
+  if(hint){
+    const want = state.format === 'Test' ? 't' : 'n';
+    if(hint.dataset.mode !== want){
+      hint.dataset.mode = want;
+      hint.innerHTML = want === 't' ? 'Test match — the link above is <b>Day 1</b>. Add the other days\' streams; only the days you fill show on the scorecard.'
+        : 'The link above is <b>Day 1</b>. Add the other days\' streams; only the days you fill show on the scorecard. Use <b>＋ Day</b> below to move the overlay and the scorecard on to the next day.';
+    }
+  }
   const lbl = document.querySelector('label[for="stream-url"]');
   if(lbl){
     const want = isTest ? 'YouTube live link — <b>Day 1</b> <span class="ms-opt">optional — shown on the public scorecard</span>'
@@ -16148,6 +16172,14 @@ function renderStreamDaysUI(){
   });
 }
 document.getElementById('format').addEventListener('change', () => setTimeout(renderStreamDaysUI, 0));
+document.getElementById('stream-perday').addEventListener('change', (e) => {
+  state.streamPerDay = !!e.target.checked;
+  renderStreamDaysUI();
+  pushState(true);
+  pushDayLabelDuringBreak();
+  autoSyncMatchSnapshot();
+  toast(state.streamPerDay ? '📺 A stream link for each day — Day 1 is the link above, add the next days below' : '📺 One stream link for the match');
+});
 // 📅 DAY on the overlay — typed as the operator wants it ("DAY 2", "Day 3 · Session 2").
 bindLive('day-label', el => { state.dayLabel = el.value.replace(/\s+/g, ' ').slice(0, 24); setTimeout(pushDayLabelDuringBreak, 0); });
 // At an innings break pushState() holds the overlay on the finished innings
@@ -16155,7 +16187,7 @@ bindLive('day-label', el => { state.dayLabel = el.value.replace(/\s+/g, ' ').sli
 // last-shown state, so the next day can start before the next innings does.
 function pushDayLabelDuringBreak(){
   if(!isAwaitingNextInnings() || !lastBroadcastState) return;
-  send({ ...lastBroadcastState, dayLabel: state.dayLabel || '', streamUrl: state.streamUrl || '', streamMoreDays: (state.streamMoreDays || []).slice(0, 3) });
+  send({ ...lastBroadcastState, dayLabel: state.dayLabel || '', streamUrl: state.streamUrl || '', streamMoreDays: (state.streamMoreDays || []).slice(0, 3), streamPerDay: !!state.streamPerDay });
 }
 function dayLabelNumber(){
   const m = String(state.dayLabel || '').match(/(\d+)/);
@@ -20328,6 +20360,7 @@ function buildMatchRecordForLeague(){
     venue: state.venue,
     streamUrl: state.streamUrl || '',
     streamMoreDays: (state.streamMoreDays || []).slice(0, 3),
+    streamPerDay: !!state.streamPerDay,
     dayLabel: state.dayLabel || '',
     format: state.format,
     customOvers: state.format === 'Custom' ? (Number(state.customOvers) || null) : null,

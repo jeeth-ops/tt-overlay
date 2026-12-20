@@ -323,7 +323,21 @@ function decodeAll(buf){
       // the same link typed for two days: once, as DAY 1 & 2
       T = await testDays([D1, D1, D3], 'DAY 3');
       ok(T.msg.includes(`▶️ *WATCH LIVE — DAY 1 & 2:*\n${D1}`) && T.msg.split(D1).length === 2, 'the same link for Day 1 and Day 2: in the message once, as DAY 1 & 2', T.msg);
-      await pb.evaluate(() => { state.format = 'ODI'; state.streamUrl = ''; state.streamMoreDays = ['', '', '']; state.dayLabel = ''; saveLocal(); pushState(true); });
+      // a two-day Custom match (70 overs) with "Stream link for each day" on: yesterday's and today's link, like a Test
+      const customDays = async (perDay) => {
+        await pb.evaluate(([u, p]) => { state.format = 'Custom'; state.streamPerDay = p; state.streamUrl = u[0]; state.streamMoreDays = [u[1], '', '']; state.dayLabel = 'DAY 2'; saveLocal(); pushState(true); window.__matchShare.refresh(); }, [[D1, D2], perDay]);
+        await sleep(900);
+        await pb.waitForFunction(() => { const m = window.__matchShare; return m.checks && m.file && !document.getElementById('msx-busy').classList.contains('on'); }, null, { timeout: 15000 });
+        await sleep(300);
+        return pb.evaluate(() => ({ links: window.__matchShare.links, msg: document.getElementById('msx-msg').value, blockers: window.__matchShare.blockers() }));
+      };
+      await pb.click('#msx-reset');
+      T = await customDays(true);
+      ok(T.msg.includes(`▶️ *WATCH LIVE — DAY 1:*\n${D1}`) && T.msg.includes(`▶️ *WATCH LIVE — DAY 2:*\n${D2}`) && T.links.video === D2 && T.blockers.length === 0, 'a Custom match with a stream link for each day: Day 1 and Day 2 links in the message, the QR is Day 2', T.msg);
+      await pb.click('#msx-reset');
+      T = await customDays(false);
+      ok(T.msg.includes('▶️ *WATCH LIVE:*\n' + D1) && !T.msg.includes(D2) && T.links.video === D1, '…switched off: one plain WATCH LIVE line with the match\'s link, as before', T.msg);
+      await pb.evaluate(() => { state.format = 'ODI'; state.streamPerDay = false; state.streamUrl = ''; state.streamMoreDays = ['', '', '']; state.dayLabel = ''; saveLocal(); pushState(true); });
     }
 
     // ---- C. a tournament match before Connect ----
