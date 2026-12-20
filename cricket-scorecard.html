@@ -7099,11 +7099,13 @@ function scDayNumber(s){
   return n >= 1 && n <= 99 ? n : 1;
 }
 // A Test's streams, one per day that has a playable link: Day 1 = streamUrl,
-// Days 2–4 = streamMoreDays. Any other format: just streamUrl.
+// Days 2–4 = streamMoreDays. Any other format the same when the panel has
+// "Stream link for each day" on (streamPerDay); otherwise just streamUrl.
+function streamByDay(s){ return !!(s && typeof s === 'object' && (s.format === 'Test' || s.streamPerDay)); }
 function streamDaysOf(s){
   if(typeof s === 'string') return [{ day: 1, id: extractYouTubeId(s) }].filter(d => d.id);
   const out = [{ day: 1, id: extractYouTubeId(s && s.streamUrl) }];
-  if(s && s.format === 'Test'){
+  if(streamByDay(s)){
     const more = Array.isArray(s.streamMoreDays) ? s.streamMoreDays : [];
     for(let i = 0; i < 3; i++) out.push({ day: i + 2, id: extractYouTubeId(more[i]) });
   }
@@ -7116,7 +7118,7 @@ function renderStreamBox(src, isFinished){
   const box = document.getElementById('stream-box');
   const iframe = document.getElementById('stream-iframe');
   if(!box || !iframe) return;
-  const isTest = !!(src && typeof src === 'object' && src.format === 'Test');
+  const isTest = streamByDay(src);   // (a day per link: a Test, or any match with a link per day)
   const days = streamDaysOf(src);
   if(!days.length){
     box.style.display = 'none';

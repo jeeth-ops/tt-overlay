@@ -2593,6 +2593,7 @@ function panelStateFromSavedMatch(rec, balls, prevRev) {
         venue: rec.venue || '',
         streamUrl: rec.streamUrl || '',
         streamMoreDays: cleanStreamMoreDays(rec.streamMoreDays),
+        streamPerDay: !!rec.streamPerDay,
         dayLabel: String(rec.dayLabel || '').slice(0, 24),
         dayNumber: rec.dayNumber || 1,
         teamA: squadOf('A'),
@@ -4470,7 +4471,8 @@ function youTubeVideoId(url) {
     return m ? m[1] : '';
 }
 // 📺 A Test match can carry a YouTube link per day: streamUrl is Day 1,
-// streamMoreDays holds Day 2, Day 3, Day 4 (cricket panel, Test only).
+// streamMoreDays holds Day 2, Day 3, Day 4 (cricket panel). Any other format
+// can too when the panel's "Stream link for each day" is on (streamPerDay).
 function cleanStreamMoreDays(list) {
     const a = Array.isArray(list) ? list.slice(0, 3) : [];
     while (a.length < 3) a.push('');
@@ -4479,7 +4481,7 @@ function cleanStreamMoreDays(list) {
 // The stream to show for a match right now: in a Test, the latest day with a
 // playable link; otherwise (or when no later day has one) streamUrl.
 function currentStreamUrlOf(m) {
-    if (m && /test/i.test(m.format || '')) {
+    if (m && (/test/i.test(m.format || '') || m.streamPerDay)) {
         const days = cleanStreamMoreDays(m.streamMoreDays);
         for (let i = days.length - 1; i >= 0; i--) if (youTubeVideoId(days[i])) return days[i];
     }
@@ -13926,6 +13928,7 @@ function matchRecordFromPanelState(st, base) {
         venue: st.venue || '',
         streamUrl: st.streamUrl || '',
         streamMoreDays: cleanStreamMoreDays(st.streamMoreDays),
+        streamPerDay: !!st.streamPerDay,
         dayLabel: String(st.dayLabel || '').slice(0, 24),
         format: st.format || 'T20',
         teamA: { name: (st.teamA && st.teamA.name) || 'Team A', short: (st.teamA && st.teamA.short) || '', color: (st.teamA && st.teamA.color) || '', logoUrl: (st.teamA && st.teamA.logoUrl) || '' },
@@ -14140,6 +14143,7 @@ function panelStateFromMatchRecord(rec, balls, previous) {
         venue: rec.venue || '',
         streamUrl: rec.streamUrl || '',
         streamMoreDays: cleanStreamMoreDays(rec.streamMoreDays),
+        streamPerDay: !!rec.streamPerDay,
         dayLabel: String(rec.dayLabel || '').slice(0, 24),
         teamA: { ...((previous && previous.teamA) || {}), ...(rec.teamA || {}) },
         teamB: { ...((previous && previous.teamB) || {}), ...(rec.teamB || {}) },
