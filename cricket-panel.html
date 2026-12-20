@@ -178,6 +178,12 @@
   .ms-custom{ margin-top:2px; }
   .ms-toggle{ display:flex; align-items:center; justify-content:space-between; gap:10px; margin-top:10px; font-size:12.5px; }
   .ms-toggle[hidden]{ display:none; }
+  /* 🔒 a switch that can't change now looks it (it used to look exactly like
+     a working one and simply not move) — and says why, right under it */
+  .ms-toggle .switch:has(input:disabled){ opacity:.45; cursor:not-allowed; }
+  .ms-toggle .switch input:disabled + .slider{ cursor:not-allowed; }
+  .ms-lock-note{ display:block; margin-top:3px; font-size:11.5px; font-weight:600; color:#f59e0b; }
+  .ms-lock-note[hidden]{ display:none; }
   /* 📊 Match situation — what the overlay is told (see matchSituation) */
   .ms-sit{ display:grid; grid-template-columns:repeat(2, minmax(0,1fr)); gap:6px; margin-top:10px; }
   .ms-sit-i{ display:flex; flex-direction:column; gap:2px; padding:7px 10px; border-radius:9px; background:var(--panel-2); border:1px solid var(--border); min-width:0; }
@@ -3669,7 +3675,8 @@
           <div><label for="ms-wickets">Wickets per innings</label><select id="ms-wickets"></select></div>
         </div>
         <div class="ms-toggle" id="ms-multi-row" hidden>
-          <span>Enable multiple innings <small class="ms-opt">— Custom: two innings a side, like a Test (declare, draw, 4th-innings chase), with the overs and wickets above for every innings · off: the usual one innings a side</small></span>
+          <span>Enable multiple innings <small class="ms-opt">— Custom: two innings a side, like a Test (declare, draw, 4th-innings chase), with the overs and wickets above for every innings · off: the usual one innings a side</small>
+            <small class="ms-lock-note" id="ms-multi-note" hidden>🔒 Locked: this match is past its 1st innings, so its number of innings can't change now. Start a new match (Custom) and switch this on before the 1st innings ends.</small></span>
           <label class="switch"><input type="checkbox" id="ms-multi-innings"><span class="slider"></span></label>
         </div>
         <div class="ms-toggle" id="ms-ip-row">
@@ -28308,6 +28315,7 @@ function renderMatchSetup(){
     // the innings structure can't change once a 2nd innings has started
     mi.disabled = (state.inningsNumber || 1) > 1 || (state.inningsArchive || []).length > 0;
     mi.title = mi.disabled ? 'The match is past its 1st innings — the innings structure is fixed now' : '';
+    const note = document.getElementById('ms-multi-note'); if(note) note.hidden = !mi.disabled;
   }
   renderMatchSituation();
   document.getElementById('ms-superover').checked = !!R.superOverEnabled;
@@ -28424,6 +28432,10 @@ function msStartMatch(){
     pushState(true);
   });
   // 🏏 Custom: multiple innings (off by default — off is the Custom match as it always was)
+  // A disabled switch fires no change: a tap on it says why it won't move.
+  document.querySelector('#ms-multi-row .switch').addEventListener('click', () => {
+    if(document.getElementById('ms-multi-innings').disabled) toast('🔒 This match is past its 1st innings — the number of innings can no longer change. Start a new Custom match to use multiple innings.');
+  });
   document.getElementById('ms-multi-innings').addEventListener('change', (e) => {
     if((state.inningsNumber || 1) > 1 || (state.inningsArchive || []).length){
       e.target.checked = !!state.customMultiInnings;
