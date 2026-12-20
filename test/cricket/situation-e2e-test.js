@@ -1,4 +1,4 @@
-// 📊 LEAD / TRAIL, TARGET and the BETWEEN-OVERS panel — end to end.
+// 📊 LEAD / TRAIL, TARGET and the OVER SUMMARY — end to end.
 // Real server, the real Clipper panel (cricket-panel.html) and the real
 // overlay (cricket-overlay.html) in Chromium, joined to the same match:
 // what the panel works out is what goes on air, through the server.
@@ -7,9 +7,9 @@
 //      score, both move together
 //   2. Match Setup's "Show Lead / Trail runs" off → gone from the overlay;
 //      on → back
-//   3. an over ends: the between-overs panel shows that over, the two
-//      batters after the strike change, and the bowler who bowled it — not
-//      the next over's bowler the operator has already picked
+//   3. an over ends: the over summary shows that over, the two batters
+//      after the strike change, and the bowler who bowled it — not the
+//      next over's bowler the operator has already picked
 //   4. the 4th innings: the target and what is needed, on both
 //
 //   node test/cricket/situation-e2e-test.js
@@ -84,7 +84,7 @@ function ok(name, cond, info){
   await L.evaluate(() => { const c = document.getElementById('ms-show-lead'); c.checked = true; c.dispatchEvent(new Event('change', { bubbles: true })); });
   ok('…on again: back', (await until(airLead, 6000)) === 'TIG TRAIL BY 243', await airLead());
 
-  console.log('\n— 3. an over ends: the between-overs panel');
+  console.log('\n— 3. an over ends: the over summary');
   for(const k of ['0', '1']) await ball(k);            // the over's 4th, 5th balls
   const before = await L.evaluate(() => [state.striker.name, state.nonStriker.name]);
   await ball('0');                                      // the 6th: a dot — the strike changes with the over
@@ -92,17 +92,11 @@ function ok(name, cond, info){
   // the operator picks the next over's bowler at once
   await L.evaluate(() => { const open = (id) => document.getElementById(id) && document.getElementById(id).classList.contains('show'); if(open('newover-modal-overlay')) closeNewOverModal(); setLiveBowler('Bhavin', 'a2'); renderPanel(); pushState(true); });
   const up = await until(() => O.evaluate(() => window.__overlayDebug.overFlow.phase === 'holding' ? 1 : 0), 6000);
-  ok('the panel is on air 2.5 s after the over', !!up);
-  ok('…that over: number, balls, runs', JSON.stringify(await O.evaluate(() => [document.getElementById('bo-over-n').textContent, [...document.querySelectorAll('#bo-pips .bo-pip')].map(p => p.textContent).join(' '), document.getElementById('bo-ov-runs').textContent])) === JSON.stringify(['1', '4 1 2 • 1 •', '8']),
-    await O.evaluate(() => [document.getElementById('bo-over-n').textContent, [...document.querySelectorAll('#bo-pips .bo-pip')].map(p => p.textContent).join(' '), document.getElementById('bo-ov-runs').textContent]));
-  await until(() => O.evaluate(() => window.__overlayDebug.overFlow.face === 'bat' ? 1 : 0), 7000);
-  await sleep(900);
-  const bat = await O.evaluate(() => [0, 1].map(i => { const r = document.getElementById('bo-bat-' + i); return [r.querySelector('.bo-name-txt').textContent, r.classList.contains('st')]; }));
-  ok(`the batters after the strike change (${after.join(', ')}; the striker marked)`, JSON.stringify(bat) === JSON.stringify([[after[0], true], [after[1], false]]) && after[0] === before[1] && after[1] === before[0], { bat, before, after });
-  await until(() => O.evaluate(() => window.__overlayDebug.overFlow.face === 'bowl' ? 1 : 0), 7000);
-  await sleep(900);
-  const bowl = await O.evaluate(() => [document.querySelector('#bo-bowl-0 .bo-name-txt').textContent, ...[...document.querySelectorAll('#bo-bowl-0 > b, #bo-bowl-0 > i')].map(c => c.textContent)]);
-  ok('the bowler of that over (Arav 1.0-0-8-0), not the next one already picked (Bhavin)', JSON.stringify(bowl) === JSON.stringify(['Arav', '1.0', '0', '8', '0', '8.00']), bowl);
+  ok('the over summary is on air 2.5 s after the over', !!up && (await O.evaluate(() => getComputedStyle(document.getElementById('over-summary-card')).display)) !== 'none');
+  const txt = (id) => O.evaluate((id) => document.getElementById(id).textContent.replace(/\s+/g, ' ').trim(), id);
+  ok('…that over: number and runs', /\b1\b/.test(await txt('osc-over-num')) && /^8\b/.test(await txt('osc-runs')), [await txt('osc-over-num'), await txt('osc-runs')]);
+  ok(`…the batters after the strike change (${after.join(', ')} on strike first)`, (await txt('osc-striker-name')).includes(after[0]) && (await txt('osc-nonstriker-name')).includes(after[1]) && after[0] === before[1], [await txt('osc-striker-name'), await txt('osc-nonstriker-name'), before, after]);
+  ok('…the bowler of that over (Arav), not the next one already picked (Bhavin)', /Arav/.test(await txt('osc-bowler-name')) && !/Bhavin/.test(await txt('osc-bowler-name')), await txt('osc-bowler-name'));
   await until(() => O.evaluate(() => window.__overlayDebug.overFlow.phase === 'idle' ? 1 : 0), 12000);
   ok('…then the bar is back, trailing by 242', (await until(async () => (await airLead()) === 'TIG TRAIL BY 242' ? 1 : null, 6000)) === 1, await airLead());
 

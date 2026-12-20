@@ -102,10 +102,10 @@ node test/cricket/lead-target-test.js            # 📊 lead / trail and target 
                                                   # out, corrections), the two Match Setup switches, Custom multiple innings (default OFF)
 node test/cricket/squad-selection-test.js        # ✅ squads: a new player starts unselected, Select all / Deselect all, the count, the Playing XI
                                                   # graphic sends only ticked players (never the whole squad); scoring pickers still see a squad
-node test/cricket/between-overs-test.js          # 🏏 the between-overs panel: the over, the batters, the bowler of that over, in order; a
-                                                  # correction in place; superseded; cut short by live play; the situation line; transform/opacity only
+node test/cricket/between-overs-test.js          # 🏏 the between-overs cards (over summary, batting, bowling, one per over): the bar leaves
+                                                  # before a card comes, the card goes before the bar is back, 4 s held; transform/opacity only
 node test/cricket/situation-e2e-test.js          # 📊 real server + Clipper panel + overlay: the panel's lead / target is what goes on air, the
-                                                  # switch takes it off, the between-overs panel shows the over's batters and bowler
+                                                  # switch takes it off, the over summary shows the over's batters and bowler
 node test/cricket/bar-return-test.js             # 🏁 the overlay's score bar comes back when the last thing holding it lets go: a full-size
                                                   # card letting go as a FOUR / WICKET graphic leaves, a score arriving in a graphic's last
                                                   # moments, a between-overs card + a full-size card + a graphic; an older parked score never

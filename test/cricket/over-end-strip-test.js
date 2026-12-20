@@ -103,7 +103,7 @@ async function suite(panel){
   const summaryAt = firstAt(log, v => v.phase === 'entering');
   ok(T('the six balls stay on air until the summary takes the bar (nothing empties the strip before)'), summaryAt !== null && (!gone || gone.at >= summaryAt) && !log.some(v => v.at < summaryAt && !v.onAir), log);
   ok(T(`the over summary comes 2.5 s after the over (${summaryAt} ms)`), summaryAt !== null && summaryAt >= 2400 && summaryAt < 2900, summaryAt);
-  await until(async () => (await view()).phase === 'idle', 20000, 100);   // (the over, the batters, the bowler)
+  await until(async () => (await view()).phase === 'idle', 9000, 100);
   const after = await view();
   ok(T('the bar comes back with the new over (six empty slots)'), after.onAir && after.pips === '_ _ _ _ _ _', after);
   ok(T('one summary for the over'), after.starts === s0 + 1, { before: s0, after: after.starts });
@@ -128,7 +128,7 @@ async function suite(panel){
   ok(T('re-bowled: six balls, the new last ball included'), rlog.some(v => v.pips === '1 2 • 1 2 •'), rlog);
   const rAt = firstAt(rlog, v => v.phase === 'entering');
   ok(T(`…and its summary 2.5 s later (${rAt} ms)`), rAt !== null && rAt >= 2400 && rAt < 2900, rAt);
-  await until(async () => (await view()).phase === 'idle', 20000, 100);   // (the over, the batters, the bowler)
+  await until(async () => (await view()).phase === 'idle', 9000, 100);
 
   console.log('\n— 4. the next over\'s first ball before the summary');
   await laptopClear();
@@ -141,7 +141,7 @@ async function suite(panel){
   ok(T('the strip moves on to the new over\'s first ball'), !!n, await view());
   const nAt = await until(async () => (await view()).phase === 'entering', 3000, 30);
   ok(T('the summary still comes for the over that ended'), !!nAt);
-  await until(async () => (await view()).phase === 'idle', 20000, 100);   // (the over, the batters, the bowler)
+  await until(async () => (await view()).phase === 'idle', 9000, 100);
   ok(T('the bar comes back with the new over as it is now'), (await view()).pips === '3 _ _ _ _ _', await view());
 
   // 5. a FOUR / WICKET off the last ball: its graphic on the bar hides the strip; at 2.5 s it
@@ -162,7 +162,7 @@ async function suite(panel){
     ok(T(`${name}: then the six balls, ${name.toLowerCase()} last, on the bar (from ${t6} ms)`), t6 !== null && evOff !== null && t6 - evOff < 300, wlog);
     ok(T(`${name}: then the summary, 2.5 s after the six balls were on air (${wAt === null || t6 === null ? '?' : wAt - t6} ms)`), wAt !== null && t6 !== null && wAt - t6 >= 2400 && wAt - t6 < 2900, { t6, wAt });
     ok(T(`${name}: one summary, nothing else on the bar before it`), (await view()).starts === s5 + 1 && !wlog.some(v => v.at > (evOff || 0) && v.at < (wAt || 0) && v.ev !== 'idle'), wlog);
-    await until(async () => (await view()).phase === 'idle', 20000, 100);   // (the over, the batters, the bowler)
+    await until(async () => (await view()).phase === 'idle', 9000, 100);
     ok(T(`${name}: then the bar with the new over`), (await view()).pips === '_ _ _ _ _ _' && (await view()).onAir, await view());
   }
 

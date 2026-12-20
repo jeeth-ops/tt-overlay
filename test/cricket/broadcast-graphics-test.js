@@ -612,16 +612,16 @@ async function chain(){
     await P1.page.evaluate(() => emitOverSummary(6, 7, 0, ['1', '4', '0', '1', '1', '0']));
     await sleep(1500);
     eq('an over ends while the card is pinned → its automatic over-end card waits (the pinned card stays)',
-      [await OV.page.evaluate(() => document.getElementById('bo').classList.contains('on-air')), (await card()) && (await card()).kind], [false, 'bat']);
+      [await OV.page.evaluate(() => getComputedStyle(document.getElementById('over-summary-card')).display), (await card()) && (await card()).kind], ['none', 'bat']);
     await until(() => btn(P3, 'bcg-bat-btn'), v => v.on);
     await P3.page.click('#bcg-bat-btn');
     o = await until(ov, v => !v.on, 4000);
     eq('BAT SCORECARD tapped again (Cricket Panel 3) → gone, both panels back to AUTO', [o.on, await P1.page.evaluate(() => document.getElementById('bcg-auto').textContent)], [false, 'Over-end cards: AUTO']);
     await sleep(1500);
     await P1.page.evaluate(() => emitOverSummary(7, 9, 1, ['W', '4', '1', '1', '2', '1']));
-    const shown = await until(() => OV.page.evaluate(() => document.getElementById('bo').classList.contains('on-air')), v => v === true, 3000);
-    eq('…and the next over\'s automatic between-overs panel comes up by itself, as before', shown, true);
-    eq('…and leaves by itself (the over, the batters, the bowler)', await until(() => OV.page.evaluate(() => document.getElementById('bo').classList.contains('on-air')), v => v === false, 18000), false);
+    const shown = await until(() => OV.page.evaluate(() => document.getElementById('over-summary-card').style.display), v => v === 'flex', 3000);
+    eq('…and the next over\'s automatic card comes up by itself, as before', shown, 'flex');
+    eq('…and leaves by itself', await until(() => OV.page.evaluate(() => document.getElementById('over-summary-card').style.display), v => v === 'none', 8000), 'none');
     // a Test has four innings: the ones not played yet are offered but not available
     await P3.page.evaluate(() => { state.format = 'Test'; renderPanel(); });
     eq('a Test → LIVE, 1ST–4TH; 3RD and 4TH not played yet (not pickable)', (await inn(P3)).map(b => [b[0], b[2]]), [['LIVE · 2ND', 'false'], ['1ST', 'false'], ['2ND', 'false'], ['3RD', 'true'], ['4TH', 'true']]);
