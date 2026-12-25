@@ -1100,8 +1100,6 @@ document.getElementById('hide-match-summary-btn').addEventListener('click', () =
    BALL-BY-BALL ENGINE
    ============================================================ */
 function checkMilestones(){
-  const rules = FORMAT_RULES[state.format];
-
   [state.striker, state.nonStriker].forEach(p => {
     [50,100,150,200,250,300].forEach(m => {
       const key = `${p.name}-${m}`;
@@ -1129,13 +1127,7 @@ function checkMilestones(){
     }
   });
 
-  if(rules.powerplayEnd){
-    const key = 'powerplay-end';
-    if(state.score.overs >= rules.powerplayEnd && state.score.balls === 0 && !state.milestonesHit[key]){
-      state.milestonesHit[key] = true;
-      fireEvent('POWERPLAY_END', 'POWERPLAY ENDS', `${state.score.runs}-${state.score.wickets}`);
-    }
-  }
+  // POWERPLAY ENDS is manual only: the "Powerplay Over" button sends it.
 
   const totalOvers = state.format === 'Custom' ? state.customOvers : FORMAT_RULES[state.format].oversPerInnings;
   if(totalOvers !== Infinity){
