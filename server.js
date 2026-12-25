@@ -12951,6 +12951,18 @@ function bcgLogo(v) {
     if (!s || s.length > 400000) return '';
     return /^data:image\/(png|jpe?g|webp|gif|svg\+xml);base64,[A-Za-z0-9+/=]+$/i.test(s) || /^https?:\/\/[^\s"'()<>\\]+$/i.test(s) || /^\/[^\s"'()<>\\]+$/.test(s) ? s : '';
 }
+// The Match Intro's centre, as the operator set it: a logo (none, the
+// tournament's, or one they uploaded) and a line of their own words in a font
+// and colours they picked. Nothing is shown there unless they asked for it.
+const BCG_CENTRE_FONTS = ['inter', 'anton', 'oswald', 'bebas', 'montserrat', 'teko', 'playfair', 'hindi'];
+function bcgCentre(c) {
+    c = c && typeof c === 'object' ? c : {};
+    const logo = ['tournament', 'custom'].includes(c.logo) ? c.logo : 'none';
+    const logoUrl = logo === 'custom' ? bcgLogo(c.logoUrl) : '';
+    const bg = c.bg === 'teams' || c.bg === 'none' ? c.bg : (bcgColor(c.bg) || 'teams');
+    return { logo: logo === 'custom' && !logoUrl ? 'none' : logo, logoUrl, text: bcgStr(c.text, 60),
+        font: BCG_CENTRE_FONTS.includes(c.font) ? c.font : 'inter', color: bcgColor(c.color) || '#ffffff', bg };
+}
 function bcgTeam(t) {
     t = t && typeof t === 'object' ? t : {};
     return { name: bcgStr(t.name, 80), short: bcgStr(t.short, 8), color: bcgColor(t.color), logoUrl: bcgLogo(t.logoUrl) };
@@ -13071,7 +13083,7 @@ function bcgCleanData(mode, d) {
     }
     if (mode === 'matchIntro') {
         if (!teamA.name || !teamB || !teamB.name) return { error: 'Both teams need a name' };
-        return { teamA, teamB, info };
+        return { teamA, teamB, info, centre: bcgCentre(d.centre) };
     }
     return { error: 'Unknown graphic' };
 }

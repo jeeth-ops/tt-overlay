@@ -482,16 +482,18 @@ async function chain(){
     await sleep(8000);
     o = await ov();
     eq('…past the toss\'s 5 s: the intro is still up (holds until stopped)', [o.mode, o.phase, await air(P1)], ['matchIntro', 'intro', 'On air · Match Intro']);
-    eq('…the intro shows the real teams and this match\'s details', await OV.page.evaluate(() => [...document.querySelectorAll('#bcg .ar-name')].map(e => e.textContent).concat([...document.querySelectorAll('#bcg .ar-ii')].map(e => e.textContent))),
-      ['Mumbai Indians', 'Chennai Super Kings', 'T20', 'Wankhede Stadium, Mumbai', '24 OCT 2026']);
+    eq('…the intro shows the real teams and this match\'s details', await OV.page.evaluate(() => [...document.querySelectorAll('#bcg .mi-name')].map(e => e.textContent)
+        .concat([...document.querySelectorAll('#bcg .mi-venue, #bcg .mi-when-row')].map(e => e.textContent))),
+      ['Mumbai Indians', 'Chennai Super Kings', 'Wankhede Stadium, Mumbai', '24 OCT 2026·T20']);
     eq('…a final says so in gold, big, with its trophies (and not again in the details)', await OV.page.evaluate(() => {
-      const k = document.querySelector('#bcg .ar-ko');
-      return k ? [k.className, k.querySelector('.ar-ko-t').textContent, k.querySelectorAll('.ar-ko-ico').length, +getComputedStyle(k.querySelector('.ar-ko-plate')).opacity] : null;
-    }), ['ar-ko final', 'FINAL', 2, 1]);
-    eq('…the face-off: the two teams\' colours meeting on the seam, both logos (no player photos), VS on the seam, each name under its logo',
-      await OV.page.evaluate(() => [document.querySelectorAll('#bcg .ar-side.a .ar-fill, #bcg .ar-side.b .ar-fill').length === 2, document.querySelectorAll('#bcg .ar-frame .bcg-plate').length,
-        document.querySelectorAll('#bcg .bcg-matchIntro img:not(.bcg-brand):not(.lg-art)').length, !!document.querySelector('#bcg .ar-vs .ar-vs-t'), !!document.querySelector('#bcg .intro-side'),
-        [...document.querySelectorAll('#bcg .ar-nm')].map(n => n.className)]), [true, 2, 0, true, false, ['ar-nm a', 'ar-nm b']]);
+      const k = document.querySelector('#bcg .mi-ko');
+      return k ? [k.className, k.textContent.trim(), k.querySelectorAll('.ar-ko-ico').length, document.querySelector('#bcg .mi-l2').textContent.split('FINAL').length - 1] : null;
+    }), ['mi-ko final', 'FINAL', 2, 1]);
+    eq('…the panel: a half in each team\'s colours, both logos on their tiles (no player photos), VS where the names meet, each name on its plate — and nothing in the centre the operator did not ask for',
+      await OV.page.evaluate(() => [document.querySelectorAll('#bcg .mi-hA .mi-wm .bcg-plate, #bcg .mi-hB .mi-wm .bcg-plate').length === 2, document.querySelectorAll('#bcg .mi-logo .bcg-plate').length,
+        document.querySelectorAll('#bcg .bcg-matchIntro img:not(.bcg-brand):not(.lg-art)').length, !!document.querySelector('#bcg .mi-vsb'),
+        [...document.querySelectorAll('#bcg .mi-nm')].map(n => n.className), document.querySelectorAll('#bcg .mi-emb, #bcg .mi-cn').length, /ALL SPORTS LIVE/i.test(document.querySelector('#bcg .bcg-matchIntro').textContent)]),
+      [true, 2, 0, true, ['mi-nm mi-nA', 'mi-nm mi-nB'], 0, false]);
     // built for vMix's GPU-less browser: once settled nothing on it moves, and nothing in it is drawn with a
     // filter or a clip-path (a slanted clip on a moving layer is a mask drawn again on every frame)
     eq('…settled, nothing on it moves (no loop, no CSS animation running), and no filter or clip-path anywhere in it',
@@ -504,7 +506,7 @@ async function chain(){
     await OV.page.waitForFunction(() => window.gsap && document.querySelector('#bcg .bcg-scene[data-ready="1"]'), null, { timeout: 6000 });
     await sleep(150);
     eq('the overlay reloaded during the intro → the one intro, already on its final picture (not played again)',
-      await OV.page.evaluate(() => [document.querySelectorAll('#bcg .bcg-scene').length, document.querySelector('#bcg .bcg-scene').dataset.hold, getComputedStyle(document.querySelector('#bcg .ar-vs-t')).opacity, getComputedStyle(document.querySelector('#bcg .ar-venue')).opacity]),
+      await OV.page.evaluate(() => [document.querySelectorAll('#bcg .bcg-scene').length, document.querySelector('#bcg .bcg-scene').dataset.hold, getComputedStyle(document.querySelector('#bcg .mi-vsb')).opacity, getComputedStyle(document.querySelector('#bcg .mi-l1')).opacity]),
       [1, 'until-hidden', '1', '1']);
     await P1.page.click('#bcg-intro-btn');
     o = await until(ov, v => !v.on, 3000);

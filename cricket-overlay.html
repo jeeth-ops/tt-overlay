@@ -6,7 +6,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link href="https://fonts.googleapis.com/css2?family=Anton&family=Manrope:wght@600;700;800;900&family=Inter:wght@500;600;700;800;900&family=Noto+Sans:wght@500;600;700;800;900&family=Noto+Sans+Devanagari:wght@500;600;700;800;900&display=swap" rel="stylesheet">
+<link href="https://fonts.googleapis.com/css2?family=Anton&family=Manrope:wght@600;700;800;900&family=Inter:wght@500;600;700;800;900&family=Noto+Sans:wght@500;600;700;800;900&family=Noto+Sans+Devanagari:wght@500;600;700;800;900&family=Oswald:wght@500;600;700&family=Bebas+Neue&family=Montserrat:wght@600;700;800;900&family=Teko:wght@500;600;700&family=Playfair+Display:wght@700;800;900&display=swap" rel="stylesheet">
 <script src="/socket.io/socket.io.js"></script>
 <script src="/live-sync.js"></script>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/gsap/3.12.5/gsap.min.js"></script>
@@ -2461,163 +2461,120 @@
   }
   .bcg-ko-tag.ko{ background:linear-gradient(180deg, #ffffff 0%, #d9e0ea 52%, #a8b3c4 100%); color:#141a26; }
 
-  /* ---------------- MATCH INTRO — THE FACE-OFF ----------------
-     A full-screen broadcast opener in the international style: the two
-     teams' colours slam in from the two sides and meet on a slanted seam,
-     each logo lands on its own side with a hit of light, VS locks in on
-     the seam, the names rise out from behind their own edge, the
-     competition drops in at the top and the match details along the foot.
-     Built first of all to run smooth in vMix's Web Browser input — an
-     offscreen Chromium that draws without a GPU, where whatever has to be
-     drawn again on a frame costs CPU on the machine encoding the stream:
-       • only transform and opacity ever move — no animated clip, mask,
-         filter, shadow, gradient or SVG stroke;
-       • every moving thing is a layer of its own (will-change), painted
-         once — a frame only puts layers together;
-       • the two big sides are painted ONCE and only ever slid whole; a
-         reveal is a box that clips (a rectangle: free) with its content
-         sliding inside it;
-       • once it has settled nothing moves at all (no loops).
-     Like every broadcast graphic here it stays over the picture: no layer
-     covers the whole screen (one would be drawn again on every frame — the
-     costliest thing for vMix), and each side is see-through toward the
-     screen's edge (the camera shows there), its colour full only near the
-     seam.
-     Every colour comes from the two teams — read off their own logos
-     (logoKit), their saved colours when a logo has none (introPalette).
-     The seam: x = 1080 at y = -20 down to x = 870 at y = 1100 (design px of
-     the 1920 x 1080 picture), the sides meeting under it. */
-  /* each side a plain box slanted by a skew that is painted once into its
-     layer (never a clip-path: a slanted clip on a moving layer is a mask
-     drawn again on every frame without a GPU) — the layer itself only slides */
-  .ar-side{ position:absolute; top:calc(-20 * var(--u)); height:calc(1120 * var(--u)); will-change:transform; }
-  .ar-side.a{ left:calc(-200 * var(--u)); width:calc(1172 * var(--u)); }
-  .ar-side.b{ left:calc(978 * var(--u)); width:calc(1152 * var(--u)); }
-  .ar-side-in{ position:absolute; inset:0; overflow:hidden; transform:skewX(-10.62deg); }
-  .ar-side-in > *{ position:absolute; }
-  .ar-fill{ inset:0; }
-  .ar-side.a .ar-fill{ background:linear-gradient(180deg, rgba(255,255,255,.14) 0%, rgba(255,255,255,0) 16%, rgba(0,0,0,0) 60%, rgba(0,0,0,.5) 100%),
-      radial-gradient(circle calc(560 * var(--u)) at calc(683 * var(--u)) calc(470 * var(--u)), var(--ar-a-glow) 0%, rgba(0,0,0,0) 100%),
-      linear-gradient(100deg, var(--ar-a-rich-t) 0%, var(--ar-a-mid-t) 50%, var(--ar-a-deep-t) 100%); }
-  .ar-side.b .ar-fill{ background:linear-gradient(180deg, rgba(255,255,255,.14) 0%, rgba(255,255,255,0) 16%, rgba(0,0,0,0) 60%, rgba(0,0,0,.5) 100%),
-      radial-gradient(circle calc(560 * var(--u)) at calc(465 * var(--u)) calc(470 * var(--u)), var(--ar-b-glow) 0%, rgba(0,0,0,0) 100%),
-      linear-gradient(260deg, var(--ar-b-rich-t) 0%, var(--ar-b-mid-t) 50%, var(--ar-b-deep-t) 100%); }
-  /* bands of light and shade running with the seam, a fine weave, the edge lit */
-  .ar-facets{ inset:0; width:100%; height:100%; display:block; }
-  .ar-edge{ stroke-width:6; stroke-opacity:.8; }
-  .ar-side.a .ar-edge{ stroke:var(--ar-a-hi); }
-  .ar-side.b .ar-edge{ stroke:var(--ar-b-hi); }
-  .ar-weave{ inset:0; background:repeating-linear-gradient(90deg, rgba(255,255,255,.035) 0, rgba(255,255,255,.035) calc(2 * var(--u)), rgba(255,255,255,0) calc(2 * var(--u)), rgba(255,255,255,0) calc(11 * var(--u))); }
-  /* the seam itself: a line of light in the gap */
-  .ar-seam{ position:absolute; left:calc(972.5 * var(--u)); top:calc(-29.75 * var(--u)); width:calc(5 * var(--u)); height:calc(1139.5 * var(--u)); transform:rotate(10.62deg); will-change:transform, opacity;
-    background:linear-gradient(180deg, rgba(255,255,255,0) 0%, #ffffff 18%, #f6d98a 50%, #ffffff 82%, rgba(255,255,255,0) 100%); }
-  /* the opening: streaks of each team's light shooting across */
-  .ar-streak{ position:absolute; left:0; top:calc(var(--y) * var(--u)); width:calc(var(--w) * var(--u)); height:calc(var(--h) * var(--u)); opacity:0; will-change:transform, opacity;
-    background:linear-gradient(90deg, rgba(255,255,255,0) 0%, var(--c) 55%, #ffffff 100%); transform-origin:0 50%; }
-  .ar-streak.r{ background:linear-gradient(270deg, rgba(255,255,255,0) 0%, var(--c) 55%, #ffffff 100%); }
-  /* ---- the logos: each lands on its own side with a hit of light ---- */
-  .ar-team{ position:absolute; z-index:2; top:calc(450 * var(--u)); width:0; height:0; }
-  .ar-team.a{ left:calc(500 * var(--u)); --t-v:var(--ar-a); --t-hi:var(--ar-a-hi); }
-  .ar-team.b{ left:calc(1460 * var(--u)); --t-v:var(--ar-b); --t-hi:var(--ar-b-hi); }
-  .ar-team > *{ position:absolute; left:0; top:0; }
-  .ar-hit{ width:calc(560 * var(--u)); height:calc(560 * var(--u)); margin:calc(-280 * var(--u)) 0 0 calc(-280 * var(--u)); border-radius:50%; opacity:0; will-change:transform, opacity;
-    background:radial-gradient(circle, rgba(255,255,255,.95) 0%, var(--t-hi) 30%, var(--t-v) 48%, rgba(0,0,0,0) 70%); }
-  .ar-frame{ width:calc(380 * var(--u)); height:calc(380 * var(--u)); margin:calc(-190 * var(--u)) 0 0 calc(-190 * var(--u)); will-change:transform, opacity; }
-  /* a medallion behind each logo — dark, rimmed in the team's light — so a
-     logo in its own colour still stands off its own side */
-  .ar-frame::before{ content:''; position:absolute; inset:0; border-radius:50%;
-    background:radial-gradient(circle at 50% 38%, rgba(30,36,52,.92) 0%, rgba(8,10,16,.96) 70%);
-    box-shadow:inset 0 0 0 calc(3 * var(--u)) rgba(255,255,255,.85), inset 0 0 0 calc(11 * var(--u)) var(--t-v), inset 0 0 0 calc(13 * var(--u)) rgba(0,0,0,.6), 0 calc(18 * var(--u)) calc(40 * var(--u)) rgba(0,0,0,.5); }
-  .bcg-matchIntro .ar-frame .bcg-plate{ position:absolute; left:calc(10 * var(--u)); top:calc(10 * var(--u)); --ps:360; }
-  .ar-frame .bcg-plate.pl-ring .bcg-art{ --art-k:.66; }
-  /* a team with no logo: its letters on the medallion itself */
-  .ar-frame .bcg-plate.mono{ background:none; }
-  .ar-frame .bcg-plate.mono .bcg-plate-sheen{ display:none; }
-  .ar-frame .bcg-plate-mono{ font-size:calc(132 * var(--u)); letter-spacing:.03em; transform:skewX(-7deg); text-shadow:0 calc(5 * var(--u)) 0 rgba(0,0,0,.35); }
-  /* ---- VS, locked onto the seam ---- */
-  .ar-vs{ position:absolute; left:calc(990 * var(--u)); top:calc(450 * var(--u)); width:0; height:0; }
-  .ar-vs > *{ position:absolute; left:0; top:0; }
-  .ar-vs-plate{ width:calc(210 * var(--u)); height:calc(150 * var(--u)); margin:calc(-75 * var(--u)) 0 0 calc(-105 * var(--u)); will-change:transform, opacity; }
-  .ar-vs-plate::before{ content:''; position:absolute; inset:0; transform:skewX(-10.6deg);
-    background:linear-gradient(180deg, #1b2233 0%, #070a11 100%);
-    box-shadow:inset calc(7 * var(--u)) 0 0 var(--ar-a), inset calc(-7 * var(--u)) 0 0 var(--ar-b), inset 0 0 0 calc(2 * var(--u)) rgba(255,255,255,.55), 0 calc(14 * var(--u)) calc(34 * var(--u)) rgba(0,0,0,.55); }
-  .ar-vs-t{
-    width:calc(210 * var(--u)); height:calc(150 * var(--u)); margin:calc(-75 * var(--u)) 0 0 calc(-105 * var(--u)); will-change:transform, opacity;
-    display:flex; align-items:center; justify-content:center; padding-top:calc(4 * var(--u)); box-sizing:border-box;
-    font-family:var(--font-event); font-size:calc(112 * var(--u)); line-height:1; letter-spacing:.02em;
-    background:linear-gradient(180deg, #ffffff 0%, #eef2f8 42%, #8d97a8 54%, #f4f6fa 78%, #c9d1dd 100%); -webkit-background-clip:text; background-clip:text; color:transparent;
-  }
-  .ar-vs-t span{ display:block; transform:skewX(-10deg); }
-  .ar-vs-flash{ width:calc(1500 * var(--u)); height:calc(6 * var(--u)); margin:calc(-3 * var(--u)) 0 0 calc(-750 * var(--u)); border-radius:99px; opacity:0; will-change:transform, opacity;
-    background:linear-gradient(90deg, rgba(255,255,255,0) 0%, var(--ar-a) 25%, #ffffff 50%, var(--ar-b) 75%, rgba(255,255,255,0) 100%); }
-  /* ---- the names: each rises from behind its own edge (a clipping box, its
-     content sliding up inside it), a bar of its colour under it ---- */
-  .ar-nm{ position:absolute; top:calc(670 * var(--u)); width:calc(760 * var(--u)); height:calc(206 * var(--u)); margin-left:calc(-380 * var(--u)); overflow:hidden; }
-  .ar-nm.a{ left:calc(500 * var(--u)); --t-v:var(--ar-a); --t-hi:var(--ar-a-hi); }
-  .ar-nm.b{ left:calc(1460 * var(--u)); --t-v:var(--ar-b); --t-hi:var(--ar-b-hi); }
-  .ar-nm-in{ position:absolute; inset:0; display:flex; flex-direction:column; align-items:center; justify-content:center; gap:calc(16 * var(--u)); will-change:transform; }
-  .ar-name{
-    flex:none; align-self:stretch; text-align:center; font-family:var(--font-event); font-weight:400; font-size:calc(92 * var(--u)); line-height:1.02;
-    letter-spacing:.015em; text-transform:uppercase; color:#ffffff; transform:skewX(-7deg);
-    text-shadow:0 calc(4 * var(--u)) 0 rgba(0,0,0,.28), 0 calc(8 * var(--u)) calc(26 * var(--u)) rgba(0,0,0,.4);
-  }
-  .ar-bar{ flex:none; display:flex; gap:calc(6 * var(--u)); transform:skewX(-24deg); }
-  .ar-bar i{ display:block; height:calc(9 * var(--u)); }
-  .ar-bar i:nth-child(1){ width:calc(26 * var(--u)); background:#ffffff; }
-  .ar-bar i:nth-child(2){ width:calc(190 * var(--u)); background:linear-gradient(90deg, var(--t-hi), var(--t-v)); }
-  .ar-bar i:nth-child(3){ width:calc(26 * var(--u)); background:var(--t-hi); opacity:.6; }
-  /* ---- the top: the competition, a knockout round in gold under it ---- */
-  .ar-top{ position:absolute; left:calc(360 * var(--u)); right:calc(360 * var(--u)); top:calc(58 * var(--u)); display:flex; flex-direction:column; align-items:center; gap:calc(12 * var(--u)); }
-  .ar-top > *{ flex:none; will-change:transform, opacity; }
-  .ar-tour{ position:relative; display:flex; align-items:center; justify-content:center; gap:calc(14 * var(--u)); max-width:100%; height:calc(62 * var(--u)); padding:0 calc(44 * var(--u)); box-sizing:border-box; }
-  .ar-tour::before{ content:''; position:absolute; inset:0; transform:skewX(-14deg); background:linear-gradient(180deg, rgba(10,14,24,.94), rgba(4,6,12,.96));
-    box-shadow:inset 0 calc(-3 * var(--u)) 0 rgba(255,255,255,.85), 0 calc(10 * var(--u)) calc(26 * var(--u)) rgba(0,0,0,.4); }
-  .ar-tour > *{ position:relative; }
-  .ar-tour .bcg-plate{ --ps:44; }
-  .ar-tour-t{ min-width:0; overflow:hidden; white-space:nowrap; font-weight:800; font-size:calc(25 * var(--u)); line-height:1.3; letter-spacing:.16em; margin-right:-.16em; text-transform:uppercase; color:#ffffff; }
-  .ar-ko{ max-width:100%; --ko-1:#f0c867; --ko-glow:rgba(240,190,80,.34); }
-  .ar-ko.ko{ --ko-1:#d5dde9; --ko-glow:rgba(200,214,236,.24); }
-  .ar-ko-plate{
-    position:relative; display:flex; align-items:center; gap:calc(14 * var(--u)); height:calc(64 * var(--u)); overflow:hidden;
-    padding:0 calc(34 * var(--u)); transform:skewX(-14deg);
-    background:linear-gradient(180deg, rgba(36,28,10,.96) 0%, rgba(10,8,4,.97) 100%);
-    box-shadow:inset 0 0 0 calc(2 * var(--u)) var(--ko-1), inset 0 0 0 calc(5 * var(--u)) rgba(0,0,0,.55), 0 0 calc(30 * var(--u)) var(--ko-glow);
-  }
-  .ar-ko-plate > *{ transform:skewX(14deg); }
-  .ar-ko.ko .ar-ko-plate{ background:linear-gradient(180deg, rgba(26,31,42,.96) 0%, rgba(8,10,15,.97) 100%); }
-  .ar-ko-t{
-    white-space:nowrap; font-family:var(--font-event); font-size:calc(var(--kf, 38) * var(--u)); line-height:1.1; letter-spacing:.14em; margin-right:-.14em;
-    background:linear-gradient(180deg, #fff8dc 0%, #f7da86 38%, #c99231 58%, #f9e6a8 100%); -webkit-background-clip:text; background-clip:text; color:transparent;
-  }
-  .ar-ko.ko .ar-ko-t{ background:linear-gradient(180deg, #ffffff 0%, #e6ebf2 40%, #8e98a9 58%, #f4f6fa 100%); -webkit-background-clip:text; background-clip:text; }
-  .ar-ko.final .ar-ko-t{ --kf:44; }
-  .ar-ko-ico{ flex:none; width:calc(38 * var(--u)); height:calc(38 * var(--u)); display:block; }
-  /* (moves inside the plate, which is drawn again under it: a plate is small) */
-  .ar-ko-glint{
-    position:absolute; top:-30%; bottom:-30%; left:0; width:30%; opacity:0; pointer-events:none;
-    background:linear-gradient(90deg, rgba(255,255,255,0), rgba(255,246,214,.55), rgba(255,255,255,0));
-  }
-  /* ---- the foot: format · match | venue | date, on its own slanted strip ---- */
-  .ar-foot{ position:absolute; left:calc(150 * var(--u)); right:calc(150 * var(--u)); top:calc(944 * var(--u)); height:calc(78 * var(--u)); overflow:hidden; }
-  .ar-foot-in{ position:absolute; inset:0; will-change:transform; }
-  .ar-foot-in::before{ content:''; position:absolute; left:calc(20 * var(--u)); right:calc(20 * var(--u)); top:0; bottom:0; transform:skewX(-14deg);
-    background:linear-gradient(180deg, rgba(10,14,24,.95), rgba(4,6,12,.97));
-    box-shadow:inset calc(8 * var(--u)) 0 0 var(--ar-a), inset calc(-8 * var(--u)) 0 0 var(--ar-b), inset 0 calc(2 * var(--u)) 0 rgba(255,255,255,.22); }
-  .ar-foot-row{ position:absolute; left:calc(80 * var(--u)); right:calc(80 * var(--u)); top:0; bottom:0; display:flex; align-items:center; justify-content:center; gap:.75em;
-    white-space:nowrap; font-weight:800; font-size:calc(26 * var(--u)); line-height:1.25; letter-spacing:.1em; text-transform:uppercase; color:#ffffff; }
-  .ar-foot-row > *{ flex:none; }
-  .ar-k{ color:#f4cb62; }
-  .ar-dot{ width:.24em; height:.24em; transform:rotate(45deg); background:rgba(244,203,98,.75); }
-  .ar-sep{ width:calc(2 * var(--u)); height:1.05em; background:rgba(255,255,255,.3); transform:skewX(-14deg); }
-  .ar-venue{ flex:0 1 auto; min-width:0; overflow:hidden; text-overflow:ellipsis; }
-  .ar-date{ color:#bcd6ff; }
-  /* one light across the whole picture once everything is in */
-  .ar-sweep{ position:absolute; top:calc(-40 * var(--u)); height:calc(1160 * var(--u)); left:0; width:calc(300 * var(--u)); opacity:0; pointer-events:none; will-change:transform, opacity;
-    background:linear-gradient(90deg, rgba(255,255,255,0), rgba(255,255,255,.16) 50%, rgba(255,255,255,0)); }
-  /* AllSportsLive's own mark, small, top left */
-  .ar-sign{ position:absolute; left:calc(64 * var(--u)); top:calc(62 * var(--u)); display:flex; align-items:center; gap:calc(12 * var(--u)); will-change:transform, opacity; }
-  .ar-sign .bcg-brand{ position:static; width:calc(40 * var(--u)); height:calc(40 * var(--u)); border-radius:calc(9 * var(--u)); flex:none; }
-  .ar-sign span{ font-weight:800; font-size:calc(14 * var(--u)); letter-spacing:.3em; color:rgba(255,255,255,.72); white-space:nowrap; }
+  /* ---------------- MATCH INTRO — THE PANEL (as the football intro) ----------------
+     A panel in the middle of the picture, the camera showing round it:
+     on top the two teams' names on plates in their own colours, meeting at
+     a VS badge; under them LIVE FROM the venue and the occasion (a
+     knockout round in gold); each team's logo on a white tile, a big faded
+     copy of it behind, its colour glowing in its half; between them the
+     competition's emblem (else All Sports Live's) and its name; along the
+     foot the date and the format on a dark strip with the two colours on
+     its edge. Every colour is the teams' own (their logos', else their
+     saved colours: introApply).
+     In: the centre line shoots up and down, the panel opens from it both
+     ways, the plates run out from the middle, VS stamps the join, the
+     names slide out from behind it, the emblem spins in and two rings go
+     out from it, the logos rise, the venue and the occasion fade up, the
+     strip opens from the centre, one light sweeps across. Out: the same,
+     folded back into the centre.
+     Built for vMix's GPU-less browser: only transform and opacity move,
+     each moving thing on a layer of its own; a reveal is a box that clips
+     (a rectangle) sliding one way while its content slides the other, so
+     the content stays put; no clip-path, mask or filter; once settled
+     nothing moves. Design px of the 1920 x 1080 picture. */
+  .bcg-matchIntro .mi-half{ position:absolute; top:calc(140 * var(--u)); width:calc(720 * var(--u)); height:calc(800 * var(--u)); overflow:hidden; will-change:transform; }
+  .bcg-matchIntro .mi-hA{ left:calc(240 * var(--u)); } .bcg-matchIntro .mi-hB{ left:calc(960 * var(--u)); }
+  .bcg-matchIntro .mi-hin{ position:absolute; left:0; top:0; width:calc(720 * var(--u)); height:calc(800 * var(--u)); overflow:hidden; will-change:transform; }
+  .bcg-matchIntro .mi-hA .mi-hin{ border-radius:calc(30 * var(--u)) 0 0 calc(30 * var(--u));
+    background:radial-gradient(ellipse calc(540 * var(--u)) calc(430 * var(--u)) at calc(360 * var(--u)) calc(472 * var(--u)), var(--miA-glow) 0%, var(--miA-glow2) 48%, rgba(0,0,0,0) 74%), linear-gradient(180deg, #101b2e 0%, #0a1220 55%, #060a13 100%); }
+  .bcg-matchIntro .mi-hB .mi-hin{ border-radius:0 calc(30 * var(--u)) calc(30 * var(--u)) 0;
+    background:radial-gradient(ellipse calc(540 * var(--u)) calc(430 * var(--u)) at calc(360 * var(--u)) calc(472 * var(--u)), var(--miB-glow) 0%, var(--miB-glow2) 48%, rgba(0,0,0,0) 74%), linear-gradient(180deg, #101b2e 0%, #0a1220 55%, #060a13 100%); }
+  /* the team's logo, big and faded, behind its own half */
+  .bcg-matchIntro .mi-wm{ position:absolute; top:calc(130 * var(--u)); width:calc(660 * var(--u)); height:calc(660 * var(--u)); opacity:.13; }
+  .bcg-matchIntro .mi-hA .mi-wm{ left:calc(-100 * var(--u)); } .bcg-matchIntro .mi-hB .mi-wm{ left:calc(160 * var(--u)); }
+  .bcg-matchIntro .mi-wm .bcg-plate{ position:absolute; left:calc(30 * var(--u)); top:calc(30 * var(--u)); --ps:600; }
+  .bcg-matchIntro .mi-wm .bcg-plate.mono{ display:none; }
+  .bcg-matchIntro .mi-shc{ position:absolute; left:calc(240 * var(--u)); top:calc(236 * var(--u)); width:calc(1440 * var(--u)); height:calc(626 * var(--u)); overflow:hidden; pointer-events:none; }
+  .bcg-matchIntro .mi-sheen{ position:absolute; left:0; top:0; width:calc(380 * var(--u)); height:100%; opacity:0; will-change:transform, opacity;
+    background:linear-gradient(100deg, rgba(255,255,255,0) 0%, rgba(255,255,255,.075) 46%, rgba(255,255,255,.12) 50%, rgba(255,255,255,.075) 54%, rgba(255,255,255,0) 100%); }
+  /* the names' plates: a fill and its slanted end (a skewed block — never a clip-path) */
+  .bcg-matchIntro .mi-plate{ position:absolute; top:calc(140 * var(--u)); width:calc(700 * var(--u)); height:calc(96 * var(--u)); overflow:hidden; will-change:transform; }
+  .bcg-matchIntro .mi-pA{ left:calc(240 * var(--u)); } .bcg-matchIntro .mi-pB{ left:calc(980 * var(--u)); }
+  .bcg-matchIntro .mi-pin{ position:absolute; left:0; top:0; width:calc(700 * var(--u)); height:calc(96 * var(--u)); overflow:hidden; will-change:transform; }
+  .bcg-matchIntro .mi-pA .mi-pin{ border-radius:calc(30 * var(--u)) 0 0 0; } .bcg-matchIntro .mi-pB .mi-pin{ border-radius:0 calc(30 * var(--u)) 0 0; }
+  .bcg-matchIntro .mi-pf, .bcg-matchIntro .mi-pk{ position:absolute; top:0; height:calc(96 * var(--u)); box-shadow:inset 0 calc(1 * var(--u)) 0 rgba(255,255,255,.3), inset 0 calc(-5 * var(--u)) 0 rgba(0,0,0,.22); }
+  .bcg-matchIntro .mi-pA .mi-pf{ left:0; width:calc(640 * var(--u)); } .bcg-matchIntro .mi-pA .mi-pk{ left:calc(600 * var(--u)); width:calc(82 * var(--u)); transform:skewX(-20.56deg); }
+  .bcg-matchIntro .mi-pB .mi-pf{ left:calc(60 * var(--u)); width:calc(640 * var(--u)); } .bcg-matchIntro .mi-pB .mi-pk{ left:calc(18 * var(--u)); width:calc(82 * var(--u)); transform:skewX(20.56deg); }
+  .bcg-matchIntro .mi-pA .mi-pf, .bcg-matchIntro .mi-pA .mi-pk{ background:linear-gradient(180deg, var(--miA-p1) 0%, var(--miA-p2) 50%, var(--miA-p3) 100%); }
+  .bcg-matchIntro .mi-pB .mi-pf, .bcg-matchIntro .mi-pB .mi-pk{ background:linear-gradient(180deg, var(--miB-p1) 0%, var(--miB-p2) 50%, var(--miB-p3) 100%); }
+  .bcg-matchIntro .mi-nm{ position:absolute; top:calc(140 * var(--u)); width:calc(590 * var(--u)); height:calc(96 * var(--u)); overflow:hidden; }
+  .bcg-matchIntro .mi-nA{ left:calc(276 * var(--u)); } .bcg-matchIntro .mi-nB{ left:calc(1054 * var(--u)); }
+  .bcg-matchIntro .mi-nm .nmi{ position:absolute; left:0; top:0; width:100%; height:100%; display:flex; align-items:center; justify-content:center; will-change:transform; }
+  .bcg-matchIntro .mi-name{ display:block; width:100%; text-align:center; font-family:var(--font-ui); font-size:calc(54 * var(--u)); font-weight:800; letter-spacing:.03em; line-height:1.08;
+    text-transform:uppercase; color:#fff; overflow-wrap:break-word; text-shadow:0 calc(2 * var(--u)) 0 rgba(0,0,0,.18); }
+  .bcg-matchIntro .mi-vsb{ position:absolute; left:calc(897 * var(--u)); top:calc(125 * var(--u)); width:calc(126 * var(--u)); height:calc(126 * var(--u)); border-radius:50%; display:flex; align-items:center; justify-content:center; box-sizing:border-box;
+    border:calc(5 * var(--u)) solid transparent; will-change:transform, opacity;
+    background:radial-gradient(circle at 50% 30%, #1c2638 0%, #070b13 80%) padding-box, linear-gradient(135deg, var(--miA) 0%, var(--miA) 30%, var(--miB) 70%, var(--miB) 100%) border-box;
+    box-shadow:0 0 0 calc(4 * var(--u)) rgba(7,11,19,.9), 0 calc(18 * var(--u)) calc(34 * var(--u)) calc(-12 * var(--u)) rgba(0,0,0,.9); }
+  .bcg-matchIntro .mi-vsb b{ font-family:var(--font-ui); font-size:calc(50 * var(--u)); font-weight:800; font-style:italic; line-height:1; letter-spacing:.01em; color:var(--miA); padding-right:calc(4 * var(--u)); }
+  .bcg-matchIntro .mi-vsb b i{ font-style:inherit; color:var(--miB); }
+  .bcg-matchIntro .mi-l1, .bcg-matchIntro .mi-l2{ position:absolute; left:calc(340 * var(--u)); width:calc(1240 * var(--u)); display:flex; justify-content:center; align-items:center; white-space:nowrap; will-change:transform, opacity; }
+  .bcg-matchIntro .mi-l1{ top:calc(262 * var(--u)); height:calc(46 * var(--u)); }
+  .bcg-matchIntro .mi-l1 span{ display:block; max-width:100%; overflow:hidden; text-overflow:ellipsis; font-family:var(--font-ui); font-size:calc(32 * var(--u)); font-weight:700; letter-spacing:.1em; text-transform:uppercase; color:#fff; }
+  .bcg-matchIntro .mi-l1 em{ font-style:normal; margin-right:.45em; }
+  .bcg-matchIntro .mi-l1 em, .bcg-matchIntro .mi-when .mi-k{ color:transparent; background:linear-gradient(90deg, var(--miA), var(--miB)); -webkit-background-clip:text; background-clip:text; }
+  .bcg-matchIntro .mi-l2{ top:calc(314 * var(--u)); height:calc(38 * var(--u)); }
+  .bcg-matchIntro .mi-l2 span{ display:block; max-width:100%; overflow:hidden; text-overflow:ellipsis; font-family:var(--font-ui); font-size:calc(26 * var(--u)); font-weight:700; letter-spacing:.24em; text-transform:uppercase; color:rgba(255,255,255,.72); }
+  .bcg-matchIntro .mi-l2 .mi-ko{ color:#f5c86a; }
+  .bcg-matchIntro .mi-l2 .mi-ko .ar-ko-ico{ display:inline-block; width:1.05em; height:1.05em; vertical-align:-.16em; margin:0 .3em; }
+  .bcg-matchIntro .mi-dv{ position:absolute; left:calc(958 * var(--u)); width:calc(4 * var(--u)); border-radius:calc(2 * var(--u)); will-change:transform; }
+  .bcg-matchIntro .mi-dv1{ top:calc(372 * var(--u)); height:calc(106 * var(--u)); transform-origin:50% 100%; background:linear-gradient(180deg, rgba(255,255,255,0), rgba(255,255,255,.55)); }
+  .bcg-matchIntro .mi-dv2{ top:calc(742 * var(--u)); height:calc(104 * var(--u)); transform-origin:50% 0; background:linear-gradient(180deg, rgba(255,255,255,.55), rgba(255,255,255,0)); }
+  /* the emblem: the competition's logo on a white tile, else All Sports Live's own; its ring in the two colours */
+  .bcg-matchIntro .mi-embr{ position:absolute; left:calc(871 * var(--u)); top:calc(493 * var(--u)); width:calc(178 * var(--u)); height:calc(178 * var(--u)); border-radius:calc(39 * var(--u)); will-change:transform, opacity;
+    background:linear-gradient(135deg, var(--miA) 0%, var(--miA) 25%, var(--miB) 75%, var(--miB) 100%); }
+  .bcg-matchIntro .mi-emb{ position:absolute; left:calc(876 * var(--u)); top:calc(498 * var(--u)); width:calc(168 * var(--u)); height:calc(168 * var(--u)); border-radius:calc(34 * var(--u)); overflow:hidden; background:#fff; will-change:transform, opacity;
+    box-shadow:0 calc(26 * var(--u)) calc(48 * var(--u)) calc(-20 * var(--u)) rgba(0,0,0,.95); }
+  .bcg-matchIntro .mi-emb .mi-asl{ position:absolute; inset:0; width:100%; height:100%; display:block; }
+  .bcg-matchIntro .mi-emb .bcg-plate{ position:absolute; left:calc(9 * var(--u)); top:calc(9 * var(--u)); --ps:150; --lg-mw:1; --lg-mh:1; }
+  .bcg-matchIntro .mi-emb .bcg-plate.pl-hero .bcg-art{ --art-k:.86; }
+  .bcg-matchIntro .mi-emb .bcg-plate.mono{ left:0; top:0; --ps:168; border-radius:calc(34 * var(--u)); box-shadow:none; }
+  .bcg-matchIntro .mi-emb .bcg-plate.mono .bcg-plate-sheen{ display:none; }
+  .bcg-matchIntro .mi-glint{ position:absolute; top:-20%; left:0; width:38%; height:140%; opacity:0; will-change:transform, opacity;
+    background:linear-gradient(90deg, rgba(255,255,255,0), rgba(255,255,255,.85) 50%, rgba(255,255,255,0)); }
+  .bcg-matchIntro .mi-ring{ position:absolute; left:calc(830 * var(--u)); top:calc(452 * var(--u)); width:calc(260 * var(--u)); height:calc(260 * var(--u)); border-radius:50%; box-sizing:border-box; opacity:0; will-change:transform, opacity;
+    border:calc(4 * var(--u)) solid var(--miA); }
+  .bcg-matchIntro .mi-ring.r2{ border-color:var(--miB); }
+  .bcg-matchIntro .mi-cn{ position:absolute; left:calc(770 * var(--u)); width:calc(380 * var(--u)); top:calc(684 * var(--u)); height:calc(40 * var(--u)); display:flex; justify-content:center; will-change:transform, opacity; }
+  .bcg-matchIntro .mi-cn span{ display:inline-block; height:calc(40 * var(--u)); line-height:calc(40 * var(--u)); max-width:calc(380 * var(--u)); padding:0 calc(20 * var(--u)); box-sizing:border-box; border-radius:calc(10 * var(--u)); background:linear-gradient(90deg, var(--miA-d), var(--miB-d)); color:#fff;
+    box-shadow:inset 0 calc(1 * var(--u)) 0 rgba(255,255,255,.22); font-family:var(--font-ui); font-size:calc(24 * var(--u)); font-weight:800; letter-spacing:.16em; text-transform:uppercase; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+  /* the centre without a logo: the line runs through (or around the operator's words, which sit in the middle, larger) */
+  .bcg-matchIntro.mi-noemb .mi-dv1{ height:calc(237 * var(--u)); }
+  .bcg-matchIntro.mi-noemb .mi-dv2{ top:calc(609 * var(--u)); height:calc(237 * var(--u)); }
+  .bcg-matchIntro.mi-solo .mi-dv1{ height:calc(160 * var(--u)); }
+  .bcg-matchIntro.mi-solo .mi-dv2{ top:calc(656 * var(--u)); height:calc(190 * var(--u)); }
+  .bcg-matchIntro .mi-cn.solo{ left:calc(775 * var(--u)); width:calc(370 * var(--u)); top:calc(548 * var(--u)); height:calc(68 * var(--u)); }
+  .bcg-matchIntro .mi-cn.solo span{ height:calc(68 * var(--u)); line-height:calc(68 * var(--u)); max-width:calc(370 * var(--u)); border-radius:calc(14 * var(--u)); font-size:calc(40 * var(--u)); letter-spacing:.1em; }
+  .bcg-matchIntro .mi-cn.f-bebas span, .bcg-matchIntro .mi-cn.f-anton span{ font-weight:400; letter-spacing:.08em; }
+  .bcg-matchIntro .mi-cn.f-teko span, .bcg-matchIntro .mi-cn.f-oswald span{ font-weight:700; letter-spacing:.08em; }
+  .bcg-matchIntro .mi-cn.f-playfair span{ font-weight:800; letter-spacing:.06em; }
+  .bcg-matchIntro .mi-cn.f-hindi span{ letter-spacing:.02em; }
+  /* each team's logo on its white tile */
+  .bcg-matchIntro .mi-logo{ position:absolute; top:calc(447 * var(--u)); width:calc(330 * var(--u)); height:calc(330 * var(--u)); border-radius:calc(54 * var(--u)); background:#fff; will-change:transform, opacity;
+    box-shadow:0 calc(34 * var(--u)) calc(60 * var(--u)) calc(-26 * var(--u)) rgba(0,0,0,.95), 0 0 0 calc(3 * var(--u)) rgba(255,255,255,.16); }
+  .bcg-matchIntro .mi-cA{ left:calc(435 * var(--u)); } .bcg-matchIntro .mi-cB{ left:calc(1155 * var(--u)); }
+  .bcg-matchIntro .mi-logo .bcg-plate{ position:absolute; left:calc(25 * var(--u)); top:calc(25 * var(--u)); --ps:280; --lg-mw:1.08; --lg-mh:1.08; }
+  .bcg-matchIntro .mi-logo .bcg-plate.mono{ left:0; top:0; --ps:330; border-radius:calc(54 * var(--u)); box-shadow:none; }
+  .bcg-matchIntro .mi-logo .bcg-plate.mono .bcg-plate-sheen{ display:none; }
+  .bcg-matchIntro .mi-logo .bcg-plate-mono{ font-size:calc(120 * var(--u)); }
+  .bcg-matchIntro .mi-strip{ position:absolute; left:calc(240 * var(--u)); top:calc(862 * var(--u)); width:calc(1440 * var(--u)); height:calc(78 * var(--u)); border-radius:0 0 calc(30 * var(--u)) calc(30 * var(--u)); background:linear-gradient(180deg, #0b1321, #04070d); will-change:transform; }
+  .bcg-matchIntro .mi-cbar{ position:absolute; left:calc(240 * var(--u)); top:calc(860 * var(--u)); width:calc(1440 * var(--u)); height:calc(5 * var(--u)); will-change:transform;
+    background:linear-gradient(90deg, var(--miA-p2) 0%, var(--miA-p2) 36%, var(--miB-p2) 64%, var(--miB-p2) 100%); }
+  .bcg-matchIntro .mi-when{ position:absolute; left:calc(300 * var(--u)); width:calc(1320 * var(--u)); top:calc(868 * var(--u)); height:calc(72 * var(--u)); display:flex; align-items:center; justify-content:center; will-change:transform, opacity; }
+  .bcg-matchIntro .mi-when-row{ display:block; max-width:100%; overflow:hidden; white-space:nowrap; font-family:var(--font-ui); font-size:calc(30 * var(--u)); font-weight:700; letter-spacing:.14em; text-transform:uppercase; color:rgba(255,255,255,.9); }
+  .bcg-matchIntro .mi-when em{ font-style:normal; margin:0 calc(22 * var(--u)); color:var(--miM); }
+  .bcg-matchIntro .mi-vsb, .bcg-matchIntro .mi-emb, .bcg-matchIntro .mi-embr, .bcg-matchIntro .mi-logo, .bcg-matchIntro .mi-cn, .bcg-matchIntro .mi-ring{ transform-origin:50% 50%; }
+  .bcg-matchIntro .mi-strip, .bcg-matchIntro .mi-cbar{ transform-origin:50% 50%; }
   @media (prefers-reduced-motion: reduce){ .bcg-matchIntro *{ animation:none !important; } }
 
   /* ---------------- MANUAL SCORECARDS ----------------
@@ -9286,7 +9243,7 @@ const bcg = (() => {
     if(x.expiresAt != null) at(sc, x.expiresAt, () => end(sc));
   }
 
-  /* ================= MATCH INTRO — THE FACE-OFF ================= */
+  /* ================= MATCH INTRO — THE PANEL (as the football intro) ================= */
   // Each team's colour made into light: its own hue, bright enough to glow
   // (a navy, a maroon), never garish (a pure red is calmed); a black /
   // white / grey team is silver. An rgb triple.
@@ -9324,43 +9281,33 @@ const bcg = (() => {
     out.push(FALLBACK[side] || FALLBACK.A);
     return out;
   }
-  // The face-off's colours as CSS variables on the scene: each team's light
-  // (--ar-a …, --ar-b …) and its side in its own hue — rich at its outer
-  // edge, deep at the seam. When the two would be close (two blues), team
-  // two takes another of its colours if it has one far enough, else its
-  // light is lifted (or deepened) so the sides still part.
-  function introPalette(A, B){
-    const ca = introColours(A, 'A'), cb = introColours(B, 'B');
+  // The panel's colours as CSS variables on the scene, from each team's own
+  // colour (its logo's, else its saved one): its light (--miA, rings, VS,
+  // the gradient words — bright enough to read on the dark panel), its
+  // plate (light at the top, deep at the foot — white names read on it),
+  // its glow in its half, and a deep tone for the competition's pill. Two
+  // close colours (two blues): team two takes another of its colours if one
+  // is far enough, else its light is lifted (or deepened) so the sides part.
+  function introApply(sc){
+    const d = sc.g.data, el = sc.el;
+    const ca = introColours(d.teamA, 'A'), cb = introColours(d.teamB, 'B');
     const va = introVivid(ca[0], 'A');
     const far = (v) => Math.hypot(va[0] - v[0], va[1] - v[1], va[2] - v[2]) >= 110;
-    let vb = introVivid(cb[0], 'B');
+    let hb = cb[0], vb = introVivid(hb, 'B');
     if(!far(vb)){
-      const alt = cb.slice(1).map(c => introVivid(c, 'B')).find(far);
-      vb = alt || (lumOf(vb) > 0.7 ? mixTo(vb, [24, 30, 46], 0.5) : mixTo(vb, [255, 255, 255], 0.5));
+      const alt = cb.slice(1).find(c => far(introVivid(c, 'B')));
+      if(alt){ hb = alt; vb = introVivid(alt, 'B'); }
+      else vb = lumOf(vb) > 0.7 ? mixTo(vb, [24, 30, 46], 0.5) : mixTo(vb, [255, 255, 255], 0.5);
     }
     const rgba = (c, k) => `rgba(${c.map(Math.round).join(',')},${k})`;
-    // a side: the hue kept, in three depths — a yellow / gold a little
-    // lighter, so it stays gold and never turns olive; a silver team slate
-    const side3 = (v) => {
-      const [h, s] = hslOf(v);
-      if(s < 0.12) return { rich: [78, 88, 108], mid: [40, 46, 60], deep: [14, 17, 25] };
-      const gold = h >= 38 && h <= 72, S = Math.min(0.85, s);
-      return { rich: rgbOfHsl(h, S, gold ? 0.47 : 0.41), mid: rgbOfHsl(h, S, gold ? 0.31 : 0.25), deep: rgbOfHsl(h, S * 0.85, gold ? 0.15 : 0.11) };
+    const side = (p, hex, v, s) => {
+      const t = tones(hex, s), a = rgbOf(t.accent), dp = rgbOf(t.deep);
+      return { [`--mi${p}`]: rgb(v), [`--mi${p}-glow`]: rgba(v, 0.42), [`--mi${p}-glow2`]: rgba(v, 0.12),
+        [`--mi${p}-p1`]: rgb(mixTo(a, [255, 255, 255], 0.16)), [`--mi${p}-p2`]: t.accent, [`--mi${p}-p3`]: rgb(mixTo(a, dp, 0.55)), [`--mi${p}-d`]: rgb(mixTo(a, dp, 0.35)) };
     };
-    const side = (p, v) => {
-      const g = side3(v), L = lumOf(v);
-      // (the side see-through toward the screen's edge, full near the seam)
-      return `--ar-${p}:${rgb(v)};--ar-${p}-0:${rgba(v, 0)};--ar-${p}-hi:${rgb(mixTo(v, [255, 255, 255], 0.55))};--ar-${p}-glow:${rgba(mixTo(v, [255, 255, 255], 0.2), 0.5 - 0.18 * L)};`
-        + `--ar-${p}-rich-t:${rgba(g.rich, 0.7)};--ar-${p}-mid-t:${rgba(g.mid, 0.88)};--ar-${p}-deep-t:${rgba(g.deep, 0.95)}`;
-    };
-    return { va, vb, vars: `${side('a', va)};${side('b', vb)}` };
-  }
-  // the variables onto the scene one by one (its style also holds what GSAP set)
-  function introApply(sc){
-    const d = sc.g.data, P = introPalette(d.teamA, d.teamB);
-    P.vars.split(';').forEach(kv => { const i = kv.indexOf(':'); if(i > 0) sc.el.style.setProperty(kv.slice(0, i), kv.slice(i + 1)); });
-    sc.el.dataset.colours = rgb(P.va) + ' ' + rgb(P.vb);
-    return P;
+    const vars = { ...side('A', ca[0], va, 'A'), ...side('B', hb, vb, 'B'), '--miM': rgb(mixTo(va, vb, 0.5)) };
+    Object.keys(vars).forEach(k => el.style.setProperty(k, vars[k]));
+    el.dataset.colours = rgb(va) + ' ' + rgb(vb);
   }
   function trophySvg(id){
     return `<svg class="ar-ko-ico" viewBox="0 0 48 48" aria-hidden="true"><defs><linearGradient id="${id}" x1="0" y1="0" x2="0" y2="1">`
@@ -9370,51 +9317,55 @@ const bcg = (() => {
       + `<rect x="22" y="27.5" width="4" height="7" fill="url(#${id})"/><rect x="17" y="34" width="14" height="4" rx="1" fill="url(#${id})"/>`
       + `<rect x="14" y="38.5" width="20" height="5" rx="1.2" fill="url(#${id})"/></svg>`;
   }
-  // a side's bands of light and shade, upright in the side's own box (its
-  // skew lays them along the seam), and its lit edge on the seam
-  function introFacets(s){
-    const W = s === 'a' ? 1172 : 1152, H = 1120;
-    const bands = s === 'a' ? [[150, 70, 1, 0.05], [370, 180, 0, 0.13], [740, 34, 1, 0.09], [860, 120, 1, 0.04], [1060, 60, 0, 0.14]]
-      : [[50, 60, 0, 0.14], [210, 120, 1, 0.04], [400, 34, 1, 0.09], [520, 180, 0, 0.13], [850, 70, 1, 0.05]];
-    const band = ([x, w, white, k]) => `<rect x="${x}" y="0" width="${w}" height="${H}" fill="${white ? '#ffffff' : '#000000'}" fill-opacity="${k}"/>`;
-    const ex = s === 'a' ? W - 3 : 3;
-    return `<svg class="ar-facets" viewBox="0 0 ${W} ${H}" preserveAspectRatio="none" aria-hidden="true">${bands.map(band).join('')}<g class="ar-edge"><line x1="${ex}" y1="0" x2="${ex}" y2="${H}"/></g></svg>`;
-  }
+  // the fonts the operator can pick for the intro's centre line
+  const MI_FONTS = { inter: "'Inter',sans-serif", anton: "'Anton',sans-serif", oswald: "'Oswald',sans-serif", bebas: "'Bebas Neue',sans-serif",
+    montserrat: "'Montserrat',sans-serif", teko: "'Teko',sans-serif", playfair: "'Playfair Display',serif", hindi: "'Noto Sans Devanagari','Noto Sans',sans-serif" };
   function introBuild(sc){
     const d = sc.g.data, A = d.teamA, B = d.teamB, info = d.info || {};
     const uid = String(sc.g.gid || 'x').replace(/[^a-z0-9]/gi, '');
-    const ko = koRound(info);
     const clean = (s) => String(s || '').trim();
-    const kick = [];
-    for(const s of [info.format, ...['stage', 'matchTitle'].filter(k => !ko || k !== ko.key).map(k => info[k])].map(clean)){
-      if(s && !kick.some(x => x.toLowerCase() === s.toLowerCase())) kick.push(s);
-    }
-    const venue = clean(info.venue), date = fmtDate(info.date);
+    const ko = koRound(info);
+    const format = clean(info.format), venue = clean(info.venue), date = fmtDate(info.date);
     const tour = clean(info.tournament), tourLogo = safeUrl(info.tournamentLogo);
-    const side = (s) => `<div class="ar-side ${s}"><div class="ar-side-in"><i class="ar-fill"></i>${introFacets(s)}<i class="ar-weave"></i></div></div>`;
-    // the opening streaks: [top, length, thickness, whose light, from the left / right]
-    const streaks = [[150, 900, 4, 'a', 'l'], [262, 1300, 10, 'a', 'l'], [410, 700, 3, 'w', 'l'], [520, 1100, 14, 'a', 'l'],
-      [600, 900, 4, 'b', 'r'], [700, 1300, 10, 'b', 'r'], [820, 700, 3, 'w', 'r'], [930, 1100, 12, 'b', 'r']]
-      .map(([y, w, h, c, dir]) => `<i class="ar-streak${dir === 'r' ? ' r' : ''}" style="--y:${y};--w:${w};--h:${h};--c:${c === 'w' ? '#ffffff' : `var(--ar-${c})`}"></i>`).join('');
-    const team = (t, s) => `<div class="ar-team ${s}"><i class="ar-hit"></i><div class="ar-frame">${plateHtml(t, 360, tones(t.color, s.toUpperCase()), 'ring')}</div></div>`;
-    const name = (t, s) => `<div class="ar-nm ${s}"><div class="ar-nm-in"><span class="ar-name">${escapeHtml(t.name)}</span><span class="ar-bar"><i></i><i></i><i></i></span></div></div>`;
-    const cup = (s) => ko && ko.tier === 'final' ? trophySvg(`arCup${uid}${s}`) : '';
-    const foot = [];
-    if(kick.length) foot.push(kick.map((s, i) => `${i ? '<i class="ar-dot"></i>' : ''}<span class="ar-ii ar-k">${escapeHtml(s)}</span>`).join(''));
-    if(venue) foot.push(`<span class="ar-ii ar-venue">${escapeHtml(venue)}</span>`);
-    if(date) foot.push(`<span class="ar-ii ar-date">${escapeHtml(date)}</span>`);
+    // the occasion: a knockout round in gold (a final with its trophies), then the match's own words — each once
+    const occ = [];
+    for(const s of ['stage', 'matchTitle'].filter(k => !ko || k !== ko.key).map(k => clean(info[k]))){
+      if(s && s.toLowerCase() !== format.toLowerCase() && !occ.some(x => x.toLowerCase() === s.toLowerCase())) occ.push(s);
+    }
+    const cup = (s) => ko && ko.tier === 'final' ? trophySvg(`miCup${uid}${s}`) : '';
+    const l2 = [ko ? `<b class="mi-ko ${ko.tier}">${cup('a')}${escapeHtml(ko.label)}${cup('b')}</b>` : '', ...occ.map(escapeHtml)].filter(Boolean);
+    // the foot: the date and the format — nothing else is put there
+    const when = [date, format].filter(Boolean).map((s, i) => i ? `<span class="mi-k">${escapeHtml(s)}</span>` : escapeHtml(s));
+    const foot = when.join('<em>·</em>');
+    const ta = tones(A.color, 'A'), tb = tones(B.color, 'B');
+    const half = (t, k, s) => `<div class="mi-half mi-h${s}"><div class="mi-hin"><div class="mi-wm">${plateHtml(t, 600, k, 'hero')}</div></div></div>`;
+    const plate = (s) => `<div class="mi-plate mi-p${s}"><div class="mi-pin"><i class="mi-pf"></i><i class="mi-pk"></i></div></div>`;
+    const name = (t, s) => `<div class="mi-nm mi-n${s}"><div class="nmi"><span class="mi-name">${escapeHtml(t.name)}</span></div></div>`;
+    const crest = (t, k, s) => `<div class="mi-logo mi-c${s}">${plateHtml(t, 280, k, 'hero')}</div>`;
+    // THE CENTRE: only what the operator chose — a logo (the tournament's, or
+    // their own), a line in their font and colours, both, or nothing at all
+    const C = d.centre || {};
+    const cLogo = C.logo === 'tournament' ? tourLogo : C.logo === 'custom' ? safeUrl(C.logoUrl) : '';
+    const cText = clean(C.text);
+    const emblem = cLogo ? plateHtml({ logoUrl: cLogo, name: C.logo === 'tournament' ? tour : cText }, 150, tones((C.logo === 'tournament' && info.tournamentColor) || NEUTRAL, 'A'), 'hero') : '';
+    const cBg = C.bg === 'none' ? 'transparent' : /^#[0-9a-f]{3,6}$/i.test(C.bg || '') ? C.bg : '';
+    const cStyle = `font-family:${MI_FONTS[C.font] || MI_FONTS.inter};color:${/^#[0-9a-f]{3,6}$/i.test(C.color || '') ? C.color : '#fff'};${cBg ? `background:${cBg};` : ''}`;
+    sc.el.classList.toggle('mi-noemb', !emblem);
+    sc.el.classList.toggle('mi-solo', !emblem && !!cText);
     sc.el.innerHTML = `<div class="bcg-canvas">`
-      + side('a') + side('b') + `<i class="ar-seam"></i>` + streaks
-      + team(A, 'a') + team(B, 'b')
-      + `<div class="ar-vs"><i class="ar-vs-flash"></i><div class="ar-vs-plate"></div><div class="ar-vs-t"><span>VS</span></div></div>`
-      + name(A, 'a') + name(B, 'b')
-      + `<div class="ar-top">`
-      + (tour ? `<div class="ar-tour">${tourLogo ? plateHtml({ logoUrl: tourLogo, name: tour }, 44, tones(info.tournamentColor || NEUTRAL, 'A')) : ''}<span class="ar-tour-t">${escapeHtml(tour)}</span></div>` : '')
-      + (ko ? `<div class="ar-ko ${ko.tier}" data-round="${escapeHtml(ko.label)}"><div class="ar-ko-plate">${cup('a')}<span class="ar-ko-t">${escapeHtml(ko.label)}</span>${cup('b')}<i class="ar-ko-glint"></i></div></div>` : '')
-      + `</div>`
-      + (foot.length ? `<div class="ar-foot"><div class="ar-foot-in"><div class="ar-foot-row">${foot.join('<i class="ar-sep"></i>')}</div></div></div>` : '')
-      + `<div class="ar-sign">${brandHtml()}<span>ALL SPORTS LIVE</span></div>`
-      + `<i class="ar-sweep"></i>`
+      + half(A, ta, 'A') + half(B, tb, 'B')
+      + `<div class="mi-shc"><i class="mi-sheen"></i></div>`
+      + `<div class="mi-strip"></div><i class="mi-cbar"></i>`
+      + `<i class="mi-dv mi-dv1"></i><i class="mi-dv mi-dv2"></i>`
+      + (emblem ? `<i class="mi-ring r1"></i><i class="mi-ring r2"></i>`
+        + `<i class="mi-embr"></i><div class="mi-emb">${emblem}<i class="mi-glint"></i></div>` : '')
+      + (cText ? `<div class="mi-cn${emblem ? '' : ' solo'}${MI_FONTS[C.font] ? ' f-' + C.font : ''}"><span style="${cStyle}">${escapeHtml(cText)}</span></div>` : '')
+      + plate('A') + plate('B') + name(A, 'A') + name(B, 'B')
+      + `<div class="mi-vsb"><b>V<i>S</i></b></div>`
+      + (venue ? `<div class="mi-l1"><span><em>LIVE FROM</em><b class="mi-venue">${escapeHtml(venue)}</b></span></div>` : '')
+      + (l2.length ? `<div class="mi-l2"><span>${l2.join(' · ')}</span></div>` : '')
+      + crest(A, ta, 'A') + crest(B, tb, 'B')
+      + (foot ? `<div class="mi-when"><span class="mi-when-row">${foot}</span></div>` : '')
       + `</div>`;
     // (the logos' own colours if they are already read — every logo the score
     //  brings is; else the teams' saved colours, until introFit)
@@ -9422,98 +9373,93 @@ const bcg = (() => {
   }
   function introFit(sc){
     const el = sc.el;
-    // every logo is read by now (prepare): the sides take the logos' own colours
+    // every logo is read by now (prepare): the panel takes the logos' own colours
     introApply(sc);
-    const names = [...el.querySelectorAll('.ar-name')];
-    // both names at one size: one line each if they go on one at 62 or more, else two lines
-    const one = names.map(n => fitText(n, 92, 62, 1, 1.02));
-    const two = names.some((n, i) => Math.round(n.getBoundingClientRect().height / px(one[i] * 1.02)) > 1);
-    const f = two ? Math.min(...names.map(n => fitText(n, 76, 40, 2, 1.02))) : Math.min(...one);
-    names.forEach(n => { n.style.fontSize = `calc(${f} * var(--u))`; });
-    fitLine(el.querySelector('.ar-tour-t'), 25, 15);
-    // the foot: one size for the whole row, small enough that the venue
-    // (the one item that may shrink) is not cut short
-    const row = el.querySelector('.ar-foot-row'), venue = el.querySelector('.ar-venue');
-    if(row && venue){
-      const r = document.createRange();
-      for(let f = 26, i = 0; i < 40; i++){
-        row.style.fontSize = `calc(${f} * var(--u))`;
-        r.selectNodeContents(venue);
-        if(r.getBoundingClientRect().width <= venue.getBoundingClientRect().width + 0.05 || f <= 14) break;
-        f = Math.max(14, Math.floor(f * 0.94 * 10) / 10);
-      }
-    } else fitLine(row, 26, 14);
+    // both names at one size: one line each if they go on one at 40 or more, else two lines
+    const names = [...el.querySelectorAll('.mi-name')];
+    const one = names.map(n => fitText(n, 54, 40, 1, 1.08));
+    const two = names.some((n, i) => Math.round(n.getBoundingClientRect().height / px(one[i] * 1.08)) > 1);
+    const f = two ? Math.min(...names.map(n => fitText(n, 40, 26, 2, 1.04))) : Math.min(...one);
+    names.forEach(n => { n.style.fontSize = `calc(${f} * var(--u))`; n.style.lineHeight = two ? '1.04' : ''; });
+    fitLine(el.querySelector('.mi-l1 span'), 32, 18);
+    fitLine(el.querySelector('.mi-l2 span'), 26, 16);
+    const cn = el.querySelector('.mi-cn');
+    fitLine(el.querySelector('.mi-cn span'), cn && cn.classList.contains('solo') ? 40 : 24, 14);
+    fitLine(el.querySelector('.mi-when-row'), 30, 16);
   }
-  // a move of k times the element's own height, in whole pixels
-  const offH = (k) => (i, t) => Math.round(t.offsetHeight * k);
-  // Only transform and opacity, each on a layer of its own (see the MATCH
-  // INTRO block in the styles): what vMix's GPU-less browser can put
-  // together on every frame without drawing anything again.
+  // A wipe: the box (it clips) slides one way and its content the other, so
+  // the content stays where it is — two plain layers shifting, nothing drawn.
+  function miWipe(tl, box, dir, show, dur, at, ease){
+    if(!box) return;
+    const inner = box.firstElementChild, o = dir > 0 ? -101 : 101;
+    if(show) tl.fromTo(box, { xPercent: o }, { xPercent: 0, duration: dur, ease }, at).fromTo(inner, { xPercent: -o }, { xPercent: 0, duration: dur, ease }, at);
+    else tl.to(box, { xPercent: o, duration: dur, ease }, at).to(inner, { xPercent: -o, duration: dur, ease }, at);
+  }
+  // Only transform and opacity, each on a layer of its own: what vMix's
+  // GPU-less browser can put together on every frame without drawing
+  // anything again.
   function introEnter(sc){
     const el = sc.el, q = (s) => el.querySelector(s), qa = (s) => [...el.querySelectorAll(s)];
     const tl = gsap.timeline({ paused: true });
     if(reduceMotion()) return tl.fromTo(el, { opacity: 0 }, { opacity: 1, duration: 0.3 });
-    // 1 — each team's light streaks across from its own side
-    qa('.ar-streak').forEach((s, i) => {
-      const r = s.classList.contains('r'), t0 = 0.02 + (i % 4) * 0.045 + (r ? 0.03 : 0);
-      const gone = (j, t) => -t.offsetWidth - px(60);
-      tl.fromTo(s, { opacity: 1, x: r ? px(1980) : gone }, { x: r ? gone : px(1980), duration: 0.55, ease: 'power2.inOut' }, t0)
-        .set(s, { opacity: 0 }, t0 + 0.56);
-    });
-    // 2 — the two sides slam in and meet on the seam, which lights up
-    tl.fromTo(q('.ar-side.a'), { x: -px(1260) }, { x: 0, duration: 0.62, ease: 'expo.out' }, 0.24)
-      .fromTo(q('.ar-side.b'), { x: px(1260) }, { x: 0, duration: 0.62, ease: 'expo.out' }, 0.28)
-      .fromTo(q('.ar-seam'), { opacity: 0, scaleY: 0, rotation: 10.62 }, { opacity: 1, scaleY: 1, rotation: 10.62, duration: 0.5, ease: 'expo.out' }, 0.5);
-    // 3 — each logo lands on its own side with a hit of light
-    const land = (s, t0, dir) => {
-      const T = (x) => q(`.ar-team.${s} ${x}`);
-      // (a small layer, briefly: a big soft flash costs every frame it is up)
-      tl.fromTo(T('.ar-hit'), { opacity: 0, scale: 0.4 }, { opacity: 1, scale: 1, duration: 0.18, ease: 'power2.out' }, t0)
-        .to(T('.ar-hit'), { opacity: 0, scale: 1.3, duration: 0.42, ease: 'power2.out' }, t0 + 0.18)
-        .fromTo(T('.ar-frame'), { opacity: 0, scale: 1.7, x: px(40 * dir) }, { opacity: 1, scale: 1, x: 0, duration: 0.55, ease: 'expo.out' }, t0 + 0.02);
-    };
-    land('a', 0.62, -1);
-    land('b', 0.74, 1);
-    // VS locks onto the seam; a line of light runs out through both logos
-    tl.fromTo(q('.ar-vs-plate'), { opacity: 0, scale: 2.2 }, { opacity: 1, scale: 1, duration: 0.45, ease: 'power4.out' }, 0.95)
-      .fromTo(q('.ar-vs-t'), { opacity: 0, scale: 2.6 }, { opacity: 1, scale: 1, duration: 0.45, ease: 'power4.out' }, 1.0)
-      .fromTo(q('.ar-vs-flash'), { opacity: 1, scaleX: 0 }, { scaleX: 1, duration: 0.45, ease: 'expo.out', immediateRender: false }, 1.08)
-      .to(q('.ar-vs-flash'), { opacity: 0, duration: 0.45, ease: 'power1.in' }, 1.32);
-    // 4 — the names rise from behind their own edge, their bars run out
-    tl.fromTo(q('.ar-nm.a .ar-nm-in'), { y: offH(1.04) }, { y: 0, duration: 0.7, ease: 'expo.out' }, 1.15)
-      .fromTo(q('.ar-nm.b .ar-nm-in'), { y: offH(1.04) }, { y: 0, duration: 0.7, ease: 'expo.out' }, 1.25)
-      .fromTo(qa('.ar-bar'), { scaleX: 0, skewX: -24 }, { scaleX: 1, skewX: -24, duration: 0.6, ease: 'expo.out', stagger: 0.1 }, 1.4);
-    // the competition drops in at the top, a knockout round in gold under it
-    if(q('.ar-tour')) tl.fromTo(q('.ar-tour'), { opacity: 0, y: -px(70) }, { opacity: 1, y: 0, duration: 0.6, ease: 'expo.out' }, 1.3);
-    if(q('.ar-ko')) tl.fromTo(q('.ar-ko'), { opacity: 0, scale: 0.6 }, { opacity: 1, scale: 1, duration: 0.5, ease: 'back.out(1.8)' }, 1.5);
-    if(q('.ar-ko-ico')) tl.fromTo(qa('.ar-ko-ico'), { opacity: 0, scale: 0.3, rotation: -25 }, { opacity: 1, scale: 1, rotation: 0, duration: 0.5, ease: 'back.out(2.2)', stagger: 0.08 }, 1.62);
-    if(q('.ar-ko-glint')) tl.fromTo(q('.ar-ko-glint'), { xPercent: -140, opacity: 1 }, { xPercent: 420, duration: 0.8, ease: 'power2.inOut' }, 1.9);
-    // the details come up along the foot
-    if(q('.ar-foot-in')) tl.fromTo(q('.ar-foot-in'), { y: offH(1.1) }, { y: 0, duration: 0.6, ease: 'expo.out' }, 1.42);
-    tl.fromTo(q('.ar-sign'), { opacity: 0, ...LIFT }, { opacity: 1, ...LIFT, duration: 0.5, ease: 'power1.out' }, 1.6);
-    // 5 — one light across the whole picture; then nothing moves until it goes
-    tl.fromTo(q('.ar-sweep'), { opacity: 1, x: -px(420), skewX: -10.6 }, { x: px(2140), duration: 0.95, ease: 'power2.inOut' }, 2.0)
-      .set(q('.ar-sweep'), { opacity: 0 }, 2.96)
-      .call(() => introSettle(sc), null, 3.0);
+    const IO = 'power3.inOut', OUT = 'expo.out', SNAP = 'back.out(1.5)';
+    // the centre line shoots up and down; the panel opens from it both ways
+    tl.fromTo(qa('.mi-dv'), { scaleY: 0 }, { scaleY: 1, duration: 0.56, ease: OUT }, 0);
+    miWipe(tl, q('.mi-hA'), -1, true, 0.82, 0.06, IO);
+    miWipe(tl, q('.mi-hB'), 1, true, 0.82, 0.06, IO);
+    // the name plates run out from the middle; VS stamps the join
+    miWipe(tl, q('.mi-pA'), -1, true, 0.64, 0.42, OUT);
+    miWipe(tl, q('.mi-pB'), 1, true, 0.64, 0.42, OUT);
+    tl.fromTo(q('.mi-vsb'), { opacity: 0, scale: 2.3, rotation: -24 }, { opacity: 1, scale: 1, rotation: 0, duration: 0.56, ease: 'power4.out' }, 0.6);
+    // the emblem spins in at the heart of it; two rings go out from it, a light glints across it
+    if(q('.mi-emb')) tl.fromTo([q('.mi-embr'), q('.mi-emb')], { opacity: 0, scale: 0.32, rotation: -28 }, { opacity: 1, scale: 1, rotation: 0, duration: 0.72, ease: SNAP }, 0.64)
+      .fromTo(q('.mi-ring.r1'), { opacity: 0, scale: 0.6 }, { keyframes: [{ opacity: 1, scale: 0.8, duration: 0.12, ease: 'power1.out' }, { opacity: 0, scale: 1.55, duration: 0.6, ease: 'power2.out' }] }, 1.12)
+      .fromTo(q('.mi-ring.r2'), { opacity: 0, scale: 0.6 }, { keyframes: [{ opacity: 1, scale: 0.8, duration: 0.12, ease: 'power1.out' }, { opacity: 0, scale: 1.8, duration: 0.7, ease: 'power2.out' }] }, 1.24)
+      .fromTo(q('.mi-glint'), { opacity: 1, xPercent: -160 }, { xPercent: 360, duration: 0.6, ease: 'power2.inOut' }, 1.34)
+      .set(q('.mi-glint'), { opacity: 0 }, 1.95);
+    // the names slide out from behind VS, the logos rise onto their tiles
+    tl.fromTo(q('.mi-nA .nmi'), { xPercent: 106 }, { xPercent: 0, duration: 0.72, ease: OUT }, 0.72)
+      .fromTo(q('.mi-nB .nmi'), { xPercent: -106 }, { xPercent: 0, duration: 0.72, ease: OUT }, 0.8)
+      .fromTo(q('.mi-cA'), { opacity: 0, y: px(46), scale: 0.62 }, { opacity: 1, y: 0, scale: 1, duration: 0.78, ease: SNAP }, 0.84)
+      .fromTo(q('.mi-cB'), { opacity: 0, y: px(46), scale: 0.62 }, { opacity: 1, y: 0, scale: 1, duration: 0.78, ease: SNAP }, 0.96);
+    if(q('.mi-cn')) tl.fromTo(q('.mi-cn'), { opacity: 0, scale: 0.7 }, { opacity: 1, scale: 1, duration: 0.48, ease: SNAP }, 1.04);
+    // the venue and the occasion fade up; the strip opens from the centre with the two colours on its edge
+    if(q('.mi-l1')) tl.fromTo(q('.mi-l1'), { opacity: 0, y: px(18) }, { opacity: 1, y: 0, duration: 0.56, ease: OUT }, 1.1);
+    if(q('.mi-l2')) tl.fromTo(q('.mi-l2'), { opacity: 0, y: px(18) }, { opacity: 1, y: 0, duration: 0.56, ease: OUT }, 1.21);
+    tl.fromTo(q('.mi-strip'), { scaleX: 0 }, { scaleX: 1, duration: 0.7, ease: IO }, 1.28)
+      .fromTo(q('.mi-cbar'), { scaleX: 0 }, { scaleX: 1, duration: 0.82, ease: OUT }, 1.36);
+    if(q('.mi-when')) tl.fromTo(q('.mi-when'), { opacity: 0, y: px(14) }, { opacity: 1, y: 0, duration: 0.52, ease: OUT }, 1.64);
+    // one light across the panel; then nothing moves until it goes
+    tl.fromTo(q('.mi-sheen'), { opacity: 1, x: -px(420) }, { x: px(1460), duration: 1.15, ease: IO }, 1.95)
+      .set(q('.mi-sheen'), { opacity: 0 }, 3.1)
+      .call(() => introSettle(sc), null, 3.15);
     tl.to({}, { duration: 0.01 }, Math.max(5.6, timing.introEnterMs / 1000) - 0.01);
     return tl;
   }
   function introSettle(sc){ sc.el.classList.add('ar-still'); }
-  // off air: the details and names drop back behind their edges, the logos
-  // and VS go, the two sides slide back out to their own sides
+  // off air: the same, folded back into the centre line
   function introExit(sc){
     const el = sc.el, q = (s) => el.querySelector(s), qa = (s) => [...el.querySelectorAll(s)];
     const tl = gsap.timeline();
-    if(q('.ar-foot-in')) tl.to(q('.ar-foot-in'), { y: offH(1.1), duration: 0.3, ease: 'power2.in' }, 0);
-    tl.to(qa('.ar-top > *, .ar-sign'), { opacity: 0, y: -px(40), duration: 0.28, ease: 'power2.in', stagger: 0.03 }, 0)
-      .to(qa('.ar-nm-in'), { y: offH(1.04), duration: 0.3, ease: 'power2.in', stagger: 0.04 }, 0.02)
-      .to(qa('.ar-vs-plate, .ar-vs-t'), { opacity: 0, scale: 0.5, duration: 0.25, ease: 'power2.in' }, 0.08)
-      .to(q('.ar-team.a .ar-frame'), { opacity: 0, scale: 0.6, x: -px(40), duration: 0.3, ease: 'power2.in' }, 0.1)
-      .to(q('.ar-team.b .ar-frame'), { opacity: 0, scale: 0.6, x: px(40), duration: 0.3, ease: 'power2.in' }, 0.12)
-      .to(q('.ar-seam'), { opacity: 0, duration: 0.2, ease: 'power1.in' }, 0.25)
-      .to(q('.ar-side.a'), { x: -px(1260), duration: 0.45, ease: 'power3.in' }, 0.32)
-      .to(q('.ar-side.b'), { x: px(1260), duration: 0.45, ease: 'power3.in' }, 0.34)
-      .to(el, { opacity: 0, ...LIFT, duration: 0.1, ease: 'power1.in' }, 1.0);
+    const IN = 'power3.in', IO = 'power3.inOut';
+    if(q('.mi-when')) tl.to(q('.mi-when'), { opacity: 0, y: px(12), duration: 0.24, ease: IN }, 0);
+    tl.to(q('.mi-cbar'), { scaleX: 0, duration: 0.42, ease: IN }, 0.04)
+      .to(q('.mi-strip'), { scaleX: 0, duration: 0.46, ease: IN }, 0.12);
+    if(q('.mi-l2')) tl.to(q('.mi-l2'), { opacity: 0, y: -px(12), duration: 0.24, ease: IN }, 0);
+    if(q('.mi-l1')) tl.to(q('.mi-l1'), { opacity: 0, y: -px(12), duration: 0.24, ease: IN }, 0.06);
+    if(q('.mi-cn')) tl.to(q('.mi-cn'), { opacity: 0, scale: 0.7, duration: 0.26, ease: IN }, 0.08);
+    tl.to(q('.mi-cA'), { opacity: 0, y: px(34), scale: 0.6, duration: 0.38, ease: IN }, 0.1)
+      .to(q('.mi-cB'), { opacity: 0, y: px(34), scale: 0.6, duration: 0.38, ease: IN }, 0.16)
+      .to(q('.mi-nA .nmi'), { xPercent: 106, duration: 0.38, ease: IN }, 0.18)
+      .to(q('.mi-nB .nmi'), { xPercent: -106, duration: 0.38, ease: IN }, 0.22)
+      .to(q('.mi-vsb'), { opacity: 0, scale: 0.4, rotation: 24, duration: 0.32, ease: IN }, 0.38);
+    if(q('.mi-emb')) tl.to([q('.mi-embr'), q('.mi-emb')], { opacity: 0, scale: 0.35, rotation: 14, duration: 0.4, ease: IN }, 0.24);
+    miWipe(tl, q('.mi-pA'), -1, false, 0.42, 0.38, IN);
+    miWipe(tl, q('.mi-pB'), 1, false, 0.42, 0.38, IN);
+    miWipe(tl, q('.mi-hA'), -1, false, 0.56, 0.54, IO);
+    miWipe(tl, q('.mi-hB'), 1, false, 0.56, 0.54, IO);
+    tl.to(qa('.mi-dv'), { scaleY: 0, duration: 0.36, ease: IN }, 0.7)
+      .to(el, { opacity: 0, ...LIFT, duration: 0.1, ease: 'power1.in' }, 1.12);
     return tl;
   }
   function introRun(sc, first){
@@ -9525,7 +9471,7 @@ const bcg = (() => {
       const off = sec(t - g.startedAt);
       setTl(sc, introEnter(sc)).play(off);
       // (a page opened after the intro came in: settled at once — the jump skips the timeline's own call)
-      if(off >= 3.0) introSettle(sc);
+      if(off >= 3.15) introSettle(sc);
     }
     sc.el.dataset.hold = x.expiresAt == null ? 'until-hidden' : String(x.durationSec);
     if(x.expiresAt != null) at(sc, x.expiresAt, () => end(sc));
