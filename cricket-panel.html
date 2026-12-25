@@ -2564,6 +2564,21 @@
   /* a tile on air: "tap to hide" in its own words, with the time left */
   #card-broadcast-graphics .bcg-btn.on .bcg-txt b::after{ content:'ON AIR'; margin-left:8px; padding:2px 7px; border-radius:99px; font-size:9.5px; letter-spacing:.1em; vertical-align:2px; background:#ef4444; color:#fff; }
   #bcg-xi-btn{ --ic:#6366f1; } #bcg-toss-btn{ --ic:#f59e0b; } #bcg-intro-btn{ --ic:#a855f7; }
+  /* the Match Intro's centre: the operator's own logo and words */
+  .bcg-ic{ margin:4px 0 10px; border:1px solid var(--border, rgba(255,255,255,.12)); border-radius:10px; padding:6px 10px; }
+  .bcg-ic > summary{ cursor:pointer; display:flex; align-items:center; gap:10px; flex-wrap:wrap; list-style:none; }
+  .bcg-ic > summary::-webkit-details-marker{ display:none; }
+  .bcg-ic > summary .bcg-lbl{ margin:0; }
+  .bcg-ic > summary small{ font-size:11px; color:var(--text-dim); }
+  .bcg-ic-body{ display:flex; flex-direction:column; gap:8px; padding:8px 0 4px; }
+  .bcg-ic-row{ display:flex; align-items:center; gap:8px; flex-wrap:wrap; }
+  .bcg-ic-row .bcg-lbl{ margin:0; min-width:74px; }
+  .bcg-ic-row input[type="text"]{ flex:1 1 220px; min-width:0; }
+  .bcg-ic-row input[type="color"]{ width:40px; height:28px; padding:0 2px; border-radius:6px; cursor:pointer; }
+  .bcg-ic-thumb{ width:34px; height:34px; object-fit:contain; background:#fff; border-radius:7px; padding:2px; }
+  .bcg-ic-prev{ display:inline-block; max-width:100%; padding:6px 16px; border-radius:8px; font-size:18px; font-weight:800; letter-spacing:.1em; text-transform:uppercase; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+  .bcg-ic-prev:empty{ display:none; }
+  .bcg-ic-note{ font-size:11px; color:var(--text-dim); }
   #bcg-bat-btn{ --ic:#ff7a00; } #bcg-bowl-btn{ --ic:#ec4899; } #bcg-rot-btn{ --ic:#10b981; }
   #card-broadcast-graphics .bcg-btn{
     position:relative; overflow:hidden; gap:12px; padding:14px 14px; border-radius:16px;
@@ -2879,6 +2894,7 @@
 <!-- 🔽 every dropdown of the panel: a glass list in the panel's style (the <select>s stay as they are) -->
 <script src="/cricket-select.js?v=2"></script>
 <link rel="stylesheet" href="/cricket-motion.css?v=2">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Oswald:wght@700&family=Bebas+Neue&family=Montserrat:wght@800&family=Teko:wght@700&family=Playfair+Display:wght@800&family=Anton&family=Inter:wght@800&family=Noto+Sans+Devanagari:wght@800&display=swap">
 </head>
 <body>
 
@@ -3154,6 +3170,54 @@
       </div>
     </div>
   </div>
+  <details class="bcg-ic" id="bcg-ic">
+    <summary><span class="bcg-lbl">🎨 Match Intro · centre logo &amp; text</span><small id="bcg-ic-sum">Nothing in the centre</small></summary>
+    <div class="bcg-ic-body">
+      <div class="bcg-ic-row">
+        <span class="bcg-lbl" id="bcg-ic-logo-lbl">Logo</span>
+        <div class="bcg-seg" id="bcg-ic-logo" role="radiogroup" aria-labelledby="bcg-ic-logo-lbl">
+          <button type="button" role="radio" aria-checked="true" data-v="none">NONE</button>
+          <button type="button" role="radio" aria-checked="false" data-v="tournament" title="The tournament's logo from Match Setup">TOURNAMENT</button>
+          <button type="button" role="radio" aria-checked="false" data-v="custom" title="Upload a logo of your own">UPLOAD</button>
+        </div>
+        <img id="bcg-ic-thumb" class="bcg-ic-thumb" alt="" hidden>
+        <input type="file" id="bcg-ic-file" accept="image/png,image/jpeg,image/webp,image/svg+xml" hidden>
+      </div>
+      <div class="bcg-ic-row">
+        <label class="bcg-lbl" for="bcg-ic-text">Text</label>
+        <input type="text" id="bcg-ic-text" maxlength="60" placeholder="Leave empty for no text" autocomplete="off">
+      </div>
+      <div class="bcg-ic-row">
+        <label class="bcg-lbl" for="bcg-ic-font">Font</label>
+        <select id="bcg-ic-font">
+          <option value="inter">Inter (clean)</option>
+          <option value="montserrat">Montserrat</option>
+          <option value="oswald">Oswald (tall)</option>
+          <option value="bebas">Bebas Neue (poster)</option>
+          <option value="anton">Anton (heavy)</option>
+          <option value="teko">Teko (sporty)</option>
+          <option value="playfair">Playfair (classic)</option>
+          <option value="hindi">हिन्दी (Devanagari)</option>
+        </select>
+        <label class="bcg-lbl" for="bcg-ic-color">Text colour</label>
+        <input type="color" id="bcg-ic-color" value="#ffffff">
+      </div>
+      <div class="bcg-ic-row">
+        <span class="bcg-lbl" id="bcg-ic-bg-lbl">Background</span>
+        <div class="bcg-seg" id="bcg-ic-bg" role="radiogroup" aria-labelledby="bcg-ic-bg-lbl">
+          <button type="button" role="radio" aria-checked="true" data-v="teams">TEAM COLOURS</button>
+          <button type="button" role="radio" aria-checked="false" data-v="none">NONE</button>
+          <button type="button" role="radio" aria-checked="false" data-v="custom">COLOUR</button>
+        </div>
+        <input type="color" id="bcg-ic-bgc" value="#1e3a8a" aria-label="Background colour">
+      </div>
+      <div class="bcg-ic-row">
+        <span class="bcg-lbl">Preview</span>
+        <span class="bcg-ic-prev" id="bcg-ic-prev"></span>
+        <small class="bcg-ic-note">Used the next time MATCH INTRO goes on air.</small>
+      </div>
+    </div>
+  </details>
   <div class="bcg-sc" role="group" aria-labelledby="bcg-sc-title">
     <div class="bcg-sc-head">
       <span class="bcg-lbl" id="bcg-sc-title">📋 Scorecards</span>
@@ -16516,7 +16580,7 @@ function bcgPrepare(mode, kind){
     if(state.toss.winner !== 'A' && state.toss.winner !== 'B') return { error: 'No toss result recorded yet — pick who won in the 🪙 Toss card.' };
     return { data: { teamA: A, teamB: B, winner: state.toss.winner, decision: state.toss.decision === 'BOWL' ? 'BOWL' : 'BAT', info } };
   }
-  return { data: { teamA: A, teamB: B, info } };
+  return { data: { teamA: A, teamB: B, info, centre: bcgIcOut() } };
 }
 
 // ---------- commands: one at a time, answered by the server ----------
@@ -16815,6 +16879,88 @@ function bcgRender(){
 
 bcgEl('bcg-xi-btn').addEventListener('click', () => bcgOn('playingXI') ? bcgStop('playingXI') : bcgStart('playingXI'));
 bcgEl('bcg-intro-btn').addEventListener('click', () => bcgOn('matchIntro') ? bcgStop('matchIntro') : bcgStart('matchIntro'));
+
+// ---------- the Match Intro's centre: only what the operator puts there ----------
+// A logo (none, the tournament's, or one they upload) and a line of their own
+// words, in a font and colours they pick. Kept on this laptop; sent with the
+// intro each time it goes on air.
+var BCG_IC_KEY = 'bcgIntroCentre';
+var BCG_IC_DEF = { logo: 'none', logoUrl: '', text: '', font: 'inter', color: '#ffffff', bg: 'teams', bgColor: '#1e3a8a' };
+var BCG_IC_FONTS = { inter: "'Inter',sans-serif", anton: "'Anton',sans-serif", oswald: "'Oswald',sans-serif", bebas: "'Bebas Neue',sans-serif",
+  montserrat: "'Montserrat',sans-serif", teko: "'Teko',sans-serif", playfair: "'Playfair Display',serif", hindi: "'Noto Sans Devanagari',sans-serif" };
+function bcgIcGet(){
+  try { const v = JSON.parse(localStorage.getItem(BCG_IC_KEY) || '{}'); return { ...BCG_IC_DEF, ...(v && typeof v === 'object' ? v : {}) }; }
+  catch(e){ return { ...BCG_IC_DEF }; }
+}
+function bcgIcSet(patch){
+  const v = { ...bcgIcGet(), ...patch };
+  try { localStorage.setItem(BCG_IC_KEY, JSON.stringify(v)); }
+  catch(e){ toast('Could not save — the logo may be too big', 3000); }
+  bcgIcRender();
+}
+// what goes with the intro
+function bcgIcOut(){
+  const v = bcgIcGet();
+  const logo = v.logo === 'custom' && !v.logoUrl ? 'none' : v.logo;
+  return { logo, logoUrl: logo === 'custom' ? v.logoUrl : '', text: String(v.text || '').trim().slice(0, 60), font: v.font,
+    color: v.color, bg: v.bg === 'custom' ? v.bgColor : v.bg };
+}
+function bcgIcRender(){
+  const v = bcgIcGet();
+  bcgSeg('bcg-ic-logo', v.logo, false);
+  bcgSeg('bcg-ic-bg', v.bg, false);
+  const t = bcgEl('bcg-ic-text'); if(document.activeElement !== t) t.value = v.text || '';
+  bcgEl('bcg-ic-font').value = BCG_IC_FONTS[v.font] ? v.font : 'inter';
+  bcgEl('bcg-ic-color').value = v.color;
+  bcgEl('bcg-ic-bgc').value = v.bgColor;
+  bcgEl('bcg-ic-bgc').hidden = v.bg !== 'custom';
+  const th = bcgEl('bcg-ic-thumb');
+  th.hidden = !(v.logo === 'custom' && v.logoUrl);
+  if(!th.hidden && th.src !== v.logoUrl) th.src = v.logoUrl;
+  const p = bcgEl('bcg-ic-prev'), txt = String(v.text || '').trim();
+  p.textContent = txt;
+  p.style.fontFamily = BCG_IC_FONTS[v.font] || BCG_IC_FONTS.inter;
+  p.style.color = v.color;
+  p.style.background = v.bg === 'none' ? 'transparent' : v.bg === 'custom' ? v.bgColor : 'linear-gradient(90deg,#1e40af,#a16207)';
+  p.style.fontWeight = v.font === 'bebas' || v.font === 'anton' ? '400' : '800';
+  const logoTxt = v.logo === 'tournament' ? 'Tournament logo' : v.logo === 'custom' && v.logoUrl ? 'Your logo' : '';
+  bcgEl('bcg-ic-sum').textContent = [logoTxt, txt ? `“${txt}”` : ''].filter(Boolean).join(' + ') || 'Nothing in the centre';
+}
+// an uploaded logo, made small (at most 320 px) so it travels light
+function bcgIcUpload(file){
+  if(!file) return;
+  if(file.size > 8e6){ toast('That picture is too big (8 MB max)', 3000); return; }
+  const r = new FileReader();
+  r.onload = () => {
+    const img = new Image();
+    img.onload = () => {
+      const k = Math.min(1, 320 / Math.max(img.naturalWidth || 320, img.naturalHeight || 320));
+      const w = Math.max(1, Math.round((img.naturalWidth || 320) * k)), h = Math.max(1, Math.round((img.naturalHeight || 320) * k));
+      const cv = document.createElement('canvas'); cv.width = w; cv.height = h;
+      cv.getContext('2d').drawImage(img, 0, 0, w, h);
+      let url = '';
+      try { url = cv.toDataURL('image/png'); } catch(e){}
+      if(!url || url.length > 380000){ toast('Could not use that picture — try a smaller one', 3000); return; }
+      bcgIcSet({ logo: 'custom', logoUrl: url });
+    };
+    img.onerror = () => toast('That file is not a picture', 3000);
+    img.src = r.result;
+  };
+  r.readAsDataURL(file);
+}
+bcgEl('bcg-ic-logo').addEventListener('click', (e) => {
+  const b = e.target.closest('button[data-v]'); if(!b) return;
+  if(b.dataset.v === 'custom'){ const f = bcgEl('bcg-ic-file'); f.value = ''; f.click(); if(bcgIcGet().logoUrl) bcgIcSet({ logo: 'custom' }); return; }
+  if(b.dataset.v === 'tournament' && !(bcgInfo().tournamentLogo)) toast('No tournament logo saved in Match Setup yet', 3000);
+  bcgIcSet({ logo: b.dataset.v });
+});
+bcgEl('bcg-ic-file').addEventListener('change', (e) => bcgIcUpload(e.target.files && e.target.files[0]));
+bcgEl('bcg-ic-bg').addEventListener('click', (e) => { const b = e.target.closest('button[data-v]'); if(b) bcgIcSet({ bg: b.dataset.v }); });
+bcgEl('bcg-ic-text').addEventListener('input', (e) => bcgIcSet({ text: e.target.value }));
+bcgEl('bcg-ic-font').addEventListener('change', (e) => bcgIcSet({ font: e.target.value }));
+bcgEl('bcg-ic-color').addEventListener('input', (e) => bcgIcSet({ color: e.target.value }));
+bcgEl('bcg-ic-bgc').addEventListener('input', (e) => bcgIcSet({ bgColor: e.target.value }));
+bcgIcRender();
 bcgEl('bcg-toss-btn').addEventListener('click', () => bcgOn('toss') ? bcgStop('toss') : bcgStart('toss'));
 bcgEl('bcg-xi-skip').addEventListener('click', () => { const g = bcgInit().g; if(g && g.mode === 'playingXI') bcgSend({ action: 'skip', mode: 'playingXI', gid: g.gid }); });
 // a scorecard button: shows that card for the innings picked — pressed again it hides

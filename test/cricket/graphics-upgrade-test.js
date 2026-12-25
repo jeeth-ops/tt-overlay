@@ -220,7 +220,7 @@ async function logos(browser){
   eq('…in the fixture strip each logo is its own box (no disc)', (await plate('#bcg .bcg-scene:not([data-leaving]) .toss-fix .bcg-plate')).map(p => [p.cls, p.plate]), [['pl-flow lg', 'none'], ['pl-flow lg', 'none']]);
   await O.emit('cricketGraphicState', gfx('matchIntro', { teamA: tA, teamB: tB, info: {} }, { intro: { readyAt: Date.now() + 7200, durationSec: null, expiresAt: null } }));
   await sleep(1600);
-  eq('MATCH INTRO: each logo inside its ring, on no white disc', (await plate('#bcg .bcg-scene:not([data-leaving]) .ar-frame .bcg-plate')).map(p => [p.cls, p.plate, p.art]), [['pl-ring', 'none', true], ['pl-ring', 'none', true]]);
+  eq('MATCH INTRO: each logo whole on its white tile (no disc of its own)', (await plate('#bcg .bcg-scene:not([data-leaving]) .mi-logo .bcg-plate')).map(p => [p.cls, p.plate, p.art]), [['pl-hero', 'none', true], ['pl-hero', 'none', true]]);
   // the hue (degrees) of each side's light, as the scene is drawn in it
   const introHues = () => O.page.evaluate(() => {
     const sc = document.querySelector('#bcg .bcg-scene[data-mode="matchIntro"]:not([data-leaving])');
@@ -239,6 +239,14 @@ async function logos(browser){
   await sleep(1200);
   const hues2 = await introHues();
   eq('…a logo with no colour of its own (a dark wordmark): the team\'s saved colour (orange) instead', hues2[0] >= 10 && hues2[0] <= 40, true);
+  // the centre: only what the operator set — their logo and their words, in their font and colours
+  await O.emit('cricketGraphicState', gfx('matchIntro', { teamA: tA, teamB: tB, info: { tournament: 'Some League' },
+    centre: { logo: 'custom', logoUrl: tA.logoUrl, text: 'Grand Finale', font: 'oswald', color: '#ffd54a', bg: '#b91c1c' } }, { intro: { readyAt: Date.now() + 7200, durationSec: null, expiresAt: null } }));
+  await sleep(1400);
+  eq('MATCH INTRO centre as the operator set it: their logo, their words in Oswald, gold on red — the tournament\'s name nowhere',
+    await O.page.evaluate(() => { const sc = document.querySelector('#bcg .bcg-scene[data-mode="matchIntro"]:not([data-leaving])'), t = sc.querySelector('.mi-cn span'), cs = getComputedStyle(t);
+      return [!!sc.querySelector('.mi-emb .bcg-plate'), t.textContent, /Oswald/.test(cs.fontFamily), cs.color, cs.backgroundColor, /Some League/i.test(sc.textContent)]; }),
+    [true, 'Grand Finale', true, 'rgb(255, 213, 74)', 'rgb(185, 28, 28)', false]);
   eq('A: no script errors', O.errors, []);
   await O.ctx.close();
 }
