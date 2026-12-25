@@ -1248,6 +1248,75 @@
   #event-card.solo .ec-line{ font-size:calc(var(--ph) * var(--ec-s) * 0.15); font-weight:800; letter-spacing:.12em; text-transform:uppercase; color:var(--ec-wc); }
   #event-card.bare .ec-sep{ display:none; }
   .ec-rule{ position:absolute; left:0; right:0; bottom:0; height:max(3px, calc(var(--ph) * 0.03)); background:linear-gradient(90deg, transparent, var(--ec-a) 50%, transparent); transform-origin:center; pointer-events:none; }
+  /* ---------- 🏅 MILESTONE BAND (FIFTY / HUNDRED, TEAM 50 UP, POWERPLAY ENDS) ----------
+     The scorebar's own shape, re-dressed for the moment: the batting
+     team's cap stays where it is on the live bar, then a slanted plate with
+     the number (its digits roll up to it), the name, the word, and along
+     the foot one mark for every 10 runs made. A fifty is silver, a hundred
+     and beyond gold, a team milestone the team's own colour. POWERPLAY ENDS
+     is the field from above: the 30-yard ring lets go and the fielders
+     allowed out move to the boundary. No running score on any of them.
+     Sizes are the bar height (--ph) × --ms-s, which fitMsBand() lowers for
+     long names. Motion: transforms and opacity only (vMix has no GPU). */
+  #event-mband{
+    --ph:var(--panel-h, 100px); --ms-s:1; --sl:calc(var(--ph) * .41);
+    --ms-c:#1d3a8a; --ms-c2:#14285f; --ms-ink:#fff;
+    position:relative; z-index:2; display:none; width:100%; height:100%; overflow:hidden; align-items:stretch;
+  }
+  #event-stage.mband-on #event-hero{ display:none; }
+  #event-stage.mband-on #event-mband{ display:flex; }
+  #event-stage.mband-on.ev-fifty{ --ec-a:#cfd8ea; --ms-hi:#ffffff; --ms-lo:#c3cde0; --ms-num:#101a38; --ms-w:#e9eef9; }
+  #event-stage.mband-on.ev-hundred{ --ec-a:#f0b840; --ms-hi:#ffe29a; --ms-lo:#e0a02a; --ms-num:#241703; --ms-w:#ffd879; }
+  #event-stage.mband-on.ev-team-milestone{ --ec-a:#ffffff; --ms-hi:#ffffff; --ms-lo:#dfe5f1; --ms-num:#101a38; }
+  #event-stage.mband-on.ev-powerplay, #event-stage.mband-on.ev-powerplay-end{ --ec-a:#7dd3c0; --ms-w:#ffffff; }
+  #event-stage.mband-on #event-bg{ background:#0b1228; }
+  .mband-ground{ position:absolute; inset:0; background:linear-gradient(90deg, color-mix(in srgb, var(--ms-c) 46%, #0b1228) 0%, #0b1228 62%, #111a36 100%); }
+  .mband-team .mband-ground{ background:linear-gradient(90deg, var(--ms-c) 0%, var(--ms-c) 40%, var(--ms-c2) 100%); }
+  .mband-team .mband-ground::after{ /* the bar's own slant, twice more, at the far end */
+    content:''; position:absolute; top:0; bottom:0; right:calc(var(--ph) * .5); width:calc(var(--ph) * 2.6); transform:skewX(-22deg);
+    background:linear-gradient(90deg, rgba(0,0,0,.09) 0 42%, transparent 42% 50%, rgba(0,0,0,.09) 50% 78%, transparent 78% 86%, rgba(0,0,0,.09) 86%);
+  }
+  /* (a white or yellow team: a dark plate and marks, which a white one would be lost on) */
+  .mband-team.lite{ --ms-hi:#1b2749; --ms-lo:#0e1733; --ms-num:#ffffff; --ms-mk:#101a38; }
+  .mband-cap{
+    position:relative; z-index:3; flex:none; box-sizing:border-box; min-width:calc(var(--ph) * 2.27); padding:0 calc(var(--sl) * .8) 0 calc(var(--ph) * .16);
+    display:flex; align-items:center; justify-content:center; gap:calc(var(--ph) * .12);
+    background:linear-gradient(115deg, var(--ms-c), var(--ms-c2)); color:var(--ms-ink);
+    clip-path:polygon(0 0, 100% 0, calc(100% - var(--sl)) 100%, 0 100%);
+  }
+  .mband-badge{ --lgs:calc(var(--ph) * .66); --lg-mw:1.45; --lg-mh:1.12; flex:none; }
+  .mband-badge.none{ display:none; }
+  .mband-short{ font:900 calc(var(--ph) * .28)/1 var(--font-num); letter-spacing:.01em; white-space:nowrap; }
+  .mband-badge.none + .mband-short{ font-size:calc(var(--ph) * .4); }
+  .mband-plate{
+    position:relative; z-index:2; flex:none; margin-left:calc(var(--sl) * -1 + var(--ph) * .06); padding:0 calc(var(--sl) + var(--ph) * .1);
+    display:flex; align-items:center; gap:calc(var(--ph) * .1); overflow:hidden; color:var(--ms-num);
+    background:linear-gradient(180deg, var(--ms-hi), var(--ms-lo));
+    clip-path:polygon(var(--sl) 0, 100% 0, calc(100% - var(--sl)) 100%, 0 100%);
+  }
+  .mband-num{ display:flex; font:400 calc(var(--ph) * .8)/1 var(--font-event); }
+  .mband-dg{ display:block; height:calc(var(--ph) * .96); overflow:hidden; text-align:center; }
+  .mband-reel{ display:block; will-change:transform; }
+  .mband-dg b{ display:block; height:calc(var(--ph) * .96); line-height:calc(var(--ph) * .98); font-weight:400; }
+  .mband-up{ font:400 calc(var(--ph) * .36)/1 var(--font-event); letter-spacing:.02em; }
+  .mband-glint{ position:absolute; top:0; bottom:0; left:0; width:34%; opacity:0; transform:skewX(-22deg); background:linear-gradient(90deg, rgba(255,255,255,0), rgba(255,255,255,.6), rgba(255,255,255,0)); pointer-events:none; }
+  .mband-main{ position:relative; z-index:2; flex:1 1 0; min-width:0; display:flex; flex-direction:column; justify-content:center; padding:0 calc(var(--ph) * .24) calc(var(--ph) * .05) calc(var(--ph) * .1); }
+  .mband-mask{ overflow:hidden; min-width:0; }
+  .mband-name{ font:900 calc(var(--ph) * var(--ms-s) * .4)/1.3 var(--font-ui); letter-spacing:-.005em; color:#fff; text-transform:uppercase; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+  #event-mband.wrap .mband-name{ white-space:normal; display:-webkit-box; -webkit-box-orient:vertical; -webkit-line-clamp:2; line-height:1.1; }
+  .mband-side{ margin-top:calc(var(--ph) * -.03); font:700 calc(var(--ph) * .165)/1.3 var(--font-ui); letter-spacing:.02em; color:rgba(255,255,255,.76); white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+  .mband-side:empty, #event-mband.wrap .mband-side{ display:none; } /* (the cap says the team too) */
+  .mband-team .mband-name{ color:var(--ms-ink); }
+  .mband-word{ position:relative; z-index:2; flex:none; align-self:center; padding:0 calc(var(--ph) * .3) calc(var(--ph) * .04) 0; font:400 calc(var(--ph) * .56)/1 var(--font-event); letter-spacing:.015em; color:var(--ms-w); white-space:nowrap; }
+  .mband-word:empty{ display:none; }
+  .mband-scale{ position:absolute; z-index:2; right:calc(var(--ph) * .16); bottom:calc(var(--ph) * .075); height:max(3px, calc(var(--ph) * .045)); display:flex; gap:max(2px, calc(var(--ph) * .035)); }
+  .mband-scale i{ flex:1 1 0; background:var(--ms-mk, var(--ec-a)); transform:skewX(-22deg) scaleX(0); transform-origin:0 50%; }
+  .mband-field{ position:absolute; inset:0; width:100%; height:100%; display:none; }
+  .mband-pp .mband-field{ display:block; }
+  .mband-pp .mband-cap, .mband-pp .mband-plate, .mband-pp .mband-main, .mband-pp .mband-scale{ display:none; }
+  .mband-pp .mband-ground{ background:linear-gradient(90deg, #0e3b36 0%, #0c2a2f 30%, #0b1a2a 50%, #0c2a2f 70%, #0e3b36 100%); }
+  .mband-pp .mband-word{ margin:0 auto; padding:0; font-size:calc(var(--ph) * .62); }
+  .mband-pp .mband-word em{ font-style:normal; color:var(--ec-a); }
   /* ---------- 🔁 IMPACT PLAYER card ----------
      Lives inside #event-bg and replaces the generic hero for this event:
      team badge + title on the left, IN (green) ⇄ OUT (red) on the right.
@@ -2880,6 +2949,20 @@
               <div class="ec-line" id="ec-line"></div>
             </div>
             <div class="ec-rule" id="ec-rule"></div>
+          </div>
+          <!-- 🏅 MILESTONE BAND — FIFTY / HUNDRED, TEAM 50 UP, POWERPLAY ENDS
+               (playEventTimeline → addMsBandPhase) -->
+          <div id="event-mband">
+            <div class="mband-ground"></div>
+            <svg class="mband-field" id="mband-field" preserveAspectRatio="xMidYMid slice"></svg>
+            <div class="mband-cap" id="mband-cap"><div class="mband-badge" id="mband-badge"></div><div class="mband-short" id="mband-short"></div></div>
+            <div class="mband-plate" id="mband-plate"><div class="mband-num" id="mband-num"></div><div class="mband-up" id="mband-up"></div><i class="mband-glint" id="mband-glint"></i></div>
+            <div class="mband-main">
+              <div class="mband-mask"><div class="mband-name" id="mband-name"></div></div>
+              <div class="mband-mask"><div class="mband-side" id="mband-side"></div></div>
+            </div>
+            <div class="mband-word" id="mband-word"></div>
+            <div class="mband-scale" id="mband-scale"></div>
           </div>
           <!-- 🔁 IMPACT PLAYER card (playEventTimeline → addImpactCardPhase) -->
           <div id="event-ipcard">
@@ -5703,7 +5786,7 @@ const MILESTONE_GLYPH = {
 };
 MILESTONE_GLYPH.POWERPLAY_END = MILESTONE_GLYPH.POWERPLAY;
 function msState(){ return pendingStateUpdate || lastState || {}; }
-function msTeam(t){ return t ? { name: t.name || '', short: t.short || '', color: t.color || '' } : null; }
+function msTeam(t){ return t ? { name: t.name || '', short: t.short || '', color: t.color || '', logoUrl: t.logoUrl || '' } : null; }
 function msBattingTeam(){ const st = msState(); return msTeam(st.battingTeam === 'B' ? st.teamB : st.teamA); }
 // "MI" / "Mumbai Indians" → that side of the live match (null if neither).
 function msTeamByLabel(label){
@@ -5906,6 +5989,134 @@ function addBallCardPhase(tl, kind, opts, at){
     }
   }
 }
+// 🏅 MILESTONE BAND — FIFTY / HUNDRED (and 150, 200 …), TEAM 50 UP and
+// POWERPLAY ENDS, in the scorebar's own shape (#event-mband). What it says is
+// milestoneCardContent's, as on every milestone card; this is only how it
+// looks and moves.
+const MS_BAND_KINDS = ['FIFTY', 'HUNDRED', 'TEAM_MILESTONE', 'POWERPLAY', 'POWERPLAY_END'];
+// The number as a counter that rolls through its last ten runs (40 → 50,
+// 90 → 100): the ones turn once, and the digits to their left turn over
+// with the last of them. Returns what puts the counter at a point 0–10.
+function msCounter(host, n){
+  const from = String(n - 10), to = String(n);
+  host.textContent = '';
+  const reels = [...to].map((ch, i) => {
+    const was = from[i - (to.length - from.length)] || '', units = i === to.length - 1;
+    const run = units ? [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 0].map(d => (d + Number(ch)) % 10) : was === ch ? [ch] : [was, ch];
+    const col = document.createElement('span'), reel = document.createElement('span');
+    col.className = 'mband-dg'; reel.className = 'mband-reel';
+    run.forEach(d => { const b = document.createElement('b'); b.textContent = d === '' ? ' ' : d; reel.appendChild(b); });
+    col.appendChild(reel); host.appendChild(col);
+    return { reel, units, len: run.length };
+  });
+  return (v) => reels.forEach(r => gsap.set(r.reel, { yPercent: -100 * (r.units ? v : r.len > 1 ? Math.max(0, v - 9) : 0) / r.len }));
+}
+// The field from above, cut to the bar: the boundary, the 30-yard ring and
+// nine fielders. Two are out already in the powerplay; once it ends the
+// format allows more out (five in all; four in an ODI) — those move.
+function msDrawField(svg, W, H, odi){
+  const cx = W / 2, cy = H / 2, u = H / 118;
+  const at = (r, deg) => { const a = deg * Math.PI / 180; return [cx + r * Math.cos(a), cy + r * Math.sin(a)]; };
+  const R = W * 0.305, B = W * 0.452;
+  svg.setAttribute('viewBox', `0 0 ${W} ${H}`);
+  const men = [ // [angle, radius] in the powerplay, then where the ones who move go
+    [2.4, B * .95], [177.9, B * .95],
+    [-3.4, R * .86, -2.3, B * .93], [183.6, R * .84, 182.6, B * .94], [175.2, R * .9, ...(odi ? [] : [177.2, B * .8])],
+    [4.2, R * .88], [-4.4, R * .7], [185.6, R * .68], [173.6, R * .7]
+  ];
+  svg.innerHTML = `<circle class="msf-b" cx="${cx}" cy="${cy}" r="${B}" fill="none" stroke="#fff" stroke-opacity=".5" stroke-width="${2.5 * u}"/>`
+    + `<circle class="msf-r" cx="${cx}" cy="${cy}" r="${R}" fill="rgba(125,211,192,.1)" stroke="#7dd3c0" stroke-width="${2.5 * u}" stroke-dasharray="${11 * u} ${8 * u}"/>`
+    + men.map(([a, r]) => { const p = at(r, a); return `<circle class="msf-m" cx="${p[0].toFixed(1)}" cy="${p[1].toFixed(1)}" r="${6.5 * u}" fill="#fff"/>`; }).join('');
+  const dots = [...svg.querySelectorAll('.msf-m')];
+  return { ring: svg.querySelector('.msf-r'), edge: svg.querySelector('.msf-b'), dots,
+    moves: men.map(([a, r, a2, r2], i) => { if(!r2) return null; const p = at(r, a), q = at(r2, a2); return { el: dots[i], x: q[0] - p[0], y: q[1] - p[1] }; }).filter(Boolean) };
+}
+// Lowers the name's size until it fits its room; a very long one then
+// takes two lines.
+function fitMsBand(band, H){
+  const nm = document.getElementById('mband-name');
+  const over = () => nm.scrollWidth > nm.clientWidth + 1
+    || (band.classList.contains('wrap') && (nm.scrollHeight > nm.clientHeight * 1.2 || nm.offsetHeight > H * 0.66));
+  const run = (min) => {
+    let s = 1; band.style.setProperty('--ms-s', '1');
+    while(over() && s > min){ s = Math.round((s - 0.03) * 100) / 100; band.style.setProperty('--ms-s', String(s)); }
+    return !over();
+  };
+  band.classList.remove('wrap');
+  if(run(0.66)) return;
+  band.classList.add('wrap');
+  run(0.42);
+}
+function addMsBandPhase(tl, kind, opts, at){
+  const q = (id) => document.getElementById(id);
+  const band = q('event-mband'), pp = kind === 'POWERPLAY' || kind === 'POWERPLAY_END', side = kind === 'TEAM_MILESTONE';
+  const c = milestoneCardContent(kind, opts);
+  const n = Number((/>(\d+)</.exec(c.glyph) || [])[1]) || 0;
+  const u = barUnit(), H = parseFloat(q('event-stage').style.getPropertyValue('--panel-h')) || 100, // (the panel is still opening: its full height)
+     W = band.clientWidth || 1900, calm = reduceMotion();
+  band.className = pp ? 'mband-pp' : side ? 'mband-team' : '';
+  const word = q('mband-word');
+  gsap.killTweensOf('#event-mband, #event-mband *');
+  gsap.set(['#mband-cap', '#mband-plate', '#mband-name', '#mband-side', word, '#mband-glint', '#mband-scale'], { clearProps: 'transform,opacity' });
+  if(pp){
+    word.textContent = '';
+    const [a, ...b] = c.word.split(' ');
+    const em = document.createElement('em'); em.textContent = b.join(' ');
+    word.append(a + ' ', em);
+    const f = msDrawField(q('mband-field'), W, H, msState().format === 'ODI');
+    tl.fromTo(word, { opacity: 0, y: 14 * u }, { opacity: 1, y: 0, duration: 0.5, ease: 'power3.out' }, at)
+      .fromTo(em, { opacity: 0 }, { opacity: 1, duration: 0.45, ease: 'power1.out' }, at + 0.8)
+      .fromTo([f.edge, f.ring], { opacity: 0, scale: 0.94, transformOrigin: '50% 50%' }, { opacity: 1, scale: 1, duration: 0.6, stagger: 0.08, ease: 'power3.out' }, at + 0.05)
+      .fromTo(f.dots, { opacity: 0 }, { opacity: 1, duration: 0.3, stagger: 0.03 }, at + 0.25)
+      // the ring lets go, and the fielders allowed out go to the boundary
+      .to(f.ring, { opacity: 0.32, duration: 0.6, ease: 'power1.inOut' }, at + 0.95);
+    f.moves.forEach((m, i) => tl.to(m.el, { x: m.x, y: m.y, fill: '#7dd3c0', duration: calm ? 0 : 1.15, ease: 'power2.inOut' }, at + 0.95 + i * 0.12));
+    return;
+  }
+  const team = (side && msTeamByLabel(String(opts.subRaw || '').trim())) || msBattingTeam() || {};
+  const col = ecSafeColor(team.color) || '#1d3a8a';
+  band.style.setProperty('--ms-c', col);
+  band.style.setProperty('--ms-c2', shade(col, -16));
+  band.style.setProperty('--ms-ink', idealTextColor(col));
+  band.classList.toggle('lite', idealTextColor(col) !== '#ffffff');
+  const badge = q('mband-badge');
+  badge.classList.toggle('none', !team.logoUrl);
+  logoKit.show(badge, team.logoUrl || '', { onNone: () => badge.classList.add('none') });
+  q('mband-short').textContent = team.short || badgeText('', team.name);
+  q('mband-up').textContent = side ? c.word : '';
+  word.textContent = side ? '' : c.word;
+  q('mband-name').textContent = c.name;
+  q('mband-side').textContent = c.kicker;
+  const count = msCounter(q('mband-num'), n);
+  const scale = q('mband-scale');
+  scale.innerHTML = '<i></i>'.repeat(Math.max(1, Math.min(40, Math.round(n / 10))));
+  fitMsBand(band, H);
+  scale.style.left = (q('mband-plate').offsetLeft + q('mband-plate').offsetWidth - H * 0.33) + 'px';
+  const rollAt = at + 0.18, rollFor = calm ? 0 : 1.2;
+  tl.fromTo('#mband-cap', { xPercent: -100 }, { xPercent: 0, duration: 0.55, ease: 'expo.out' }, at - 0.12)
+    .fromTo('#mband-plate', { xPercent: -105 }, { xPercent: 0, duration: 0.65, ease: 'expo.out' }, at)
+    .fromTo('#mband-name', { yPercent: 105 }, { yPercent: 0, duration: 0.6, ease: 'expo.out' }, at + 0.3)
+    .fromTo('#mband-side', { yPercent: 110 }, { yPercent: 0, duration: 0.55, ease: 'expo.out' }, at + 0.42)
+    .fromTo(word, { opacity: 0, x: 46 * u }, { opacity: 1, x: 0, duration: 0.6, ease: 'expo.out' }, at + 0.5);
+  const at10 = { v: calm ? 10 : 0 };
+  count(at10.v);
+  if(!calm) tl.to(at10, { v: 10, duration: rollFor, ease: 'power2.inOut', onUpdate: () => count(at10.v) }, rollAt);
+  // the tens already made fill in quickly; the last one with the number
+  const marks = [...scale.children], last = marks.pop();
+  if(marks.length) tl.fromTo(marks, { skewX: -22, scaleX: 0 }, { skewX: -22, scaleX: 1, duration: 0.26, stagger: { amount: 0.45 }, ease: 'power1.out' }, at + 0.25);
+  tl.fromTo(last, { skewX: -22, scaleX: 0 }, { skewX: -22, scaleX: 1, duration: 0.5, ease: 'power2.inOut' }, rollAt + Math.max(0, rollFor - 0.42))
+    // the number has landed: one pass of light over its plate
+    .fromTo('#mband-glint', { opacity: 0.9, xPercent: -140 }, { opacity: 0.9, xPercent: 420, duration: 0.7, ease: 'power2.inOut' }, rollAt + rollFor - 0.12)
+    .set('#mband-glint', { opacity: 0 }, rollAt + rollFor + 0.6);
+}
+// Its way out: the words go, and the cap and plate stay for the wipe, which
+// uncovers the live bar's own cap where the band's stood.
+function addMsBandExit(tl, t0){
+  const u = barUnit();
+  tl.to(['#mband-name', '#mband-side'], { yPercent: -110, duration: 0.3, stagger: 0.04, ease: 'power2.in' }, t0)
+    .to('#mband-word', { opacity: 0, x: 24 * u, duration: 0.3, ease: 'power2.in' }, t0)
+    .to('#mband-scale', { opacity: 0, duration: 0.25 }, t0);
+}
 // 🔁 IMPACT PLAYER card: badge spins in, title rises, OUT slides in from the
 // right, IN from the left, the swap icon turns, then OUT dims
 // and IN lights up (flash + shine) for the hold.
@@ -5981,8 +6192,9 @@ function playEventTimeline(kind, opts, onDone){
   const impact = document.querySelectorAll('#event-impact .ev-impact-line');
 
   const ipData = kind === 'IMPACT_PLAYER' && opts.data && opts.data.inName && opts.data.outName ? opts.data : null;
-  const ballCard = BALL_CARD_KINDS.includes(kind) || MILESTONE_CARD_KINDS.includes(kind);
-  stage.className = 'ev-active ev-' + kind.toLowerCase().replace(/_/g, '-') + (ipData ? ' ipc-on' : '') + (ballCard ? ' ec-on' : '');
+  const msBand = MS_BAND_KINDS.includes(kind);
+  const ballCard = !msBand && (BALL_CARD_KINDS.includes(kind) || MILESTONE_CARD_KINDS.includes(kind));
+  stage.className = 'ev-active ev-' + kind.toLowerCase().replace(/_/g, '-') + (ipData ? ' ipc-on' : '') + (ballCard ? ' ec-on' : '') + (msBand ? ' mband-on' : '');
   stage.style.setProperty('--ev-primary', theme.primary);
   stage.style.setProperty('--ev-secondary', theme.secondary);
   stage.style.setProperty('--ev-glow', theme.glow);
@@ -6059,14 +6271,15 @@ function playEventTimeline(kind, opts, onDone){
     .to(bg, { opacity: 1, height: targetH, clipPath: `inset(0% 0% 0% 0% round ${radius})`, duration: inSec, ease: 'expo.out' }, 0.02);
 
   // ---- hero takeover ----
-  gsap.set('#event-ipcard, #event-card', { opacity: 1, x: 0, y: 0, filter: 'blur(0px)' });
+  gsap.set('#event-ipcard, #event-card, #event-mband', { opacity: 1, x: 0, y: 0, filter: 'blur(0px)' });
   if(ipData) addImpactCardPhase(master, ipData, inSec * 0.82);
+  else if(msBand) addMsBandPhase(master, kind, opts, inSec * 0.82);
   else if(ballCard) addBallCardPhase(master, kind, opts, inSec * 0.82);
   else addEventHeroPhase(master, kind, theme, chars, inSec * 0.82);
   master.addLabel('heroSettled');
 
   // ---- hold, with barely-visible micro motion ----
-  master.call(() => startEventMicroMotion(bg, theme, ballCard), null, 'heroSettled')
+  master.call(() => startEventMicroMotion(bg, theme, ballCard || msBand), null, 'heroSettled')
     .call(() => barShadow.markPanel(), null, `heroSettled+=${Math.min(0.3, holdSec / 2)}`) // (for the way out, worked out while nothing much moves)
     .set(SB_CONTENT_SELECTOR, { filter: 'blur(0px)' }, `heroSettled+=${Math.min(0.15, holdSec / 4)}`) // (the bar's blur from the way in, dropped while it is hidden)
     .to({}, { duration: holdSec }, 'heroSettled')
@@ -6075,7 +6288,7 @@ function playEventTimeline(kind, opts, onDone){
   // ---- transition back into the live scoreboard ----
   const exitAt = master.labels.heroSettled + holdSec;
   master.call(() => { if(pendingStateUpdate && !fullBar.holds()){ renderState(pendingStateUpdate); pendingStateUpdate = null; } }, null, exitAt);
-  addEventExit(master, exitAt, { stage, bg, glow, lines, chars, numEl, subEl, ballCard, ipCard: !!ipData });
+  addEventExit(master, exitAt, { stage, bg, glow, lines, chars, numEl, subEl, ballCard, msBand, ipCard: !!ipData });
 
   return master;
 }
@@ -6103,7 +6316,8 @@ function addEventExit(tl, t0, o){
   // width: in fixed px, on a 480p output the leaving word slid across the
   // line beside it)
   const u = barUnit();
-  if(o.ballCard) addBallCardExit(tl, t0);
+  if(o.msBand) addMsBandExit(tl, t0);
+  else if(o.ballCard) addBallCardExit(tl, t0);
   else if(o.ipCard) tl.to('#event-ipcard', { opacity: 0, x: 26 * u, duration: 0.3, ease: 'power2.in' }, t0);
   else tl.to(o.chars, { opacity: 0, y: -8 * u, duration: 0.26, stagger: 0.008, ease: 'power2.in' }, t0)
     .to(o.numEl, { opacity: 0, scale: 0.7, duration: 0.26, ease: 'power2.in' }, t0)
