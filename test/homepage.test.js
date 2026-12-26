@@ -714,7 +714,7 @@ async function search(page, text) {
       ['sportTab-tennis', ['Deccan Open 2026'], 'Trending tennis tournaments 1', '?sport=tennis', ['false', 'false', 'false', 'false', 'true']]);
     c = await card('tn-tnt1');
     eq('… the card opens the tennis tournament page; its lines; the tennis picture', [c.href, c.meta, c.stats, c.season, c.art, c.ratio], ['/tennis/tournament/tnt1', 'Tennis · Pune', '7 Fixtures', 'Starts in 11 days2 Nov – 9 Nov', ['DO', 'Tennis'], 1.778]);
-    eq('… the tennis court picture, not the table tennis one', await page.$eval('#tournaments-grid a[data-token="tn-tnt1"] .tc-art', (a) => [a.className, !!a.querySelector('.tc-art-scene path[fill="#10b981"]')]), ['tc-art tc-art--tennis tc-art--bare', true]);
+    eq('… the tennis court picture, not the table tennis one', await page.$eval('#tournaments-grid a[data-token="tn-tnt1"] .tc-art', (a) => [a.className, a.dataset.look === 'arena' ? !!a.querySelector('.tc-art-scene path[fill="#10b981"]') : !a.querySelector('.tc-art-scene path[fill="#3b82f6"]'), a.dataset.look === 'ball' ? !!a.querySelector('.tc-art-fx svg') : true]), ['tc-art tc-art--tennis tc-art--bare', true, true]);
     if (SHOTS) { await page.evaluate(() => document.getElementById('tournaments').scrollIntoView()); await page.waitForTimeout(600); await page.screenshot({ path: path.join(SHOTS, 'home-tennis-tab.png') }); }
     await page.keyboard.press('ArrowRight');
     eq('the arrow keys move between the tabs (and wrap)', [await page.evaluate(() => document.activeElement.id), (await row(page)).tabs[0][1]], ['sportTab-cricket', 'true']);
@@ -927,7 +927,7 @@ async function search(page, text) {
     const M = (id, o) => Object.assign({ id, a: side('BOR', '#1d4ed8'), b: side('ANL', '#dc2626'), sa: { runs: 150, wickets: 6, overs: '20.0' }, sb: { runs: 151, wickets: 4, overs: '19.1' },
       winner: 'B', result: 'ANL won by 6 wickets', label: 'Match ' + id, live: false, upcoming: false, at: null, video: null }, o);
     const shelfList = TOURNAMENTS.map((t) => t.token === 't1' ? Object.assign({}, t, { matches: [M('29', { live: true, sb: { runs: 40, wickets: 1, overs: '5.0' }, winner: null, result: '', video: 'vidAAAAAAA1' }),
-      M('28', { a: side('BAB', '#0f766e', 'https://cdn.asl.test/logos/bab.png') }), M('30', { upcoming: true, sa: null, sb: null, winner: null, result: '' })] })
+      M('28', { a: side('BAB', '#0f766e', '/android-chrome-192x192.png') }), M('30', { upcoming: true, sa: null, sb: null, winner: null, result: '' })] })
       : t.sport === 'cricket' && t.matchCount ? Object.assign({}, t, { matches: [M('1'), M('2')] }) : t)
       .concat(Array.from({ length: 4 }, (_, i) => TT({ token: 'sx' + i, name: `Shelf Cup ${i + 1}`, status: 'ongoing', matchCount: 2, matches: [M('9')] })));
     const { ctx, page, errors } = await openHome(browser, { list: shelfList });
@@ -945,17 +945,23 @@ async function search(page, text) {
       r.top.slice(0, 3), [['1', 'Kanga League 2026', '/score/tournament/t4', true], ['2', 'Western Suburbs Premier League', '/score/tournament/t1', true], ['3', 'MCA President Cup 2026 - 27', '/score/tournament/t7', true]]);
     eq('… then a row of matches for the first four tournaments (the trending order), and Show more for the rest; never a "Recently added" badge',
       [r.rows.length, r.rows[0], r.rows[1], r.rows[2], r.more, r.recentBadge], [5, 'Top 10 Cricket tournaments', 'Western Suburbs Premier LeagueLive', 'Weekend Box Cricket SmashLive', 'Show more tournaments 6', false]);
-    const tiles = await page.$$eval('#tcShelves .sh-row:nth-of-type(2) .mt-tile', (ts) => ts.map((a) => [a.getAttribute('href'), (a.querySelector('.mt-badge') || {}).textContent || '', a.querySelector('.mt-score').textContent.replace(/\s+/g, ' ').trim(),
-      (a.querySelector('.mt-foot') || {}).textContent || '', !!a.querySelector('.mt-thumb'), (a.querySelector('.mt-crest img') || {}).src || '', (a.querySelector('.mt-line.won b') || {}).textContent || '']));
-    eq('a tournament\'s row: the match on now (its stream\'s picture), a result (the winner marked, a team\'s logo), a fixture — each opening its own scorecard', tiles, [
-      ['/score/tournament/t1/match/29', 'Live', 'BOR150/6ANL40/1', 'In progress', true, '', ''],
-      ['/score/tournament/t1/match/28', '', 'BAB150/6ANL151/4', 'ANL won by 6 wickets', false, 'https://cdn.asl.test/logos/bab.png', 'ANL'],
-      ['/score/tournament/t1/match/30', 'Upcoming', 'BORANL', 'Yet to start', false, '', '']]);
-    eq('… more matches than shown: a tile for all of them; Show more opens the tournament', await page.$eval('#tcShelves .sh-row:nth-of-type(2)', (row) => [(row.querySelector('.mt-all') || {}).textContent, row.querySelector('.sh-more').getAttribute('href')]),
-      ['+25See all 28 matches', '/score/tournament/t1']);
+    const tiles = await page.$$eval('#tcShelves .sh-row:nth-of-type(2) .mt-tile', (ts) => ts.map((a) => [a.getAttribute('href'),
+      [...a.querySelectorAll('.mt-plate b')].map((x) => x.textContent).join(' v '), [...a.querySelector('.mt-strip').children].map((x) => x.textContent.trim()).join(' '),
+      a.querySelector('.mt-foot').textContent, !!a.querySelector('.mt-play'), [...a.querySelectorAll('.mt-logo')].map((l) => l.querySelector('img') ? new URL(l.querySelector('img').src).pathname : l.textContent).join(','),
+      (a.querySelector('.mt-sc.won') || {}).className || '', a.querySelector('.mt-no').textContent, a.querySelector('.mt-emb').textContent]));
+    eq('a tournament\'s row: the match on now, a result (the winner marked, a team\'s logo), a fixture — each opening its own scorecard, drawn like the intro', tiles, [
+      ['/score/tournament/t1/match/29', 'BOR v ANL', '150/620.0 Live 40/15.0', 'In progress', true, 'BOR,ANL', '', 'Match 29', 'WSPL'],
+      ['/score/tournament/t1/match/28', 'BAB v ANL', '150/620.0 Result 151/419.1', 'ANL won by 6 wickets', false, '/android-chrome-192x192.png,ANL', 'mt-sc b won', 'Match 28', 'WSPL'],
+      ['/score/tournament/t1/match/30', 'BOR v ANL', 'Fixture Upcoming Mumbai', 'Yet to start', false, 'BOR,ANL', '', 'Match 30', 'WSPL']]);
+    const looks = await page.$$eval('#tcShelves .sh-row:nth-of-type(2) .mt-tile', (ts) => ts.map((a) => [getComputedStyle(a).getPropertyValue('--ca').trim(), getComputedStyle(a).getPropertyValue('--cb').trim(), a.querySelector('.mt-pic').className]));
+    eq('… each team in its own colour (its saved one, else one from its name: never the two in one), a pattern of its own', [looks[0][0] !== looks[0][1], looks.every((l) => /^mt-pic fx-(lines|dots|rings|seam|diamonds|beams)$/.test(l[2])), new Set(looks.map((l) => l[2] + l[0])).size > 1], [true, true, true]);
+    eq('… and its end: points table, leaderboards, all its matches — no row ends in an empty box', await page.$eval('#tcShelves .sh-row:nth-of-type(2)', (row) => [...row.querySelectorAll('.mt-extra')].map((x) => [x.getAttribute('href'), [...x.querySelector('.mt-extra-pic').children].map((c) => c.textContent.trim()).filter(Boolean).join(' ')])),
+      [['/score/tournament/t1', '+25 See all 28 matches'], ['/score/tournament/t1#points', 'Points Table'], ['/score/tournament/t1#leaderboards', 'Leader boards']]);
+    eq('… every row at least five tiles long', await page.$$eval('#tcShelves .sh-row:not(.sh-top)', (rows) => rows.map((row) => row.querySelectorAll('.mt-tile, .mt-extra').length >= 5)), [true, true, true, true]);
     await page.click('#shShowMore');
     r = await read();
     eq('Show more tournaments: four more rows, then no button once all are shown', [r.rows.length, r.more], [9, 'Show more tournaments 2']);
+    eq('… a short row (one match) gets its tournament\'s poster too, and stays five tiles long', await page.$eval('#tcShelves .sh-row[aria-label="Shelf Cup 1"]', (row) => [row.querySelectorAll('.mt-tile').length, row.querySelectorAll('.mt-extra').length, !!row.querySelector('.x-poster .tc-art, .x-poster img')]), [1, 4, true]);
     await page.click('#shShowMore');
     r = await read();
     eq('… all of them', [r.rows.length, r.more], [11, null]);

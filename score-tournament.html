@@ -1143,7 +1143,7 @@
      desktop and mobile, since this was network-bound, not CPU-bound. -->
 <script src="https://www.gstatic.com/firebasejs/10.8.0/firebase-app-compat.js"></script>
 <script src="https://www.gstatic.com/firebasejs/10.8.0/firebase-auth-compat.js"></script>
-<script src="/tournament-art.js?v=20261022"></script>
+<script src="/tournament-art.js?v=20261226"></script>
 <script>
 /* ============================================================
    AUTH (for private-tournament API calls) — same Firebase project
@@ -1701,7 +1701,7 @@ async function init(){
     } else {
       const res = await apiFetch(portalUrl(token));
       const data = await res.json();
-      if(data && data.success){ portalSig = portalSignature(data); renderPortal(data, token); showOwnerLockCodes(); startPortalRefresh(token); }
+      if(data && data.success){ portalSig = portalSignature(data); renderPortal(data, token); showOwnerLockCodes(); openTabFromHash(); startPortalRefresh(token); }
       else if(data && data.movedTo){
         // 🔀 this tournament was merged into another — its link leads there
         location.replace(`/score/tournament/${encodeURIComponent(data.movedTo)}${location.search}${location.hash}`);
@@ -1902,6 +1902,13 @@ function placeCover(data, token, html, quiet){
 }
 
 /* ---- Tournament portal (live + previous + points table + leaderboards) ---- */
+// a link straight to a tab (the homepage's Points table / Leaderboards tiles): #points, #leaderboards
+function openTabFromHash(){
+  const want = String(location.hash || '').replace(/^#/, '');
+  if(!/^(matches|points|leaderboards)$/.test(want)) return;
+  const b = document.querySelector(`#content .tab-btn[data-tab="${want}"]`);
+  if(b && !b.classList.contains('active')) b.click();
+}
 function renderPortal(data, token, opts){
   const quiet = !!(opts && opts.quiet);
   document.getElementById('loading-state').style.display='none';

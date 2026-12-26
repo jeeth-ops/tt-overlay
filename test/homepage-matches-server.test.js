@@ -50,11 +50,16 @@ const rec = (ownerUid, leagueKey, matchId, at, o) => Object.assign({
   eq('the one on now first, then the newest results, then the fixtures', pub.matches.map((m) => [m.id, m.live, m.upcoming, m.label]),
     [['m-live', true, false, 'Match 5'], ['m-new', false, false, 'Match 4'], ['m-old', false, false, 'Semi Final'], ['m-next', false, true, 'Match 6']]);
   const tile = pub.matches.find((m) => m.id === 'm-old');
-  eq('a tile: names, colours, scores, the winner, the result, its stream\'s video', tile, {
-    id: 'm-old', a: { name: 'Dr DY Patil', short: 'DYP', color: '#1d4ed8', logo: '' }, b: { name: 'New Cricket Club', short: 'NCC', color: '', logo: 'https://cdn.example.test/ncc.png' },
+  const logoUrl = tile.a.logo;
+  eq('a logo saved as data: is a URL of its own (named after its content); an https one as it is', [/^\/api\/public\/team-logo\/[0-9a-f]{32}$/.test(logoUrl), tile.b.logo, [...new Set(pub.matches.map((m) => m.a.logo))].length], [true, 'https://cdn.example.test/ncc.png', 1]);
+  eq('a tile: names, colours, scores, the winner, the result, its stream\'s video', Object.assign({}, tile, { a: Object.assign({}, tile.a, { logo: 'L' }) }), {
+    id: 'm-old', a: { name: 'Dr DY Patil', short: 'DYP', color: '#1d4ed8', logo: 'L' }, b: { name: 'New Cricket Club', short: 'NCC', color: '', logo: 'https://cdn.example.test/ncc.png' },
     sa: { runs: 150, wickets: 5, overs: '20.0' }, sb: { runs: 140, wickets: 9, overs: '20.0' }, winner: 'A', result: 'DYP won by 10 runs', label: 'Semi Final',
-    live: false, upcoming: false, at: '2026-09-20T10:00:00.000Z', video: 'OLDVIDEO001' });
-  eq('… nothing else from the record (no cards, no owner, no data: logo); an innings not begun has no score',
+    live: false, upcoming: false, at: '2026-09-20T10:00:00.000Z', venue: '', format: 'T20', video: 'OLDVIDEO001' });
+  const img = await req('GET', logoUrl);
+  eq('… that URL: the logo itself, cached for good, never sniffed as anything else', [img.status, img.headers['content-type'], img.headers['content-length'], /immutable/.test(img.headers['cache-control']), img.headers['x-content-type-options']], [200, 'image/png', '3750', true, 'nosniff']);
+  eq('… a logo no list has shown: nothing', [(await req('GET', '/api/public/team-logo/' + '0'.repeat(32))).status, (await req('GET', '/api/public/team-logo/..%2Fserver.js')).status], [404, 404]);
+  eq('… nothing else from the record (no cards, no owner, no data: in the list); an innings not begun has no score',
     [/Secret Card Row|u-work|data:image/.test(JSON.stringify(pub.matches)), pub.matches.find((m) => m.id === 'm-live').sb, pub.matches.find((m) => m.id === 'm-next').sa], [false, null, null]);
   eq('a visitor never gets a private tournament, nor any of its matches', [j.tournaments.some((t) => t.token === 'tokOwn'), JSON.stringify(j).includes('p-1')], [false, false]);
   j = await list('tok-owner');
