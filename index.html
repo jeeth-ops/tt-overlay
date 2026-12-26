@@ -1567,37 +1567,50 @@
         @media (max-width: 1199px) { .tournaments-grid { --tc-per: 3.35; } }
         @media (max-width: 899px) { .tournaments-grid { --tc-per: 2.3; --tc-gap: 14px; } }
         @media (max-width: 599px) { .tournaments-grid { --tc-per: 1.22; --tc-gap: 12px; } }
+        /* 🎟 A tournament card reads like a matchday ticket: the poster, a
+           perforation, then the stub — what is on now, the numbers that
+           matter and how far into its season it is. Its own colours (--a)
+           draw the rules, the season bar and the light that follows the
+           pointer. */
         .tournament-card {
             --status-rgb: var(--accent-rgb); --a: 29, 78, 216; --b: 11, 23, 57;
-            position: relative; flex: 0 0 calc((100% - (var(--tc-per) - 1) * var(--tc-gap)) / var(--tc-per)); min-width: 0;
+            --mx: 50%; --my: 0%; --rx: 0deg; --ry: 0deg;
+            position: relative; isolation: isolate; flex: 0 0 calc((100% - (var(--tc-per) - 1) * var(--tc-gap)) / var(--tc-per)); min-width: 0;
             display: flex; flex-direction: column; scroll-snap-align: start;
-            border-radius: 18px; text-decoration: none; color: var(--text-main);
-            background: linear-gradient(180deg, rgba(255, 255, 255, 0.05), rgba(255, 255, 255, 0) 38%), var(--bg-card);
+            border-radius: 16px; text-decoration: none; color: var(--text-main);
+            background: var(--surface-2, var(--bg-card));
             border: 1px solid var(--border-color);
-            box-shadow: 0 14px 30px -16px rgba(var(--shadow-rgb), 0.7);
-            transition: transform 0.45s var(--ease-spring);
+            box-shadow: 0 1px 0 rgba(255, 255, 255, 0.04) inset, 0 16px 32px -20px rgba(var(--shadow-rgb), 0.85);
+            transform: perspective(900px) rotateX(var(--ry)) rotateY(var(--rx));
+            transition: transform 0.5s var(--ease-spring);
+        }
+        /* the light under the pointer, in the tournament's colour */
+        .tournament-card::before {
+            content: ''; position: absolute; inset: 0; z-index: 0; border-radius: inherit; pointer-events: none;
+            background: radial-gradient(260px circle at var(--mx) var(--my), rgba(var(--a), 0.2), rgba(var(--a), 0) 70%);
+            opacity: 0; transition: opacity 0.35s var(--ease);
         }
         /* the glow in the tournament's own colour: a layer that fades in */
         .tournament-card::after {
-            content: ''; position: absolute; inset: -1px; border-radius: inherit; pointer-events: none;
-            border: 1px solid rgba(var(--a), 0.85);
-            box-shadow: 0 20px 38px -16px rgba(var(--a), 0.75), 0 0 0 4px rgba(var(--a), 0.12);
+            content: ''; position: absolute; inset: -1px; z-index: 3; border-radius: inherit; pointer-events: none;
+            border: 1px solid rgba(var(--a), 0.8);
+            box-shadow: 0 24px 40px -20px rgba(var(--a), 0.7);
             opacity: 0; transition: opacity 0.3s var(--ease);
         }
         .tournament-card:focus-visible { outline: 2px solid var(--accent); outline-offset: 3px; }
         .tournament-card:focus-visible::after { opacity: 1; }
         @media (hover: hover) {
-            .tournament-card:hover { transform: translateY(-6px); }
-            .tournament-card:hover::after { opacity: 1; }
-            .tournament-card:hover .tc-media > img, .tournament-card:hover .tc-art { transform: scale(1.06); }
+            .tournament-card:hover { transform: perspective(900px) translateY(-6px) rotateX(var(--ry)) rotateY(var(--rx)); }
+            .tournament-card:hover::before, .tournament-card:hover::after { opacity: 1; }
+            .tournament-card:hover .tc-media > img, .tournament-card:hover .tc-art { transform: scale(1.05); }
             .tournament-card:hover .tc-media::after { transform: translateX(130%); transition: transform 1s var(--ease); }
         }
-        .tournament-card:active { transform: translateY(-2px) scale(0.985); transition-duration: 0.15s; }
+        .tournament-card:active { transform: perspective(900px) translateY(-2px) scale(0.985); transition-duration: 0.15s; }
         .tournament-card.status-live { --status-rgb: var(--accent-rgb); }
         .tournament-card.status-ongoing { --status-rgb: var(--brand-teal-rgb); }
         .tournament-card.status-completed { --status-rgb: 148, 163, 184; }
         .tournament-card.status-upcoming { --status-rgb: var(--brand-orange-rgb); }
-        .tc-media { position: relative; flex: none; aspect-ratio: 16 / 9; overflow: hidden; border-radius: 17px 17px 0 0; background: #0b1220; container-type: inline-size; }
+        .tc-media { position: relative; z-index: 1; flex: none; aspect-ratio: 16 / 9; overflow: hidden; border-radius: 15px 15px 0 0; background: #0b1220; container-type: inline-size; }
         .tc-media > img { display: block; width: 100%; height: 100%; object-fit: cover; transition: transform 0.7s var(--ease-spring); }
         /* a photo: shade at the top (the badge) and a little at the bottom */
         .tc-media.is-photo::before {
@@ -1607,23 +1620,88 @@
         /* the sheen that sweeps the picture on hover */
         .tc-media::after {
             content: ''; position: absolute; inset: 0; z-index: 2; pointer-events: none;
-            background: linear-gradient(105deg, rgba(255, 255, 255, 0) 30%, rgba(255, 255, 255, 0.18) 47%, rgba(255, 255, 255, 0.05) 55%, rgba(255, 255, 255, 0) 68%);
+            background: linear-gradient(105deg, rgba(255, 255, 255, 0) 30%, rgba(255, 255, 255, 0.16) 47%, rgba(255, 255, 255, 0.04) 55%, rgba(255, 255, 255, 0) 68%);
             transform: translateX(-130%);
         }
         .tournament-card .tc-media .tournament-status-badge { position: absolute; top: 10px; left: 10px; z-index: 3; }
         /* no thumbnail: the tournament's own poster (tournament-art.js draws
            it, with its CSS); on a card it zooms with the picture on hover */
         .tc-media .tc-art { transition: transform 0.7s var(--ease-spring); }
-        .tc-body { flex: 1; display: flex; flex-direction: column; gap: 6px; padding: 13px 15px 15px; min-width: 0; container-type: inline-size; }
+        /* the name is set on the stub: the poster carries the emblem, low on
+           the left (the status badge has the top), over the tournament's
+           initials set huge and faint across the ground */
+        .tc-media .tc-art--bare .tc-art-mono { top: auto; bottom: 25%; left: 6.5%; transform: none; min-width: 21cqw; height: 21cqw; border-radius: 6cqw; font-size: 7.6cqw; }
+        .tc-media .tc-art--bare .tc-art-copy { left: 6.5%; bottom: 8%; }
+        .tc-media .tc-art--bare::before { display: none; }
+        .tc-media .tc-art--bare .tc-art-sport { display: none; } /* the stub's first line says it */
+        .tc-media .tc-art-ghost {
+            position: absolute; right: -2%; bottom: -14%; z-index: 0; pointer-events: none;
+            font-family: 'Space Grotesk', 'Inter', sans-serif; font-weight: 700; font-size: 34cqw; line-height: 1; letter-spacing: -0.04em; white-space: nowrap;
+            color: transparent; -webkit-text-stroke: 1px rgba(255, 255, 255, 0.14);
+        }
+        /* the stub, below the perforation */
+        .tc-body { position: relative; z-index: 1; flex: 1; display: flex; flex-direction: column; gap: 10px; padding: 14px 16px 15px; min-width: 0; container-type: inline-size; }
+        .tc-body::before {
+            content: ''; position: absolute; top: 0; left: 14px; right: 14px; height: 0; pointer-events: none;
+            border-top: 2px dashed var(--border-color);
+        }
+        .tc-body::after {
+            content: ''; position: absolute; top: -1px; left: 16px; width: 34px; height: 3px; border-radius: 0 0 3px 3px; pointer-events: none;
+            background: rgb(var(--a)); box-shadow: 0 0 14px rgba(var(--a), 0.7);
+        }
+        .tc-kicker { display: flex; align-items: center; gap: 6px; min-width: 0; margin: 2px 0 0; font-size: 0.66rem; font-weight: 800; letter-spacing: 0.12em; text-transform: uppercase; color: var(--text-muted); }
+        .tc-kicker span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+        .tc-kicker svg { flex: none; width: 13px; height: 13px; color: rgb(var(--a)); filter: brightness(1.6) saturate(1.2); }
         .tc-body h3 {
-            margin: 0 0 2px; min-height: 2.6em; font-size: 1.02rem; font-weight: 800; line-height: 1.3; letter-spacing: -0.15px;
+            margin: -4px 0 0; min-height: 2.5em; font-family: 'Space Grotesk', 'Inter', sans-serif; font-size: 1.08rem; font-weight: 700; line-height: 1.25; letter-spacing: -0.2px;
             display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; overflow-wrap: anywhere;
         }
-        .tc-meta, .tc-sub { display: flex; align-items: center; gap: 7px; min-width: 0; margin: 0; font-weight: 600; }
-        .tc-meta span, .tc-sub span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-        .tc-meta svg, .tc-sub svg { flex: none; width: 15px; height: 15px; }
-        .tc-meta { font-size: 0.8rem; color: var(--text-muted); }
-        .tc-sub { font-size: 0.78rem; color: rgb(var(--status-rgb)); }
+        /* what is on right now (a live cricket tournament's streamed match) */
+        .tc-now {
+            display: flex; align-items: center; gap: 8px; min-width: 0; margin: 2px 0 -2px; padding: 7px 10px; border-radius: 10px;
+            font-size: 0.74rem; font-weight: 700; color: var(--text-main);
+            background: linear-gradient(90deg, rgba(var(--accent-rgb), 0.2), rgba(var(--accent-rgb), 0.04));
+            border: 1px solid rgba(var(--accent-rgb), 0.32);
+        }
+        .tc-now-k { flex: none; font-size: 0.6rem; font-weight: 900; letter-spacing: 0.14em; text-transform: uppercase; color: rgb(var(--accent-rgb)); }
+        .tc-now-t { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+        .tc-now-l { flex: none; margin-left: auto; padding-left: 6px; font-size: 0.66rem; font-weight: 700; color: var(--text-muted); white-space: nowrap; }
+        .tc-eq { flex: none; display: inline-flex; align-items: flex-end; gap: 2px; width: 12px; height: 11px; }
+        .tc-eq i { flex: 1; height: 100%; border-radius: 1px; background: rgb(var(--accent-rgb)); transform-origin: 50% 100%; animation: tcEq 0.9s ease-in-out infinite; }
+        .tc-eq i:nth-child(2) { animation-delay: -0.3s; }
+        .tc-eq i:nth-child(3) { animation-delay: -0.6s; }
+        @keyframes tcEq { 0%, 100% { transform: scaleY(0.3); } 50% { transform: scaleY(1); } }
+        .is-idle-card .tc-eq i { animation-play-state: paused; }
+        /* the numbers: a small scoreboard */
+        .tc-stats { display: grid; grid-auto-flow: column; grid-auto-columns: 1fr; border: 1px solid var(--border-color-soft); border-radius: 11px; background: var(--surface-1); overflow: hidden; }
+        .tc-stats > div { display: flex; flex-direction: column; gap: 3px; min-width: 0; padding: 8px 10px 7px; }
+        .tc-stats > div + div { border-left: 1px solid var(--border-color-soft); }
+        .tc-stats b { font-family: 'Space Grotesk', 'Inter', sans-serif; font-size: 1.22rem; font-weight: 700; line-height: 1; font-variant-numeric: tabular-nums; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+        .tc-stats b.is-word { font-size: 0.98rem; line-height: 1.22rem; }
+        .tc-stats small { font-size: 0.6rem; font-weight: 800; letter-spacing: 0.1em; text-transform: uppercase; color: var(--text-muted); white-space: nowrap; }
+        /* how far into its season: start, end, and today on the line */
+        .tc-season { display: flex; flex-direction: column; gap: 7px; }
+        .tc-season-top { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; font-size: 0.72rem; font-weight: 600; color: var(--text-muted); }
+        .tc-season-top b { font-weight: 800; color: rgb(var(--status-rgb)); white-space: nowrap; }
+        .tc-season-top span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+        .tc-track { position: relative; height: 4px; border-radius: 99px; background: var(--border-color); }
+        .tc-track i {
+            position: absolute; left: 0; top: 0; bottom: 0; width: calc(var(--p, 0) * 1%); min-width: 4px; border-radius: inherit;
+            background: linear-gradient(90deg, rgba(var(--a), 0.55), rgb(var(--a)));
+        }
+        .tc-track i::after {
+            content: ''; position: absolute; right: -5px; top: 50%; width: 10px; height: 10px; margin-top: -5px; border-radius: 50%;
+            background: #fff; box-shadow: 0 0 0 3px rgba(var(--a), 0.45), 0 0 12px rgba(var(--a), 0.9);
+        }
+        .tc-season.is-done .tc-track i::after, .tc-season.is-soon .tc-track i::after { display: none; }
+        .tc-season.is-soon .tc-track { background: repeating-linear-gradient(90deg, var(--border-color) 0 6px, transparent 6px 10px); }
+        /* live: today's dot sends out a ring (transform / opacity only) */
+        .status-live .tc-track i::before {
+            content: ''; position: absolute; right: -9px; top: 50%; width: 18px; height: 18px; margin-top: -9px; border-radius: 50%; pointer-events: none;
+            border: 2px solid rgb(var(--a)); animation: tcNowDot 1.8s ease-out infinite;
+        }
+        @keyframes tcNowDot { 0% { transform: scale(0.5); opacity: 0.9; } 100% { transform: scale(1.6); opacity: 0; } }
+        .is-idle-card .tc-track i::before { animation-play-state: paused; }
         /* the owner's view: who made it, public or private, Manage */
         .tc-owner { display: flex; align-items: center; gap: 6px; min-width: 0; margin-top: auto; padding-top: 11px; border-top: 1px solid var(--border-color-soft); }
         .tc-who { flex: 1 1 auto; display: inline-flex; align-items: center; gap: 7px; min-width: 0; font-size: 0.74rem; font-weight: 600; color: var(--text-main); }
@@ -1636,10 +1714,11 @@
         .tc-vis svg { width: 12px; height: 12px; }
         .tc-vis.private { color: var(--brand-orange); background: rgba(var(--brand-orange-rgb), 0.12); }
         .tc-vis.public { color: var(--success); background: rgba(34, 197, 94, 0.12); }
-        @container (max-width: 270px) { .tournament-manage-btn span, .tc-vis span { display: none; } }
+        @container (max-width: 270px) { .tournament-manage-btn span, .tc-vis span { display: none; } .tc-stats > div { padding-inline: 8px; } }
+        @container (max-width: 225px) { .tc-now-l { display: none; } }
         /* loading: the cards' own shape, picture frame included */
         .tournament-card.is-skeleton { pointer-events: none; box-shadow: none; }
-        .tournament-card.is-skeleton::after { display: none; }
+        .tournament-card.is-skeleton::after, .is-skeleton .tc-body::after { display: none; }
         .is-skeleton .tc-media, .tc-skel { position: relative; overflow: hidden; background: rgba(255, 255, 255, 0.05); }
         .tc-skel { display: block; height: 12px; border-radius: 6px; }
         .tc-skel.w1 { width: 82%; height: 15px; margin-bottom: 4px; }
@@ -1656,6 +1735,7 @@
             .tournament-card:hover, .tournament-card:active { transform: none; }
             .tournament-card:hover .tc-media > img, .tournament-card:hover .tc-art { transform: none; }
             .tc-media::after { display: none; }
+            .tc-eq i, .status-live .tc-track i::before { animation: none; }
         }
         @media (max-width: 599px) {
             .sport-tabs { margin-bottom: 18px; }
@@ -5617,6 +5697,7 @@
             if (!tcPulseWatch) tcPulseWatch = new IntersectionObserver((entries) => entries.forEach((e) => {
                 const badge = e.target.querySelector('.tournament-status-badge.live');
                 if (badge) badge.classList.toggle('is-idle', !e.isIntersecting);
+                e.target.classList.toggle('is-idle-card', !e.isIntersecting);
             }), { root: grid, rootMargin: '0px 32px' });
             tcPulseWatch.observe(card);
         }
@@ -5630,7 +5711,8 @@
         // a card, so they never make one be drawn again.
         function tournamentCardKey(t, owner) {
             const { updatedAt, streams, ...shown } = t;
-            return (owner ? 'o' : 'v') + JSON.stringify(shown);
+            // …except the match on now, and the day (the season bar moves with it)
+            return (owner ? 'o' : 'v') + JSON.stringify(shown) + '|' + JSON.stringify(tournamentLiveNow(t)) + '|' + new Date().toISOString().slice(0, 10);
         }
 
         // A sport's cards come in one after another — only those in view, by
@@ -5642,7 +5724,9 @@
             for (const card of grid.children) {
                 if (card.offsetLeft > end) break;
                 card.animate([{ opacity: 0, transform: 'translateY(18px) scale(0.97)' }, { opacity: 1, transform: 'none' }],
-                    { duration: 560, delay: i++ * 60, easing: 'cubic-bezier(0.16, 1, 0.3, 1)', fill: 'backwards' });
+                    { duration: 560, delay: i * 60, easing: 'cubic-bezier(0.16, 1, 0.3, 1)', fill: 'backwards' });
+                countUpCard(card, 160 + i * 60);
+                i++;
             }
         }
 
@@ -5705,14 +5789,17 @@
                     ${showManage ? `<button type="button" class="tournament-manage-btn" data-manage-btn title="Manage this tournament">${TC_ICONS.gear}<span>Manage</span></button>` : ''}
                 </div>`;
             }
-            const sub = tournamentCardSub(t);
-            const subIcon = statusKey === 'upcoming' && !(Number(t.matchCount) > 0) ? TC_ICONS.calendar : TC_ICONS.matches;
+            const now = statusKey === 'live' ? tournamentLiveNow(t) : null;
+            const stats = tournamentCardStats(t);
+            const season = tournamentSeason(t, statusKey);
             card.innerHTML = `
                 <div class="tc-media">${statusHtml}</div>
                 <div class="tc-body">
+                    <p class="tc-kicker">${TOURNAMENT_SPORT_ICONS[sportKey]}<span>${tkEscape(tournamentCardMeta(t))}</span></p>
                     <h3>${tkEscape(t.name)}</h3>
-                    <p class="tc-meta">${TOURNAMENT_SPORT_ICONS[sportKey]}<span>${tkEscape(tournamentCardMeta(t))}</span></p>
-                    ${sub ? `<p class="tc-sub">${subIcon}<span>${tkEscape(sub)}</span></p>` : ''}
+                    ${now ? `<div class="tc-now"><span class="tc-eq" aria-hidden="true"><i></i><i></i><i></i></span><span class="tc-now-k">Now</span><span class="tc-now-t">${tkEscape(now.title)}</span>${now.label ? `<span class="tc-now-l">${tkEscape(now.label)}</span>` : ''}</div>` : ''}
+                    ${stats.length ? `<div class="tc-stats">${stats.map(x => `<div><b${x.word ? ' class="is-word"' : ` data-n="${x.n}"`}>${tkEscape(x.word || String(x.n))}</b><small>${tkEscape(x.label)}</small></div>`).join('')}</div>` : ''}
+                    ${season ? `<div class="tc-season${season.cls ? ' ' + season.cls : ''}" style="--p: ${season.pct}"><div class="tc-season-top"><b>${tkEscape(season.text)}</b><span>${tkEscape(season.range)}</span></div><div class="tc-track"><i></i></div></div>` : ''}
                     ${ownerHtml}
                 </div>
             `;
@@ -5735,27 +5822,91 @@
             return card;
         }
 
-        // "Cricket · Season 3 · Mumbai" — what kind of tournament, and where.
+        // "Cricket · T20 · Season 3 · Mumbai" — what kind of tournament, and where.
         function tournamentCardMeta(t) {
             const info = t.info || {};
             const sport = TOURNAMENT_SPORTS[t.sport] || TOURNAMENT_SPORTS.cricket;
-            return [sport.label, info.season, info.city || info.venue].map(v => String(v || '').trim()).filter(Boolean).join(' · ');
+            return [sport.label, info.format, info.season, info.city || info.venue].map(v => String(v || '').trim()).filter(Boolean).join(' · ');
         }
-        // "28 matches · 1 Sept – 31 Oct", or "Starts 8 Nov · 6 fixtures"
-        function tournamentCardSub(t) {
+        // The match on now: a live cricket tournament's streamed match.
+        function tournamentLiveNow(t) {
+            const s = (t.streams || []).find(x => x && x.live && x.title);
+            return s ? { title: String(s.title), label: String(s.label || '') } : null;
+        }
+        // Its numbers, three at most: played, still to play, teams — then
+        // the overs a side when there is room.
+        function tournamentCardStats(t) {
             const info = t.info || {};
-            const day = (d) => {
-                const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(d || '');
-                return m ? new Date(Date.UTC(+m[1], +m[2] - 1, +m[3])).toLocaleDateString('en-IN', { day: 'numeric', month: 'short', timeZone: 'UTC' }) : '';
-            };
-            const s = day(info.startDate), e = day(info.endDate);
-            if (t.status === 'upcoming' && !(Number(t.matchCount) > 0)) {
-                const f = Number(t.upcomingCount) || 0;
-                return [s ? `Starts ${s}` : '', f ? `${f} fixture${f === 1 ? '' : 's'}` : ''].filter(Boolean).join(' · ');
-            }
-            const n = Number(t.matchCount) || 0;
-            return [`${n} match${n === 1 ? '' : 'es'}`, s || e ? (s && e && s !== e ? `${s} – ${e}` : (s || e)) : ''].filter(Boolean).join(' · ');
+            const out = [];
+            const played = Number(t.matchCount) || 0, next = Number(t.upcomingCount) || 0, teams = Number(info.teamCount) || 0;
+            if (played || !next) out.push({ n: played, label: 'Played' });
+            if (next) out.push({ n: next, label: next === 1 ? 'Fixture' : 'Fixtures' });
+            if (teams) out.push({ n: teams, label: 'Teams' });
+            if (out.length < 3 && Number(info.overs) > 0) out.push({ n: Number(info.overs), label: 'Overs' });
+            return out.slice(0, 3);
         }
+        // How far into its season, by its start and end dates (today on the
+        // line): "Day 19 of 55", "Starts in 4 days", "Final day", "Ended".
+        function tournamentSeason(t, statusKey) {
+            const info = t.info || {};
+            const at = (d) => { const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(d || ''); return m ? Date.UTC(+m[1], +m[2] - 1, +m[3]) : null; };
+            const fmt = (ms) => new Date(ms).toLocaleDateString('en-IN', { day: 'numeric', month: 'short', timeZone: 'UTC' });
+            const s = at(info.startDate), e = at(info.endDate);
+            if (s === null && e === null) return null;
+            const n = new Date(); const today = Date.UTC(n.getFullYear(), n.getMonth(), n.getDate());
+            const D = 864e5, plural = (k, w) => `${k} ${w}${k === 1 ? '' : 's'}`;
+            const range = s !== null && e !== null && s !== e ? `${fmt(s)} – ${fmt(e)}` : fmt(s !== null ? s : e);
+            if (s !== null && today < s) {
+                const k = Math.round((s - today) / D);
+                return { pct: 0, cls: 'is-soon', text: k === 1 ? 'Starts tomorrow' : `Starts in ${plural(k, 'day')}`, range };
+            }
+            if (statusKey === 'upcoming' && !(Number(t.matchCount) > 0)) return { pct: 0, cls: 'is-soon', text: 'Starting soon', range };
+            if (statusKey === 'completed' || (e !== null && today > e)) return { pct: 100, cls: 'is-done', text: statusKey === 'completed' ? 'Completed' : 'Season over', range };
+            if (s === null || e === null || e <= s) return { pct: 100, cls: 'is-done', text: e !== null && today === e ? 'Final day' : 'Under way', range };
+            const total = Math.round((e - s) / D) + 1, day = Math.round((today - s) / D) + 1;
+            return { pct: Math.max(3, Math.min(100, Math.round(day / total * 100))), cls: '', text: today === e ? 'Final day' : `Day ${day} of ${total}`, range };
+        }
+        // The numbers count up as a sport's cards come in.
+        function countUpCard(card, delay) {
+            card.querySelectorAll('.tc-stats b[data-n]').forEach(el => {
+                const end = Number(el.dataset.n) || 0;
+                if (end < 2) return;
+                const t0 = performance.now() + delay, dur = 700;
+                el.textContent = '0';
+                el.dataset.counting = '1';
+                const step = (now) => {
+                    const k = Math.min(1, Math.max(0, (now - t0) / dur));
+                    el.textContent = String(Math.round(end * (1 - Math.pow(1 - k, 3))));
+                    if (k < 1) requestAnimationFrame(step); else delete el.dataset.counting;
+                };
+                requestAnimationFrame(step);
+            });
+        }
+        // The light follows the pointer across a card, which leans toward
+        // it a little (a mouse or trackpad only; never with reduced motion).
+        (function tournamentCardPointer() {
+            if (!window.matchMedia || !matchMedia('(hover: hover) and (pointer: fine)').matches || matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+            let card = null, raf = 0, px = 0, py = 0;
+            const reset = (c) => { if (!c) return; c.style.removeProperty('--rx'); c.style.removeProperty('--ry'); };
+            const paint = () => {
+                raf = 0;
+                if (!card) return;
+                const r = card.getBoundingClientRect();
+                const x = Math.min(1, Math.max(0, (px - r.left) / r.width)), y = Math.min(1, Math.max(0, (py - r.top) / r.height));
+                card.style.setProperty('--mx', `${(x * 100).toFixed(1)}%`);
+                card.style.setProperty('--my', `${(y * 100).toFixed(1)}%`);
+                card.style.setProperty('--rx', `${((x - 0.5) * 5).toFixed(2)}deg`);
+                card.style.setProperty('--ry', `${((0.5 - y) * 4).toFixed(2)}deg`);
+            };
+            document.addEventListener('pointermove', (e) => {
+                const c = e.target && e.target.closest ? e.target.closest('.tournament-card:not(.is-skeleton)') : null;
+                if (c !== card) { reset(card); card = c; }
+                if (!card) return;
+                px = e.clientX; py = e.clientY;
+                if (!raf) raf = requestAnimationFrame(paint);
+            }, { passive: true });
+            document.addEventListener('pointerleave', () => { reset(card); card = null; });
+        })();
 
         // The picture: the owner's thumbnail in the 16:9 frame (centred where
         // they set it), or — without one, or if it fails to load — the
@@ -5772,12 +5923,21 @@
                 img.style.objectPosition = `${thumbPct(th.x)}% ${thumbPct(th.y)}%`;
                 img.addEventListener('error', () => {
                     if (img.parentNode && img.parentNode.classList) img.parentNode.classList.remove('is-photo');
-                    img.replaceWith(tournamentArt(t));
+                    img.replaceWith(tournamentCardArt(t));
                 }, { once: true });
                 img.src = th.url;
                 return img;
             }
-            return tournamentArt(t);
+            // bare: the name is set just below, never twice on one card
+            return tournamentCardArt(t);
+        }
+        function tournamentCardArt(t) {
+            const art = tournamentArt(t, { bare: true });
+            const ghost = document.createElement('span');
+            ghost.className = 'tc-art-ghost';
+            ghost.textContent = tournamentInitials(t);
+            art.insertBefore(ghost, art.firstChild);
+            return art;
         }
         function thumbPct(v) { const n = Number(v); return Number.isFinite(n) ? Math.round(Math.min(100, Math.max(0, n)) * 10) / 10 : 50; }
 

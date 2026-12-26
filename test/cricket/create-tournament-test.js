@@ -323,12 +323,27 @@ async function websiteSuite(){
   console.log('\n######## WEBSITE — index + tournament page ########');
   const idx = fs.readFileSync(path.join(__dirname, '..', '..', 'index.html'), 'utf8');
   const card = new Function('const TOURNAMENT_SPORTS = { cricket: { label: "Cricket" }, football: { label: "Football" }, tabletennis: { label: "Table Tennis" } };' +
-    fnText(idx, 'tournamentCardMeta') + fnText(idx, 'tournamentCardSub') + '; return { meta: tournamentCardMeta, sub: tournamentCardSub };')();
-  eq('INDEX: card lines — sport, season, city; matches and dates', [card.meta({ sport: 'cricket', info: { season: '2026', city: 'Mumbai<script>', venue: 'Wankhede' } }),
-    card.sub({ status: 'ongoing', matchCount: 3, info: { startDate: '2026-11-10', endDate: '2026-11-20' } })], ['Cricket · 2026 · Mumbai<script>', '3 matches · 10 Nov – 20 Nov']);
-  eq('INDEX: upcoming → when it starts and its fixtures; no info → just the sport / the matches', [card.sub({ status: 'upcoming', matchCount: 0, upcomingCount: 2, info: { startDate: '2026-11-10' } }),
-    card.meta({ sport: 'tabletennis', info: null }), card.sub({ matchCount: 1 })], ['Starts 10 Nov · 2 fixtures', 'Table Tennis', '1 match']);
-  eq('INDEX: the card escapes both lines', [/<p class="tc-meta">\$\{TOURNAMENT_SPORT_ICONS\[sportKey\]\}<span>\$\{tkEscape\(tournamentCardMeta\(t\)\)\}<\/span><\/p>/.test(idx), /<p class="tc-sub">\$\{subIcon\}<span>\$\{tkEscape\(sub\)\}<\/span><\/p>/.test(idx)], [true, true]);
+    fnText(idx, 'tournamentCardMeta') + fnText(idx, 'tournamentCardStats') + fnText(idx, 'tournamentSeason') + fnText(idx, 'tournamentLiveNow') +
+    '; return { meta: tournamentCardMeta, stats: tournamentCardStats, season: tournamentSeason, now: tournamentLiveNow };')();
+  const iso = (n) => { const d = new Date(); return new Date(Date.UTC(d.getFullYear(), d.getMonth(), d.getDate()) + n * 864e5).toISOString().slice(0, 10); };
+  eq('INDEX: the stub\'s first line — sport, format, season, city', [card.meta({ sport: 'cricket', info: { format: 'T20', season: '2026', city: 'Mumbai<script>', venue: 'Wankhede' } }), card.meta({ sport: 'tabletennis', info: null })],
+    ['Cricket · T20 · 2026 · Mumbai<script>', 'Table Tennis']);
+  eq('INDEX: its numbers — played, fixtures, teams; overs when there is room; nothing played yet → just the fixtures', [
+    card.stats({ matchCount: 5, upcomingCount: 2, info: { teamCount: 8, overs: 20 } }), card.stats({ matchCount: 1, info: { overs: 20 } }), card.stats({ matchCount: 0, upcomingCount: 6, info: null })],
+    [[{ n: 5, label: 'Played' }, { n: 2, label: 'Fixtures' }, { n: 8, label: 'Teams' }], [{ n: 1, label: 'Played' }, { n: 20, label: 'Overs' }], [{ n: 6, label: 'Fixtures' }]]);
+  const se = (t, k) => { const r = card.season(t, k); return r && [r.text, r.pct, r.cls]; };
+  eq('INDEX: the season bar — day of the season, starts in, final day, over, completed; no dates → none', [
+    se({ matchCount: 3, info: { startDate: iso(-9), endDate: iso(10) } }, 'live'), se({ matchCount: 0, info: { startDate: iso(4), endDate: iso(30) } }, 'upcoming'),
+    se({ matchCount: 0, info: { startDate: iso(1) } }, 'upcoming'), se({ matchCount: 0, info: { startDate: iso(-3) } }, 'upcoming'),
+    se({ matchCount: 7, info: { startDate: iso(-20), endDate: iso(0) } }, 'ongoing'), se({ matchCount: 7, info: { startDate: iso(-40), endDate: iso(-5) } }, 'ongoing'),
+    se({ matchCount: 7, info: { startDate: iso(-40), endDate: iso(-5) } }, 'completed'), se({ matchCount: 2, info: {} }, 'live')],
+    [['Day 10 of 20', 50, ''], ['Starts in 4 days', 0, 'is-soon'], ['Starts tomorrow', 0, 'is-soon'], ['Starting soon', 0, 'is-soon'],
+     ['Final day', 100, ''], ['Season over', 100, 'is-done'], ['Completed', 100, 'is-done'], null]);
+  eq('INDEX: the match on now — a live stream\'s match only', [card.now({ streams: [{ live: false, title: 'A vs B' }, { live: true, title: 'C vs D', label: 'Match 6' }] }), card.now({ streams: [{ live: false, title: 'A vs B' }] })],
+    [{ title: 'C vs D', label: 'Match 6' }, null]);
+  eq('INDEX: the card escapes every line it writes', [/<p class="tc-kicker">\$\{TOURNAMENT_SPORT_ICONS\[sportKey\]\}<span>\$\{tkEscape\(tournamentCardMeta\(t\)\)\}<\/span><\/p>/.test(idx),
+    /<span class="tc-now-t">\$\{tkEscape\(now\.title\)\}<\/span>\$\{now\.label \? `<span class="tc-now-l">\$\{tkEscape\(now\.label\)\}<\/span>` : ''\}/.test(idx),
+    /\$\{tkEscape\(x\.word \|\| String\(x\.n\)\)\}<\/b><small>\$\{tkEscape\(x\.label\)\}<\/small>/.test(idx), /<b>\$\{tkEscape\(season\.text\)\}<\/b><span>\$\{tkEscape\(season\.range\)\}<\/span>/.test(idx)], [true, true, true, true]);
   eq('INDEX: card name is escaped now', /<h3>\$\{tkEscape\(t\.name\)\}<\/h3>/.test(idx), true);
   eq('INDEX: quiet auto-refresh every 20s + on tab return', [/setInterval\(\(\) => \{ if \(!document\.hidden\) loadTournaments\(true\); \}, 20000\)/.test(idx), /visibilitychange', \(\) => \{ if \(!document\.hidden\) loadTournaments\(true\)/.test(idx)], [true, true]);
   // loadTournaments(quiet) only re-draws on a change

@@ -660,14 +660,17 @@ async function search(page, text) {
     let r = await row(page);
     eq('five sport tabs with their counts; Cricket chosen, nothing in the URL', [r.tabs, r.search, r.title], [[['cricket', 'true', '8'], ['football', 'false', '1'], ['tabletennis', 'false', '2'], ['volleyball', 'false', '1'], ['tennis', 'false', '1']], '', 'Cricket tournaments 8']);
     eq('… the cricket row: cricket only, live first', r.cards, ['Western Suburbs Premier League', 'Weekend Box Cricket Smash', 'Thane Corporate Cup', 'MCA President Cup 2026 - 27', 'Navi Mumbai Diwali Trophy', 'Western Suburbs Premier League — Women', 'Pune Monsoon Bash', 'Kanga League 2026']);
-    const card = (token) => page.$eval(`#tournaments-grid a[data-token="${token}"]`, (a) => {
+    // (the cards' numbers count up as a row comes in: read them once they have)
+    const card = async (token) => (await page.waitForFunction(() => !document.querySelector('#tournaments-grid [data-counting]'), null, { timeout: 5000 }), page.$eval(`#tournaments-grid a[data-token="${token}"]`, (a) => {
       const m = a.querySelector('.tc-media'), b = m.getBoundingClientRect(), img = m.querySelector(':scope > img'), art = m.querySelector('.tc-art');
       return { href: a.getAttribute('href'), ratio: +(b.width / b.height).toFixed(3), img: img ? [img.getAttribute('src'), img.style.objectPosition, getComputedStyle(img).objectFit, img.loading] : null,
-        art: art ? [art.querySelector('.tc-art-mono').textContent, art.querySelector('.tc-art-sport').textContent] : null, meta: a.querySelector('.tc-meta').textContent, sub: (a.querySelector('.tc-sub') || {}).textContent || '' };
-    });
+        art: art ? [art.querySelector('.tc-art-mono').textContent, art.querySelector('.tc-art-sport').textContent] : null, meta: a.querySelector('.tc-kicker').textContent,
+        stats: [...a.querySelectorAll('.tc-stats > div')].map((d) => d.querySelector('b').textContent + ' ' + d.querySelector('small').textContent).join(' · '),
+        season: (a.querySelector('.tc-season-top') || {}).textContent || '' };
+    }));
     let c = await card('t1');
     eq('a thumbnail: in a 16:9 frame, filled (cover, never stretched), centred where the owner set it, loaded lazily', [c.ratio, c.img], [1.778, ['https://cdn.asl.test/tournament-thumbs/wspl.jpg', '50% 30%', 'cover', 'lazy']]);
-    eq('… the card opens that tournament by its token; the lines under the name', [c.href, c.meta, c.sub], ['/score/tournament/t1', 'Cricket · Season 3 · Mumbai', '28 matches · 1 Sept – 31 Oct']);
+    eq('… the card opens that tournament by its token; its first line, its numbers, its season', [c.href, c.meta, c.stats, /1 Sept – 31 Oct$/.test(c.season)], ['/score/tournament/t1', 'Cricket · T20 · Season 3 · Mumbai', '28 Played · 8 Teams · 20 Overs', true]);
     c = await card('t7');
     eq('a portrait thumbnail: the same 16:9 frame, cropped where set', [c.ratio, c.img.slice(1, 3)], [1.778, ['50% 20%', 'cover']]);
     c = await card('t6');
@@ -679,7 +682,8 @@ async function search(page, text) {
     c = await card('t3');
     eq('a thumbnail that fails to load: the designed picture instead, asked for once', [c.ratio, c.img, c.art, state.imageHits['/tournament-thumbs/broken.jpg']], [1.778, null, ['PMB', 'Cricket'], 1]);
     eq('two tournaments with almost the same name open their own pages', [(await card('t1')).href, (await card('t1b')).href], ['/score/tournament/t1', '/score/tournament/t1b']);
-    eq('an upcoming one says when it starts', (await card('t1b')).sub, 'Starts 20 Nov · 4 fixtures');
+    c = await card('t1b');
+    eq('an upcoming one: its fixtures, and its start on the season line', [c.stats, /^Start/.test(c.season), /20 Nov$/.test(c.season)], ['4 Fixtures', true, true]);
     eq('a long name stays within two lines', await page.$eval('#tournaments-grid a[data-token="t1b"] h3', (h) => h.getBoundingClientRect().height <= parseFloat(getComputedStyle(h).lineHeight) * 2 + 1), true);
     const calls = state.listCalls;
     await page.click('#sportTab-tabletennis');
@@ -701,7 +705,7 @@ async function search(page, text) {
     r = await row(page);
     eq('Volleyball: its own tournaments, from its own module', [await page.evaluate(() => document.activeElement.id), r.cards, r.title, r.search], ['sportTab-volleyball', ['Mumbai Volley League 2026'], 'Volleyball tournaments 1', '?sport=volleyball']);
     c = await card('vb-vbt1');
-    eq('… the card opens the volleyball tournament page; its lines; the volleyball picture', [c.href, c.meta, c.sub, c.art, c.ratio], ['/volleyball/tournament/vbt1', 'Volleyball · Mumbai', '9 matches · 10 Oct – 30 Oct', ['MVL', 'Volleyball'], 1.778]);
+    eq('… the card opens the volleyball tournament page; its lines; the volleyball picture', [c.href, c.meta, c.stats, c.season, c.art, c.ratio], ['/volleyball/tournament/vbt1', 'Volleyball · Mumbai', '9 Played', 'Day 13 of 2110 Oct – 30 Oct', ['MVL', 'Volleyball'], 1.778]);
     if (SHOTS) { await page.evaluate(() => document.getElementById('tournaments').scrollIntoView()); await page.waitForTimeout(600); await page.screenshot({ path: path.join(SHOTS, 'home-volleyball-tab.png') }); }
     eq('… and it is live', await page.$eval('#tournaments-grid a[data-token="vb-vbt1"]', (a) => a.classList.contains('status-live') && !!a.querySelector('.tournament-status-badge.live')), true);
     await page.keyboard.press('ArrowRight');
@@ -709,8 +713,8 @@ async function search(page, text) {
     eq('Tennis: its own tournaments, from its own module (lawn tennis — not Table Tennis)', [await page.evaluate(() => document.activeElement.id), r.cards, r.title, r.search, r.tabs.map((t) => t[1])],
       ['sportTab-tennis', ['Deccan Open 2026'], 'Tennis tournaments 1', '?sport=tennis', ['false', 'false', 'false', 'false', 'true']]);
     c = await card('tn-tnt1');
-    eq('… the card opens the tennis tournament page; its lines; the tennis picture', [c.href, c.meta, c.sub, c.art, c.ratio], ['/tennis/tournament/tnt1', 'Tennis · Pune', 'Starts 2 Nov · 7 fixtures', ['DO', 'Tennis'], 1.778]);
-    eq('… the tennis court picture, not the table tennis one', await page.$eval('#tournaments-grid a[data-token="tn-tnt1"] .tc-art', (a) => [a.className, !!a.querySelector('.tc-art-scene path[fill="#10b981"]')]), ['tc-art tc-art--tennis', true]);
+    eq('… the card opens the tennis tournament page; its lines; the tennis picture', [c.href, c.meta, c.stats, c.season, c.art, c.ratio], ['/tennis/tournament/tnt1', 'Tennis · Pune', '7 Fixtures', 'Starts in 11 days2 Nov – 9 Nov', ['DO', 'Tennis'], 1.778]);
+    eq('… the tennis court picture, not the table tennis one', await page.$eval('#tournaments-grid a[data-token="tn-tnt1"] .tc-art', (a) => [a.className, !!a.querySelector('.tc-art-scene path[fill="#10b981"]')]), ['tc-art tc-art--tennis tc-art--bare', true]);
     if (SHOTS) { await page.evaluate(() => document.getElementById('tournaments').scrollIntoView()); await page.waitForTimeout(600); await page.screenshot({ path: path.join(SHOTS, 'home-tennis-tab.png') }); }
     await page.keyboard.press('ArrowRight');
     eq('the arrow keys move between the tabs (and wrap)', [await page.evaluate(() => document.activeElement.id), (await row(page)).tabs[0][1]], ['sportTab-cricket', 'true']);
@@ -990,23 +994,24 @@ async function search(page, text) {
     await page.keyboard.press('Home');
     eq('the arrow keys move between the cards; Home and End go to the first and the last', [one, last, back, await focused()], [1, 15, 14, 0]);
     // the poster
-    const poster = (tok) => page.$eval(`#tournaments-grid a[data-token="${tok}"] .tc-art`, (x) => [x.querySelector('.tc-art-name').textContent, (x.querySelector('.tc-art-year') || {}).textContent || '', x.querySelector('.tc-art-mono').textContent, x.getAttribute('aria-hidden')]);
-    eq('the poster: the name, its year apart; no numbers, years or formats in the monogram; read once (the heading), not twice',
+    const poster = (tok) => page.$eval(`#tournaments-grid a[data-token="${tok}"]`, (a) => { const x = a.querySelector('.tc-art');
+      return [!!x.querySelector('.tc-art-name'), (x.querySelector('.tc-art-year') || {}).textContent || '', x.querySelector('.tc-art-mono').textContent, x.querySelector('.tc-art-ghost').textContent, x.getAttribute('aria-hidden'), a.querySelector('h3').textContent]; });
+    eq('the poster: the emblem and its year (the name is set once, on the stub); no numbers, years or formats in the monogram; hidden from a screen reader',
       [await poster('t4'), await poster('t7'), await poster('dyp'), await poster('t6')],
-      [['Kanga League', '2026', 'KL', 'true'], ['MCA President Cup', '2026–27', 'MPC', 'true'], ['20th D Y Patil T20 Cup', '2026', 'DYPC', 'true'], ['Weekend Box Cricket Smash', '', 'WBCS', 'true']]);
+      [[false, '2026', 'KL', 'KL', 'true', 'Kanga League 2026'], [false, '2026–27', 'MPC', 'MPC', 'true', 'MCA President Cup 2026 - 27'], [false, '2026', 'DYPC', 'DYPC', 'true', '20th D Y Patil T20 Cup 2026'], [false, '', 'WBCS', 'WBCS', 'true', 'Weekend Box Cricket Smash']]);
     // a refresh draws again only what changed, and never moves the row
     await page.evaluate(() => { const g = document.getElementById('tournaments-grid'); g.scrollLeft = g.querySelectorAll('.tournament-card')[5].offsetLeft - 2; });
     await page.waitForTimeout(500);
     const left = await page.evaluate(() => { const g = document.getElementById('tournaments-grid'); window.__cards = [...g.children]; return g.scrollLeft; });
-    state.list = state.list.map((t) => Object.assign({}, t, t.token === 'x3' ? { matchCount: 9 } : {}, { updatedAt: 77, streams: [] }));
+    state.list = state.list.map((t) => Object.assign({}, t, t.token === 'x3' ? { matchCount: 9 } : {}, { updatedAt: 77, streams: (t.streams || []).map((x) => Object.assign({}, x, { videoId: x.videoId + 'z' })) }));
     await page.evaluate(() => loadTournaments(true));
-    await page.waitForFunction(() => /^9 matches/.test(document.querySelector('#tournaments-grid a[data-token="x3"] .tc-sub').textContent), null, { timeout: 5000 });
+    await page.waitForFunction(() => document.querySelector('#tournaments-grid a[data-token="x3"] .tc-stats b').textContent === '9', null, { timeout: 5000 });
     const after = await page.evaluate(() => { const g = document.getElementById('tournaments-grid'), now = [...g.children];
       return { kept: now.filter((c, i) => c === window.__cards[i]).length, total: now.length, x3: now.find((c) => c.dataset.token === 'x3') === window.__cards.find((c) => c.dataset.token === 'x3'), left: g.scrollLeft }; });
-    eq('a refresh: only the card that changed is drawn again (new updatedAt / stream links alone change nothing); the row stays put', [after.kept, after.total, after.x3, after.left === left], [15, 16, false, true]);
+    eq('a refresh: only the card that changed is drawn again (new updatedAt / stream links alone change nothing — only the match on now shows); the row stays put', [after.kept, after.total, after.x3, after.left === left], [15, 16, false, true]);
     state.list = state.list.map((t) => t.token === 'x3' ? Object.assign({}, t, { matchCount: 10 }) : t);
     const waited = await page.evaluate(async () => {
-      const g = document.getElementById('tournaments-grid'), sub = () => document.querySelector('#tournaments-grid a[data-token="x3"] .tc-sub').textContent;
+      const g = document.getElementById('tournaments-grid'), sub = () => document.querySelector('#tournaments-grid a[data-token="x3"] .tc-stats b').textContent;
       const moving = setInterval(() => g.dispatchEvent(new Event('scroll')), 100);
       g.dispatchEvent(new Event('scroll'));
       await loadTournaments(true);
@@ -1015,7 +1020,7 @@ async function search(page, text) {
       await new Promise((r) => setTimeout(r, 1000));
       return [during, sub()];
     });
-    eq('… and while the row is moving, it waits until it stops', [waited[0].startsWith('9 matches'), waited[1].startsWith('10 matches')], [true, true]);
+    eq('… and while the row is moving, it waits until it stops', waited, ['9', '10']);
     eq('no page errors', errors, []);
     await ctx.close();
   }
