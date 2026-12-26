@@ -220,7 +220,7 @@ async function logos(browser){
   eq('…in the fixture strip each logo is its own box (no disc)', (await plate('#bcg .bcg-scene:not([data-leaving]) .toss-fix .bcg-plate')).map(p => [p.cls, p.plate]), [['pl-flow lg', 'none'], ['pl-flow lg', 'none']]);
   await O.emit('cricketGraphicState', gfx('matchIntro', { teamA: tA, teamB: tB, info: {} }, { intro: { readyAt: Date.now() + 7200, durationSec: null, expiresAt: null } }));
   await sleep(1600);
-  eq('MATCH INTRO: each logo whole on its white tile (no disc of its own)', (await plate('#bcg .bcg-scene:not([data-leaving]) .mi-logo .bcg-plate')).map(p => [p.cls, p.plate, p.art]), [['pl-hero', 'none', true], ['pl-hero', 'none', true]]);
+  eq('MATCH INTRO: each logo on its own in its white outline (no tile, no disc)', (await plate('#bcg .bcg-scene:not([data-leaving]) .mi-logo .bcg-plate')).map(p => [p.cls, p.plate, p.art]), [['pl-hero', 'none', true], ['pl-hero', 'none', true]]);
   // the hue (degrees) of each side's light, as the scene is drawn in it
   const introHues = () => O.page.evaluate(() => {
     const sc = document.querySelector('#bcg .bcg-scene[data-mode="matchIntro"]:not([data-leaving])');
