@@ -658,7 +658,7 @@ async function search(page, text) {
       cards: [...document.querySelectorAll('#tournaments-grid .tournament-card h3')].map((h) => h.textContent) }));
     const { ctx, page, errors, state } = await openHome(browser, { list });
     let r = await row(page);
-    eq('five sport tabs with their counts; Cricket chosen, nothing in the URL', [r.tabs, r.search, r.title], [[['cricket', 'true', '8'], ['football', 'false', '1'], ['tabletennis', 'false', '2'], ['volleyball', 'false', '1'], ['tennis', 'false', '1']], '', 'Cricket tournaments 8']);
+    eq('five sport tabs with their counts; Cricket chosen, nothing in the URL', [r.tabs, r.search, r.title], [[['cricket', 'true', '8'], ['football', 'false', '1'], ['tabletennis', 'false', '2'], ['volleyball', 'false', '1'], ['tennis', 'false', '1']], '', 'Trending cricket tournaments 8']);
     eq('… the cricket row: cricket only, live first', r.cards, ['Western Suburbs Premier League', 'Weekend Box Cricket Smash', 'Thane Corporate Cup', 'MCA President Cup 2026 - 27', 'Navi Mumbai Diwali Trophy', 'Western Suburbs Premier League — Women', 'Pune Monsoon Bash', 'Kanga League 2026']);
     // (the cards' numbers count up as a row comes in: read them once they have)
     const card = async (token) => (await page.waitForFunction(() => !document.querySelector('#tournaments-grid [data-counting]'), null, { timeout: 5000 }), page.$eval(`#tournaments-grid a[data-token="${token}"]`, (a) => {
@@ -688,7 +688,7 @@ async function search(page, text) {
     const calls = state.listCalls;
     await page.click('#sportTab-tabletennis');
     r = await row(page);
-    eq('Table Tennis: its own tournaments, the URL says so', [r.tabs.map((t) => t[1]), r.cards, r.title, r.search], [['false', 'false', 'true', 'false', 'false'], ['City Open', 'Thane TT Masters'], 'Table Tennis tournaments 2', '?sport=table-tennis']);
+    eq('Table Tennis: its own tournaments, the URL says so', [r.tabs.map((t) => t[1]), r.cards, r.title, r.search], [['false', 'false', 'true', 'false', 'false'], ['City Open', 'Thane TT Masters'], 'Trending table tennis tournaments 2', '?sport=table-tennis']);
     eq('… the table tennis picture', (await card('tt2')).art, ['TTM', 'Table Tennis']);
     await page.click('#sportTab-football');
     r = await row(page);
@@ -703,7 +703,7 @@ async function search(page, text) {
     await page.focus('#sportTab-tabletennis');
     await page.keyboard.press('ArrowRight');
     r = await row(page);
-    eq('Volleyball: its own tournaments, from its own module', [await page.evaluate(() => document.activeElement.id), r.cards, r.title, r.search], ['sportTab-volleyball', ['Mumbai Volley League 2026'], 'Volleyball tournaments 1', '?sport=volleyball']);
+    eq('Volleyball: its own tournaments, from its own module', [await page.evaluate(() => document.activeElement.id), r.cards, r.title, r.search], ['sportTab-volleyball', ['Mumbai Volley League 2026'], 'Trending volleyball tournaments 1', '?sport=volleyball']);
     c = await card('vb-vbt1');
     eq('… the card opens the volleyball tournament page; its lines; the volleyball picture', [c.href, c.meta, c.stats, c.season, c.art, c.ratio], ['/volleyball/tournament/vbt1', 'Volleyball · Mumbai', '9 Played', 'Day 13 of 2110 Oct – 30 Oct', ['MVL', 'Volleyball'], 1.778]);
     if (SHOTS) { await page.evaluate(() => document.getElementById('tournaments').scrollIntoView()); await page.waitForTimeout(600); await page.screenshot({ path: path.join(SHOTS, 'home-volleyball-tab.png') }); }
@@ -711,7 +711,7 @@ async function search(page, text) {
     await page.keyboard.press('ArrowRight');
     r = await row(page);
     eq('Tennis: its own tournaments, from its own module (lawn tennis — not Table Tennis)', [await page.evaluate(() => document.activeElement.id), r.cards, r.title, r.search, r.tabs.map((t) => t[1])],
-      ['sportTab-tennis', ['Deccan Open 2026'], 'Tennis tournaments 1', '?sport=tennis', ['false', 'false', 'false', 'false', 'true']]);
+      ['sportTab-tennis', ['Deccan Open 2026'], 'Trending tennis tournaments 1', '?sport=tennis', ['false', 'false', 'false', 'false', 'true']]);
     c = await card('tn-tnt1');
     eq('… the card opens the tennis tournament page; its lines; the tennis picture', [c.href, c.meta, c.stats, c.season, c.art, c.ratio], ['/tennis/tournament/tnt1', 'Tennis · Pune', '7 Fixtures', 'Starts in 11 days2 Nov – 9 Nov', ['DO', 'Tennis'], 1.778]);
     eq('… the tennis court picture, not the table tennis one', await page.$eval('#tournaments-grid a[data-token="tn-tnt1"] .tc-art', (a) => [a.className, !!a.querySelector('.tc-art-scene path[fill="#10b981"]')]), ['tc-art tc-art--tennis tc-art--bare', true]);
@@ -919,6 +919,57 @@ async function search(page, text) {
     const visitor = await openHome(browser, { list, admin });
     eq('a visitor: no Manage on the cards, nothing sent', [await visitor.page.$$eval('[data-manage-btn]', (b) => b.length), visitor.state.adminCalls.length], [0, 0]);
     await visitor.ctx.close();
+  }
+
+  console.log('\n=== the shelves: the Top 10, a row of matches per tournament, Show more ===');
+  {
+    const side = (short, color, logo) => ({ name: short + ' XI', short, color, logo: logo || '' });
+    const M = (id, o) => Object.assign({ id, a: side('BOR', '#1d4ed8'), b: side('ANL', '#dc2626'), sa: { runs: 150, wickets: 6, overs: '20.0' }, sb: { runs: 151, wickets: 4, overs: '19.1' },
+      winner: 'B', result: 'ANL won by 6 wickets', label: 'Match ' + id, live: false, upcoming: false, at: null, video: null }, o);
+    const shelfList = TOURNAMENTS.map((t) => t.token === 't1' ? Object.assign({}, t, { matches: [M('29', { live: true, sb: { runs: 40, wickets: 1, overs: '5.0' }, winner: null, result: '', video: 'vidAAAAAAA1' }),
+      M('28', { a: side('BAB', '#0f766e', 'https://cdn.asl.test/logos/bab.png') }), M('30', { upcoming: true, sa: null, sb: null, winner: null, result: '' })] })
+      : t.sport === 'cricket' && t.matchCount ? Object.assign({}, t, { matches: [M('1'), M('2')] }) : t)
+      .concat(Array.from({ length: 4 }, (_, i) => TT({ token: 'sx' + i, name: `Shelf Cup ${i + 1}`, status: 'ongoing', matchCount: 2, matches: [M('9')] })));
+    const { ctx, page, errors } = await openHome(browser, { list: shelfList });
+    await page.evaluate(() => document.getElementById('tcShelves').scrollIntoView({ block: 'start' }));
+    await page.waitForTimeout(400);
+    const read = () => page.evaluate(() => {
+      const box = document.getElementById('tcShelves');
+      return { rows: [...box.querySelectorAll('.sh-row')].map((r) => r.querySelector('.sh-title').textContent.trim()),
+        top: [...box.querySelectorAll('.sh-rank')].map((a) => [a.querySelector('.sh-num').textContent, a.querySelector('.sh-cap b').textContent, a.getAttribute('href'), !!a.querySelector('.tc-art, img')]),
+        more: (box.querySelector('#shShowMore') || {}).textContent || null,
+        recentBadge: /recently added/i.test(box.textContent) };
+    });
+    let r = await read();
+    eq('the Top 10: the most played first, numbered, each with its poster, opening its tournament',
+      r.top.slice(0, 3), [['1', 'Kanga League 2026', '/score/tournament/t4', true], ['2', 'Western Suburbs Premier League', '/score/tournament/t1', true], ['3', 'MCA President Cup 2026 - 27', '/score/tournament/t7', true]]);
+    eq('… then a row of matches for the first four tournaments (the trending order), and Show more for the rest; never a "Recently added" badge',
+      [r.rows.length, r.rows[0], r.rows[1], r.rows[2], r.more, r.recentBadge], [5, 'Top 10 Cricket tournaments', 'Western Suburbs Premier LeagueLive', 'Weekend Box Cricket SmashLive', 'Show more tournaments 6', false]);
+    const tiles = await page.$$eval('#tcShelves .sh-row:nth-of-type(2) .mt-tile', (ts) => ts.map((a) => [a.getAttribute('href'), (a.querySelector('.mt-badge') || {}).textContent || '', a.querySelector('.mt-score').textContent.replace(/\s+/g, ' ').trim(),
+      (a.querySelector('.mt-foot') || {}).textContent || '', !!a.querySelector('.mt-thumb'), (a.querySelector('.mt-crest img') || {}).src || '', (a.querySelector('.mt-line.won b') || {}).textContent || '']));
+    eq('a tournament\'s row: the match on now (its stream\'s picture), a result (the winner marked, a team\'s logo), a fixture — each opening its own scorecard', tiles, [
+      ['/score/tournament/t1/match/29', 'Live', 'BOR150/6ANL40/1', 'In progress', true, '', ''],
+      ['/score/tournament/t1/match/28', '', 'BAB150/6ANL151/4', 'ANL won by 6 wickets', false, 'https://cdn.asl.test/logos/bab.png', 'ANL'],
+      ['/score/tournament/t1/match/30', 'Upcoming', 'BORANL', 'Yet to start', false, '', '']]);
+    eq('… more matches than shown: a tile for all of them; Show more opens the tournament', await page.$eval('#tcShelves .sh-row:nth-of-type(2)', (row) => [(row.querySelector('.mt-all') || {}).textContent, row.querySelector('.sh-more').getAttribute('href')]),
+      ['+25See all 28 matches', '/score/tournament/t1']);
+    await page.click('#shShowMore');
+    r = await read();
+    eq('Show more tournaments: four more rows, then no button once all are shown', [r.rows.length, r.more], [9, 'Show more tournaments 2']);
+    await page.click('#shShowMore');
+    r = await read();
+    eq('… all of them', [r.rows.length, r.more], [11, null]);
+    await page.fill('#tournamentSearch', 'kanga');
+    await page.waitForTimeout(400);
+    r = await read();
+    eq('the shelves follow the search (one tournament: its row, no Top 10)', r.rows, ['Kanga League 2026']);
+    await page.fill('#tournamentSearch', '');
+    await page.waitForTimeout(400);
+    eq('… cleared: the first four rows again (a new search starts from the top)', (await read()).rows.length, 5);
+    await page.click('#tcShelves .mt-tile');
+    eq('signed out: a match opens the sign-in first (the tournament page needs it)', [new URL(page.url()).pathname, await page.evaluate(() => !document.getElementById('auth-gate').classList.contains('hidden')), await page.evaluate(() => sessionStorage.getItem(Object.keys(sessionStorage).find((k) => /redirect/i.test(k)) || ''))], ['/', true, '/score/tournament/t1/match/29']);
+    eq('no page errors', errors, []);
+    await ctx.close();
   }
 
   console.log('\n=== the row: what moves in it, and how (60 fps) ===');

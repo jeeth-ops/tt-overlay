@@ -4513,6 +4513,44 @@ function tournamentStreams(matches, liveMatches, max = 3, hidden = null, now = D
         .slice(0, max);
 }
 
+// 🎬 The homepage's rows of matches: a cricket tournament's latest matches as
+// tiles — the ones on now first, then the newest results, then fixtures. Only
+// what a tile shows: names, colours, scores, the result. A team logo only as
+// an https link (one held as data: is far too big for a list every visitor
+// loads — the tile draws the team's colour instead). The stream's video (for
+// its picture) unless the owner took it off the homepage.
+const HOME_MATCH_TILES_MAX = 12;
+function homeMatchTiles(matches, liveMatches, hidden = null, max = HOME_MATCH_TILES_MAX, now = Date.now()) {
+    const live = new Set((liveMatches || [])
+        .filter(m => m && m.matchId && Number(m.startedAt) > now - LIVE_STREAM_FRESH_MS)
+        .map(m => m.matchId));
+    const side = (t) => ({
+        name: cleanStreamText(t && t.name, 60),
+        short: cleanStreamText(t && t.short, 8),
+        color: /^#[0-9a-f]{6}$/i.test(String((t && t.color) || '')) ? t.color : '',
+        logo: /^https:\/\/[^\s"'<>]{1,500}$/i.test(String((t && t.logoUrl) || '')) ? t.logoUrl : ''
+    });
+    const played = (s) => !!(s && (Number(s.runs) || Number(s.wickets) || oversStrToBallsCount(s.overs)));
+    const score = (s) => played(s) ? { runs: Number(s.runs) || 0, wickets: Number(s.wickets) || 0, overs: cleanStreamText(s.overs, 8) } : null;
+    return (matches || []).filter(m => m && m.matchId).map(m => {
+        const video = youTubeVideoId(currentStreamUrlOf(m));
+        return {
+            id: String(m.matchId).slice(0, 100),
+            a: side(m.teamA), b: side(m.teamB),
+            sa: score(m.scoreA), sb: score(m.scoreB),
+            winner: m.winningTeam === 'A' || m.winningTeam === 'B' ? m.winningTeam : null,
+            result: cleanStreamText(m.matchResultText, 90),
+            label: cleanStreamText(m.matchTitle || (m.matchNo != null && m.matchNo !== '' ? `Match ${m.matchNo}` : ''), 40),
+            live: live.has(m.matchId),
+            upcoming: isUpcomingRecord(m),
+            at: m.savedAt || null,
+            video: video && !(hidden && hidden.has(video)) ? video : null
+        };
+    })
+        .sort((x, y) => (y.live - x.live) || (x.upcoming - y.upcoming) || String(y.at || '').localeCompare(String(x.at || '')))
+        .slice(0, max);
+}
+
 // The owner's own say over "Latest streams" (chhayajeeth@gmail.com only, via
 // the /api/admin/streams routes): any YouTube video added by hand, and any
 // video taken off the homepage. One settings document —
@@ -4603,6 +4641,8 @@ app.get('/api/public/tournaments', async (req, res) => {
                     upcomingCount: matches.filter(m => m && m.upcoming === true).length,
                     info: tournamentInfoSummary(doc.info),
                     streams: sport === 'cricket' ? tournamentStreams(matches, doc.liveMatches, 3, hiddenStreams) : [],
+                    // the homepage's row of this tournament's matches
+                    matches: sport === 'cricket' ? homeMatchTiles(publishFreeze.publishedRecords(matches), doc.liveMatches, hiddenStreams) : [],
                     updatedAt: doc.updatedAt || 0,
                     sport,
                     thumb: publicThumb(doc.thumb),
@@ -4677,6 +4717,9 @@ app.get('/api/public/tournaments', async (req, res) => {
                 info: tournamentInfoSummary(doc.info),
                 // Latest streams on the homepage are the cricket matches' links
                 streams: sport === 'cricket' ? tournamentStreams(matches, doc.liveMatches, 3, hiddenStreams) : [],
+                // the homepage's row of this tournament's matches (a private
+                // tournament never got this far — nor did any of its matches)
+                matches: sport === 'cricket' ? homeMatchTiles(publishFreeze.publishedRecords(matches), doc.liveMatches, hiddenStreams) : [],
                 updatedAt: doc.updatedAt || 0,
                 // Legacy docs saved before `sport` existed on the league doc
                 // don't have it stored — normalizeSport falls back to the

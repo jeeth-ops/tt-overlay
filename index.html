@@ -63,7 +63,8 @@
       if (typeof mb.__openManage === 'function') mb.__openManage();
       return;
     }
-    var card = e.target && e.target.closest && e.target.closest('.tournament-card');
+    // a tournament card, or a match / tournament on the shelves under them
+    var card = e.target && e.target.closest && e.target.closest('.tournament-card, #tcShelves a[href^="/score/tournament/"]');
     if (!card || window.__scorvixLoggedIn) return;
     e.preventDefault();
     e.stopImmediatePropagation();
@@ -1716,6 +1717,115 @@
         .tc-vis.public { color: var(--success); background: rgba(34, 197, 94, 0.12); }
         @container (max-width: 270px) { .tournament-manage-btn span, .tc-vis span { display: none; } .tc-stats > div { padding-inline: 8px; } }
         @container (max-width: 225px) { .tc-now-l { display: none; } }
+        /* 🎬 THE SHELVES — the Top 10, then a row of each tournament's matches */
+        .tc-shelves { display: flex; flex-direction: column; gap: 34px; margin-top: 40px; }
+        .tc-shelves:empty { display: none; }
+        .sh-row { position: relative; min-width: 0; }
+        .sh-head { display: flex; align-items: center; gap: 12px; margin: 0 2px 12px; min-width: 0; }
+        .sh-title { display: flex; align-items: center; gap: 10px; min-width: 0; margin: 0; font-size: 1.12rem; font-weight: 800; letter-spacing: -0.2px; }
+        .sh-title a { color: inherit; text-decoration: none; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+        .sh-title a:hover { text-decoration: underline; text-underline-offset: 4px; text-decoration-color: rgba(var(--accent-rgb), 0.7); }
+        .sh-top .sh-title { font-family: 'Space Grotesk', 'Inter', sans-serif; font-size: 1.3rem; }
+        .sh-top .sh-title span { color: var(--text-muted); font-weight: 700; }
+        .sh-chip { flex: none; display: inline-flex; align-items: center; gap: 5px; padding: 3px 8px; border-radius: 99px; font-size: 0.62rem; font-weight: 900; letter-spacing: 0.1em; text-transform: uppercase; color: #fff; background: #dc2626; }
+        .sh-chip .dot, .mt-badge.live .dot { width: 6px; height: 6px; border-radius: 50%; background: #fff; animation: shDot 1.4s ease-in-out infinite; }
+        @keyframes shDot { 50% { opacity: 0.25; } }
+        .sh-more { flex: none; display: inline-flex; align-items: center; gap: 2px; margin-left: auto; padding: 6px 4px 6px 10px; border-radius: 99px; font-size: 0.8rem; font-weight: 800; color: rgb(var(--accent-rgb)); text-decoration: none; white-space: nowrap; }
+        .sh-more svg { width: 16px; height: 16px; transition: transform 0.25s var(--ease-spring); }
+        .sh-more:hover svg { transform: translateX(3px); }
+        .sh-nav { flex: none; display: flex; gap: 6px; }
+        .sh-top .sh-nav { margin-left: auto; }
+        .sh-nav[hidden] { display: none; }
+        .sh-nav .tc-arrow { width: 32px; height: 32px; }
+        @media (hover: none) { .sh-nav { display: none; } }
+        .sh-strip {
+            display: flex; gap: 12px; overflow-x: auto; overflow-y: hidden; padding: 6px 2px 14px; margin: -6px -2px -14px;
+            scroll-snap-type: x proximity; scroll-padding-inline: 2px; overscroll-behavior-x: contain; scrollbar-width: none;
+        }
+        .sh-strip::-webkit-scrollbar { display: none; }
+        /* a match tile: the stream's picture or the two teams' colours, the score over it */
+        .mt-tile { --ca: #1d4ed8; --cb: #b91c1c; position: relative; flex: 0 0 clamp(220px, 21vw, 290px); display: flex; flex-direction: column; gap: 7px; scroll-snap-align: start; color: var(--text-main); text-decoration: none; }
+        .mt-pic { position: relative; display: block; aspect-ratio: 16 / 9; overflow: hidden; border-radius: 10px; background: #0b1220; border: 1px solid var(--border-color); transition: transform 0.35s var(--ease-spring); }
+        .mt-split {
+            position: absolute; inset: 0; display: grid; grid-template-columns: 1fr auto 1fr; align-items: center; padding: 0 9% 16%;
+            background:
+                linear-gradient(180deg, rgba(0, 0, 0, 0) 40%, rgba(0, 0, 0, 0.55)),
+                linear-gradient(112deg, var(--ca) 0 49.6%, rgba(255, 255, 255, 0.85) 49.6% 50.4%, var(--cb) 50.4% 100%);
+        }
+        .mt-split i { font-style: normal; font-family: 'Space Grotesk', 'Inter', sans-serif; font-size: 0.72rem; font-weight: 700; letter-spacing: 0.12em; text-transform: uppercase; color: #fff; padding: 4px 7px; border-radius: 99px; background: rgba(3, 7, 18, 0.55); }
+        .mt-crest { justify-self: center; display: grid; place-items: center; width: 58px; height: 58px; border-radius: 50%; font-family: 'Space Grotesk', 'Inter', sans-serif; font-size: 0.86rem; font-weight: 700; letter-spacing: 0.02em; color: #fff; background: rgba(255, 255, 255, 0.16); border: 2px solid rgba(255, 255, 255, 0.55); text-shadow: 0 1px 6px rgba(0, 0, 0, 0.4); overflow: hidden; }
+        .mt-crest.has-logo { background: #fff; border-color: #fff; }
+        .mt-crest img { width: 82%; height: 82%; object-fit: contain; }
+        .mt-thumb { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; transition: transform 0.6s var(--ease-spring); }
+        .has-thumb .mt-pic::after { content: ''; position: absolute; inset: 0; background: linear-gradient(180deg, rgba(0, 0, 0, 0) 38%, rgba(0, 0, 0, 0.82)); pointer-events: none; }
+        .mt-badge { position: absolute; top: 8px; left: 8px; z-index: 2; display: inline-flex; align-items: center; gap: 5px; padding: 3px 8px; border-radius: 6px; font-size: 0.6rem; font-weight: 900; letter-spacing: 0.1em; text-transform: uppercase; color: #fff; }
+        .mt-badge.live { background: #dc2626; box-shadow: 0 4px 14px -4px rgba(220, 38, 38, 0.8); }
+        .mt-badge.soon { background: rgba(3, 7, 18, 0.7); border: 1px solid rgba(255, 255, 255, 0.3); }
+        .mt-no { position: absolute; top: 8px; right: 8px; z-index: 2; padding: 3px 7px; border-radius: 6px; font-size: 0.62rem; font-weight: 800; color: #fff; background: rgba(3, 7, 18, 0.6); }
+        .mt-score { position: absolute; left: 10px; right: 10px; bottom: 8px; z-index: 2; display: flex; justify-content: space-between; gap: 8px; color: #fff; }
+        .mt-line { display: inline-flex; align-items: baseline; gap: 6px; min-width: 0; font-size: 0.74rem; text-shadow: 0 1px 4px rgba(0, 0, 0, 0.6); opacity: 0.82; }
+        .mt-line:last-child { flex-direction: row-reverse; }
+        .mt-line b { font-weight: 800; letter-spacing: 0.02em; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+        .mt-line em { font-style: normal; font-family: 'Space Grotesk', 'Inter', sans-serif; font-size: 0.98rem; font-weight: 700; font-variant-numeric: tabular-nums; }
+        .mt-line.won { opacity: 1; }
+        .mt-line.won b::after { content: ' ★'; color: #facc15; }
+        .mt-foot { display: block; padding: 0 2px; font-size: 0.76rem; font-weight: 700; color: var(--text-muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+        .mt-tile.is-live .mt-foot { color: rgb(var(--accent-rgb)); }
+        .mt-tile.is-live .mt-pic { border-color: rgba(220, 38, 38, 0.7); }
+        @media (hover: hover) {
+            .mt-tile:hover .mt-pic { transform: translateY(-4px) scale(1.03); border-color: rgba(255, 255, 255, 0.4); }
+            .mt-tile:hover .mt-thumb { transform: scale(1.06); }
+            .mt-tile:hover .mt-foot { color: var(--text-main); }
+        }
+        .mt-tile:focus-visible { outline: none; }
+        .mt-tile:focus-visible .mt-pic { outline: 2px solid var(--accent); outline-offset: 3px; }
+        .mt-all { flex: 0 0 150px; aspect-ratio: 16 / 9; align-self: flex-start; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 4px; border-radius: 10px; border: 1px dashed var(--border-color-strong); color: var(--text-main); text-decoration: none; background: var(--surface-1); scroll-snap-align: start; transition: background 0.25s var(--ease); }
+        .mt-all b { font-family: 'Space Grotesk', 'Inter', sans-serif; font-size: 1.5rem; }
+        .mt-all span { font-size: 0.72rem; font-weight: 700; color: var(--text-muted); }
+        .mt-all:hover { background: var(--surface-1-hover); }
+        /* the Top 10: a big outlined number, then the tournament's poster */
+        .sh-rank { position: relative; flex: 0 0 clamp(240px, 23vw, 310px); display: grid; grid-template-columns: 46% 1fr; grid-template-rows: auto auto; align-items: end; scroll-snap-align: start; color: var(--text-main); text-decoration: none; }
+        .sh-num {
+            grid-row: 1; grid-column: 1; justify-self: end; margin-right: -6%; z-index: 0;
+            font-family: 'Space Grotesk', 'Inter', sans-serif; font-weight: 700; font-size: clamp(6.5rem, 10vw, 9.4rem); line-height: 0.76; letter-spacing: -0.06em;
+            color: var(--bg-dark, #0f172a); -webkit-text-stroke: 3px rgba(255, 255, 255, 0.55); paint-order: stroke fill;
+            transition: -webkit-text-stroke-color 0.3s var(--ease);
+        }
+        html[data-theme="light"] .sh-num { -webkit-text-stroke-color: rgba(15, 23, 42, 0.45); }
+        .sh-poster { grid-row: 1; grid-column: 2; position: relative; z-index: 1; display: block; aspect-ratio: 4 / 5; overflow: hidden; border-radius: 10px; border: 1px solid var(--border-color); container-type: inline-size; background: #0b1220; transition: transform 0.35s var(--ease-spring); }
+        .sh-poster > img { width: 100%; height: 100%; object-fit: cover; }
+        .sh-poster .tc-art--bare .tc-art-mono { top: auto; bottom: 16%; left: 9%; transform: none; min-width: 34cqw; height: 34cqw; border-radius: 9cqw; font-size: 12cqw; }
+        .sh-poster .tc-art--bare .tc-art-copy { left: 9%; bottom: 6%; }
+        .sh-poster .tc-art--bare .tc-art-sport { display: none; }
+        .sh-poster .tc-art-ghost { position: absolute; right: -6%; bottom: -8%; font-family: 'Space Grotesk', 'Inter', sans-serif; font-weight: 700; font-size: 58cqw; line-height: 1; color: transparent; -webkit-text-stroke: 1px rgba(255, 255, 255, 0.14); white-space: nowrap; }
+        .sh-cap { grid-row: 2; grid-column: 2; display: flex; flex-direction: column; gap: 2px; min-width: 0; padding: 8px 2px 0; }
+        .sh-cap b { font-size: 0.8rem; font-weight: 800; line-height: 1.25; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+        .sh-cap small { font-size: 0.7rem; font-weight: 700; color: var(--text-muted); }
+        @media (hover: hover) {
+            .sh-rank:hover .sh-poster { transform: translateY(-4px) scale(1.03); border-color: rgba(255, 255, 255, 0.4); }
+            .sh-rank:hover .sh-num { -webkit-text-stroke-color: rgb(var(--accent-rgb)); }
+        }
+        .sh-more-wrap { display: flex; justify-content: center; }
+        .sh-show-more {
+            display: inline-flex; align-items: center; gap: 8px; padding: 12px 22px; border-radius: 99px; cursor: pointer;
+            font: inherit; font-size: 0.9rem; font-weight: 800; color: var(--text-main);
+            background: var(--surface-1); border: 1px solid var(--border-color-strong); transition: background 0.25s var(--ease), transform 0.25s var(--ease-spring);
+        }
+        .sh-show-more small { padding: 2px 8px; border-radius: 99px; font-size: 0.72rem; background: rgba(var(--accent-rgb), 0.2); color: rgb(var(--accent-rgb)); }
+        .sh-show-more:hover { background: var(--surface-1-hover); transform: translateY(-2px); }
+        .sh-show-more:focus-visible, .sh-more:focus-visible, .sh-rank:focus-visible { outline: 2px solid var(--accent); outline-offset: 3px; }
+        @media (max-width: 599px) {
+            .tc-shelves { gap: 26px; margin-top: 30px; }
+            .sh-title { font-size: 1rem; }
+            .mt-tile { flex-basis: 72vw; }
+            .sh-rank { flex-basis: 62vw; }
+            .sh-num { font-size: 5.6rem; }
+        }
+        @media (prefers-reduced-motion: reduce) {
+            .mt-pic, .mt-thumb, .sh-poster, .sh-show-more { transition: none; }
+            .mt-tile:hover .mt-pic, .mt-tile:hover .mt-thumb, .sh-rank:hover .sh-poster { transform: none; }
+            .sh-chip .dot, .mt-badge.live .dot { animation: none; }
+        }
         /* loading: the cards' own shape, picture frame included */
         .tournament-card.is-skeleton { pointer-events: none; box-shadow: none; }
         .tournament-card.is-skeleton::after, .is-skeleton .tc-body::after { display: none; }
@@ -4467,6 +4577,8 @@
                 <button type="button" class="tt-clear" id="tournamentsRetry" hidden>Try again</button>
             </div>
         </div>
+        <!-- 🎬 the shelves: the Top 10, then a row of matches for each tournament -->
+        <div class="tc-shelves" id="tcShelves"></div>
     </section>
 
     <!-- Latest streams: the YouTube links on the matches, newest first -->
@@ -5631,7 +5743,7 @@
                 .filter(t => tournamentMatchesQuery(t, tournamentQuery))
                 .sort((a, b) => (TOURNAMENT_STATUS_ORDER[a.status] ?? 4) - (TOURNAMENT_STATUS_ORDER[b.status] ?? 4));
             renderTournamentsCount(list.length, byStatus.length);
-            document.getElementById('tournamentsRowTitle').innerHTML = `<span>${tkEscape(sport.label)} tournaments</span>${ofSport.length ? ` <small>${ofSport.length}</small>` : ''}`;
+            document.getElementById('tournamentsRowTitle').innerHTML = `<span>Trending ${tkEscape(sport.label.toLowerCase())} tournaments</span>${ofSport.length ? ` <small>${ofSport.length}</small>` : ''}`;
             grid.setAttribute('aria-label', `${sport.label} tournaments`);
             // still loading: the skeleton cards stay
             if (!tournamentsLoaded && !tournamentsLoadError) return;
@@ -5657,6 +5769,7 @@
                                 : `No ${sport.label.toLowerCase()} tournaments right now.`));
                 document.getElementById('tournamentsEmptyClear').hidden = !filtered;
                 [...grid.children].forEach(dropTournamentCard);
+                renderTournamentShelves([]);
                 grid.hidden = true;
                 empty.style.display = 'block';
                 updateTournamentRowNav();
@@ -5686,6 +5799,7 @@
             if (fresh) grid.scrollLeft = 0;
             updateTournamentRowNav();
             if (fresh || !shown) playTournamentRowIn(grid);
+            renderTournamentShelves(list, fresh);
         }
 
         // A live card's pulse runs only while the card is in view in the row
@@ -5710,7 +5824,7 @@
         // updatedAt and stream links change all the time and show nowhere on
         // a card, so they never make one be drawn again.
         function tournamentCardKey(t, owner) {
-            const { updatedAt, streams, ...shown } = t;
+            const { updatedAt, streams, matches, ...shown } = t;
             // …except the match on now, and the day (the season bar moves with it)
             return (owner ? 'o' : 'v') + JSON.stringify(shown) + '|' + JSON.stringify(tournamentLiveNow(t)) + '|' + new Date().toISOString().slice(0, 10);
         }
@@ -5828,6 +5942,128 @@
             const sport = TOURNAMENT_SPORTS[t.sport] || TOURNAMENT_SPORTS.cricket;
             return [sport.label, info.format, info.season, info.city || info.venue].map(v => String(v || '').trim()).filter(Boolean).join(' · ');
         }
+        // ================================================================
+        // 🎬 THE SHELVES under the trending row: the Top 10 (by matches
+        // played), then a row of each tournament's matches — the one on now
+        // first, then the newest results, then its fixtures — and "Show
+        // more" for the next tournaments. They follow the same sport, search
+        // and filters as the row above. Drawn again only when what they show
+        // changes, so a quiet refresh never moves a row being looked at.
+        // ================================================================
+        const SHELF_BATCH = 4;
+        let shelvesShown = SHELF_BATCH, shelvesSig = '', shelvesSport = '';
+        function shelfMatchUrl(t, m) { return `/score/tournament/${encodeURIComponent(t.token)}/match/${encodeURIComponent(m.id)}`; }
+        function shelfScore(s) { return s ? `${s.runs}/${s.wickets}` : ''; }
+        function shelfSide(x, key) { return (x && (x.short || x.name)) || (key === 'a' ? 'Team A' : 'Team B'); }
+        function shelfColour(c, fallback) { return /^#[0-9a-f]{6}$/i.test(c || '') ? c : fallback; }
+        function shelfCrest(x, key) {
+            const label = tkEscape(shelfSide(x, key).slice(0, 5).toUpperCase());
+            return x && x.logo ? `<span class="mt-crest has-logo" data-label="${label}"><img src="${tkEscape(x.logo)}" alt="" loading="lazy" decoding="async"></span>` : `<span class="mt-crest">${label}</span>`;
+        }
+        function shelfMatchTile(t, m) {
+            const a = shelfSide(m.a, 'a'), b = shelfSide(m.b, 'b');
+            const ca = shelfColour(m.a && m.a.color, '#1d4ed8'), cb = shelfColour(m.b && m.b.color, '#b91c1c');
+            // the stream's picture when it has one, over the two teams' colours
+            const pic = `<span class="mt-split" aria-hidden="true">${shelfCrest(m.a, 'a')}<i>vs</i>${shelfCrest(m.b, 'b')}</span>`
+                + (m.video ? `<img class="mt-thumb" src="https://i.ytimg.com/vi/${encodeURIComponent(m.video)}/mqdefault.jpg" alt="" width="320" height="180" loading="lazy" decoding="async">` : '');
+            const badge = m.live ? '<span class="mt-badge live"><span class="dot"></span>Live</span>'
+                : m.upcoming ? '<span class="mt-badge soon">Upcoming</span>' : '';
+            const line = (side, name, sc) => `<span class="mt-line${m.winner === side ? ' won' : ''}"><b>${tkEscape(name)}</b>${sc ? `<em>${tkEscape(sc)}</em>` : ''}</span>`;
+            const foot = m.result || (m.upcoming ? 'Yet to start' : m.live ? 'In progress' : '');
+            return `<a class="mt-tile${m.live ? ' is-live' : ''}${m.video ? ' has-thumb' : ''}" href="${shelfMatchUrl(t, m)}" style="--ca: ${ca}; --cb: ${cb}" aria-label="${tkEscape(`${a} vs ${b}${m.label ? ', ' + m.label : ''}${foot ? ', ' + foot : ''}`)}">
+                <span class="mt-pic">${pic}${badge}${m.label ? `<span class="mt-no">${tkEscape(m.label)}</span>` : ''}
+                    <span class="mt-score">${line('A', a, shelfScore(m.sa))}${line('B', b, shelfScore(m.sb))}</span></span>
+                ${foot ? `<span class="mt-foot">${tkEscape(foot)}</span>` : ''}
+            </a>`;
+        }
+        const SHELF_ARROWS = `<span class="sh-nav"><button type="button" class="tc-arrow" data-shelf-dir="-1" aria-label="Back"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M15 18l-6-6 6-6"/></svg></button><button type="button" class="tc-arrow" data-shelf-dir="1" aria-label="More"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 18l6-6-6-6"/></svg></button></span>`;
+        function shelfTournamentUrl(t) { return t.url || `/score/tournament/${encodeURIComponent(t.token)}`; }
+        function renderTournamentShelves(list, fresh) {
+            const box = document.getElementById('tcShelves');
+            if (!box) return;
+            // another sport, search or filter starts again from the first rows
+            const filterKey = [tournamentSport, tournamentFilter, tournamentCity, tournamentWhen, tournamentQuery].join('|');
+            if (shelvesSport !== filterKey || fresh) { shelvesShown = SHELF_BATCH; shelvesSport = filterKey; }
+            const sport = TOURNAMENT_SPORTS[tournamentSport] || TOURNAMENT_SPORTS.cricket;
+            // the Top 10: the most played (the ones on now win a tie)
+            const top = list.filter(t => Number(t.matchCount) > 0).slice()
+                .sort((x, y) => (Number(y.matchCount) - Number(x.matchCount)) || ((y.status === 'live') - (x.status === 'live')))
+                .slice(0, 10);
+            const rows = list.filter(t => Array.isArray(t.matches) && t.matches.length);
+            const shown = rows.slice(0, shelvesShown);
+            const sig = JSON.stringify([tournamentSport, top.map(t => [t.token, t.matchCount, t.name, t.thumb && t.thumb.url]), shown.map(t => [t.token, t.name, t.status, t.matchCount, t.upcomingCount, t.matches]), rows.length]);
+            if (sig === shelvesSig) return;
+            shelvesSig = sig;
+            const keep = {};
+            box.querySelectorAll('.sh-strip[data-key]').forEach(el => { keep[el.dataset.key] = el.scrollLeft; });
+            let html = '';
+            if (top.length >= 3) {
+                html += `<section class="sh-row sh-top" aria-label="Top ${top.length} ${tkEscape(sport.label)} tournaments">
+                    <div class="sh-head"><h3 class="sh-title">Top ${top.length} <span>${tkEscape(sport.label)} tournaments</span></h3>${SHELF_ARROWS}</div>
+                    <div class="sh-strip" data-key="top">${top.map((t, i) => `<a class="sh-rank" href="${tkEscape(shelfTournamentUrl(t))}" data-token="${tkEscape(t.token)}" aria-label="${i + 1}. ${tkEscape(t.name)}">
+                        <span class="sh-num" aria-hidden="true">${i + 1}</span><span class="sh-poster" data-poster="${i}"></span>
+                        <span class="sh-cap"><b>${tkEscape(t.name)}</b><small>${Number(t.matchCount) || 0} played</small></span></a>`).join('')}</div>
+                </section>`;
+            }
+            html += shown.map(t => {
+                const total = (Number(t.matchCount) || 0) + (Number(t.upcomingCount) || 0);
+                const more = total > t.matches.length;
+                const statusChip = t.status === 'live' ? '<span class="sh-chip live"><span class="dot"></span>Live</span>' : '';
+                return `<section class="sh-row" aria-label="${tkEscape(t.name)}">
+                    <div class="sh-head"><h3 class="sh-title"><a href="${tkEscape(shelfTournamentUrl(t))}" data-token="${tkEscape(t.token)}">${tkEscape(t.name)}</a>${statusChip}</h3>
+                        <a class="sh-more" href="${tkEscape(shelfTournamentUrl(t))}" data-token="${tkEscape(t.token)}">Show more<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 18l6-6-6-6"/></svg></a>${SHELF_ARROWS}</div>
+                    <div class="sh-strip" data-key="${tkEscape(t.token)}">${t.matches.map(m => shelfMatchTile(t, m)).join('')}${more ? `<a class="mt-all" href="${tkEscape(shelfTournamentUrl(t))}" data-token="${tkEscape(t.token)}"><b>+${total - t.matches.length}</b><span>See all ${total} matches</span></a>` : ''}</div>
+                </section>`;
+            }).join('');
+            if (rows.length > shown.length) html += `<div class="sh-more-wrap"><button type="button" class="sh-show-more" id="shShowMore">Show more tournaments <small>${rows.length - shown.length}</small></button></div>`;
+            box.innerHTML = html;
+            // the Top 10's posters: the same picture as each tournament's card
+            box.querySelectorAll('.sh-poster[data-poster]').forEach(el => {
+                const t = top[Number(el.dataset.poster)];
+                const [a, b] = tournamentColours(t);
+                el.style.setProperty('--a', a); el.style.setProperty('--b', b);
+                el.appendChild(tournamentPicture(t));
+            });
+            box.querySelectorAll('.sh-strip[data-key]').forEach(el => { if (keep[el.dataset.key]) el.scrollLeft = keep[el.dataset.key]; updateShelfArrows(el); });
+        }
+        function updateShelfArrows(strip) {
+            const nav = strip.parentNode.querySelector('.sh-nav');
+            if (!nav) return;
+            const end = strip.scrollWidth - strip.clientWidth;
+            nav.hidden = end <= 2;
+            nav.querySelector('[data-shelf-dir="-1"]').disabled = strip.scrollLeft <= 2;
+            nav.querySelector('[data-shelf-dir="1"]').disabled = strip.scrollLeft >= end - 2;
+        }
+        (function shelvesWiring() {
+            const box = document.getElementById('tcShelves');
+            if (!box) return;
+            box.addEventListener('click', (e) => {
+                const more = e.target.closest('#shShowMore');
+                if (more) { shelvesShown += SHELF_BATCH; shelvesSig = ''; renderTournaments(); return; }
+                const arrow = e.target.closest('[data-shelf-dir]');
+                if (arrow) {
+                    const strip = arrow.closest('.sh-row').querySelector('.sh-strip');
+                    strip.scrollBy({ left: Number(arrow.dataset.shelfDir) * strip.clientWidth * 0.85, behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' });
+                    return;
+                }
+                // (signed out, a tournament page and its matches ask for the
+                // sign-in first: the early click guard in <head> covers these)
+            }, true);
+            // a logo or a stream picture that fails: the team's name / the colours
+            box.addEventListener('error', (e) => {
+                const img = e.target;
+                if (!img || img.tagName !== 'IMG') return;
+                const crest = img.closest('.mt-crest');
+                if (crest) { crest.classList.remove('has-logo'); crest.textContent = crest.dataset.label || ''; return; }
+                if (img.classList.contains('mt-thumb')) {
+                    const tile = img.closest('.mt-tile');
+                    if (tile) tile.classList.remove('has-thumb');
+                    img.remove();
+                }
+            }, true);
+            box.addEventListener('scroll', (e) => { if (e.target.classList && e.target.classList.contains('sh-strip')) updateShelfArrows(e.target); }, true);
+            window.addEventListener('resize', () => box.querySelectorAll('.sh-strip').forEach(updateShelfArrows), { passive: true });
+        })();
         // The match on now: a live cricket tournament's streamed match.
         function tournamentLiveNow(t) {
             const s = (t.streams || []).find(x => x && x.live && x.title);
