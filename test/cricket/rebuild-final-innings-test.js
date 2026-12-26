@@ -48,6 +48,10 @@ eq('…the 1st innings still archived as it was (USA 134/10, 26.3)', s.inningsAr
 eq('…the two at the crease and the bowler from the chase, on their figures', [s.striker.name, s.striker.runs, s.nonStriker.name, s.bowler.name, s.bowler.wickets], ['Harsh B', 40, 'Vr Six', 'Rayaan T', 1]);
 eq('…the target and the result kept', [s.target, s.matchWinnerKey, s.matchResultText, s.declared], [135, 'B', 'VC WON BY 3 WICKETS', false]);
 
+s = panelStateFromMatchRecord({ ...rec, teamA: { name: 'USA EAGLES', logoUrl: '' }, teamB: { name: 'VR CRICKET', logoUrl: 'data:image/png;base64,NEW' } },
+  balls, { ...previous, teamA: { name: 'USA EAGLES', logoUrl: 'data:image/png;base64,OLD_A' }, teamB: { name: 'VR CRICKET', logoUrl: 'data:image/png;base64,OLD_B' } });
+eq('a logo too big for the record (saved as "") keeps the room\'s logo; a saved one wins', [s.teamA.logoUrl, s.teamB.logoUrl], ['data:image/png;base64,OLD_A', 'data:image/png;base64,NEW']);
+
 console.log('\n######## the other shapes ########');
 // the panel has just started the 2nd innings: nothing bowled in it yet
 s = panelStateFromMatchRecord({ ...rec, scoreB: { runs: 0, wickets: 0, overs: '0.0' } }, balls.slice(0, 2),
