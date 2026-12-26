@@ -14192,8 +14192,10 @@ function panelStateFromMatchRecord(rec, balls, previous) {
         streamMoreDays: cleanStreamMoreDays(rec.streamMoreDays),
         streamPerDay: !!rec.streamPerDay,
         dayLabel: String(rec.dayLabel || '').slice(0, 24),
-        teamA: { ...((previous && previous.teamA) || {}), ...(rec.teamA || {}) },
-        teamB: { ...((previous && previous.teamB) || {}), ...(rec.teamB || {}) },
+        // a logo too big for the record is saved there as '' — never let that
+        // blank out the logo the room is still holding
+        teamA: { ...((previous && previous.teamA) || {}), ...(rec.teamA || {}), ...((rec.teamA && rec.teamA.logoUrl) || !(previous && previous.teamA && previous.teamA.logoUrl) ? {} : { logoUrl: previous.teamA.logoUrl }) },
+        teamB: { ...((previous && previous.teamB) || {}), ...(rec.teamB || {}), ...((rec.teamB && rec.teamB.logoUrl) || !(previous && previous.teamB && previous.teamB.logoUrl) ? {} : { logoUrl: previous.teamB.logoUrl }) },
         battingTeam,
         inningsNumber,
         score: liveScore || {
