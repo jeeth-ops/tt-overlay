@@ -63,7 +63,8 @@
       if (typeof mb.__openManage === 'function') mb.__openManage();
       return;
     }
-    var card = e.target && e.target.closest && e.target.closest('.tournament-card');
+    // a tournament card, or a match / tournament on the shelves under them
+    var card = e.target && e.target.closest && e.target.closest('.tournament-card, #tcShelves a[href^="/score/tournament/"]');
     if (!card || window.__scorvixLoggedIn) return;
     e.preventDefault();
     e.stopImmediatePropagation();
@@ -223,7 +224,7 @@
     <!-- A tournament's poster and colours (the cards; shared with the
          tournament page). Up here with the other libraries, so nothing is
          fetched between the sign-in listener and the tournaments script. -->
-    <script src="/tournament-art.js?v=20261112"></script>
+    <script src="/tournament-art.js?v=20261226"></script>
     <script>
         // If the CDN is blocked/offline, fall back to the plain CSS
         // transitions already defined for the auth gate instead of a
@@ -1567,37 +1568,50 @@
         @media (max-width: 1199px) { .tournaments-grid { --tc-per: 3.35; } }
         @media (max-width: 899px) { .tournaments-grid { --tc-per: 2.3; --tc-gap: 14px; } }
         @media (max-width: 599px) { .tournaments-grid { --tc-per: 1.22; --tc-gap: 12px; } }
+        /* 🎟 A tournament card reads like a matchday ticket: the poster, a
+           perforation, then the stub — what is on now, the numbers that
+           matter and how far into its season it is. Its own colours (--a)
+           draw the rules, the season bar and the light that follows the
+           pointer. */
         .tournament-card {
             --status-rgb: var(--accent-rgb); --a: 29, 78, 216; --b: 11, 23, 57;
-            position: relative; flex: 0 0 calc((100% - (var(--tc-per) - 1) * var(--tc-gap)) / var(--tc-per)); min-width: 0;
+            --mx: 50%; --my: 0%; --rx: 0deg; --ry: 0deg;
+            position: relative; isolation: isolate; flex: 0 0 calc((100% - (var(--tc-per) - 1) * var(--tc-gap)) / var(--tc-per)); min-width: 0;
             display: flex; flex-direction: column; scroll-snap-align: start;
-            border-radius: 18px; text-decoration: none; color: var(--text-main);
-            background: linear-gradient(180deg, rgba(255, 255, 255, 0.05), rgba(255, 255, 255, 0) 38%), var(--bg-card);
+            border-radius: 16px; text-decoration: none; color: var(--text-main);
+            background: var(--surface-2, var(--bg-card));
             border: 1px solid var(--border-color);
-            box-shadow: 0 14px 30px -16px rgba(var(--shadow-rgb), 0.7);
-            transition: transform 0.45s var(--ease-spring);
+            box-shadow: 0 1px 0 rgba(255, 255, 255, 0.04) inset, 0 16px 32px -20px rgba(var(--shadow-rgb), 0.85);
+            transform: perspective(900px) rotateX(var(--ry)) rotateY(var(--rx));
+            transition: transform 0.5s var(--ease-spring);
+        }
+        /* the light under the pointer, in the tournament's colour */
+        .tournament-card::before {
+            content: ''; position: absolute; inset: 0; z-index: 0; border-radius: inherit; pointer-events: none;
+            background: radial-gradient(260px circle at var(--mx) var(--my), rgba(var(--a), 0.2), rgba(var(--a), 0) 70%);
+            opacity: 0; transition: opacity 0.35s var(--ease);
         }
         /* the glow in the tournament's own colour: a layer that fades in */
         .tournament-card::after {
-            content: ''; position: absolute; inset: -1px; border-radius: inherit; pointer-events: none;
-            border: 1px solid rgba(var(--a), 0.85);
-            box-shadow: 0 20px 38px -16px rgba(var(--a), 0.75), 0 0 0 4px rgba(var(--a), 0.12);
+            content: ''; position: absolute; inset: -1px; z-index: 3; border-radius: inherit; pointer-events: none;
+            border: 1px solid rgba(var(--a), 0.8);
+            box-shadow: 0 24px 40px -20px rgba(var(--a), 0.7);
             opacity: 0; transition: opacity 0.3s var(--ease);
         }
         .tournament-card:focus-visible { outline: 2px solid var(--accent); outline-offset: 3px; }
         .tournament-card:focus-visible::after { opacity: 1; }
         @media (hover: hover) {
-            .tournament-card:hover { transform: translateY(-6px); }
-            .tournament-card:hover::after { opacity: 1; }
-            .tournament-card:hover .tc-media > img, .tournament-card:hover .tc-art { transform: scale(1.06); }
+            .tournament-card:hover { transform: perspective(900px) translateY(-6px) rotateX(var(--ry)) rotateY(var(--rx)); }
+            .tournament-card:hover::before, .tournament-card:hover::after { opacity: 1; }
+            .tournament-card:hover .tc-media > img, .tournament-card:hover .tc-art { transform: scale(1.05); }
             .tournament-card:hover .tc-media::after { transform: translateX(130%); transition: transform 1s var(--ease); }
         }
-        .tournament-card:active { transform: translateY(-2px) scale(0.985); transition-duration: 0.15s; }
+        .tournament-card:active { transform: perspective(900px) translateY(-2px) scale(0.985); transition-duration: 0.15s; }
         .tournament-card.status-live { --status-rgb: var(--accent-rgb); }
         .tournament-card.status-ongoing { --status-rgb: var(--brand-teal-rgb); }
         .tournament-card.status-completed { --status-rgb: 148, 163, 184; }
         .tournament-card.status-upcoming { --status-rgb: var(--brand-orange-rgb); }
-        .tc-media { position: relative; flex: none; aspect-ratio: 16 / 9; overflow: hidden; border-radius: 17px 17px 0 0; background: #0b1220; container-type: inline-size; }
+        .tc-media { position: relative; z-index: 1; flex: none; aspect-ratio: 16 / 9; overflow: hidden; border-radius: 15px 15px 0 0; background: #0b1220; container-type: inline-size; }
         .tc-media > img { display: block; width: 100%; height: 100%; object-fit: cover; transition: transform 0.7s var(--ease-spring); }
         /* a photo: shade at the top (the badge) and a little at the bottom */
         .tc-media.is-photo::before {
@@ -1607,23 +1621,88 @@
         /* the sheen that sweeps the picture on hover */
         .tc-media::after {
             content: ''; position: absolute; inset: 0; z-index: 2; pointer-events: none;
-            background: linear-gradient(105deg, rgba(255, 255, 255, 0) 30%, rgba(255, 255, 255, 0.18) 47%, rgba(255, 255, 255, 0.05) 55%, rgba(255, 255, 255, 0) 68%);
+            background: linear-gradient(105deg, rgba(255, 255, 255, 0) 30%, rgba(255, 255, 255, 0.16) 47%, rgba(255, 255, 255, 0.04) 55%, rgba(255, 255, 255, 0) 68%);
             transform: translateX(-130%);
         }
         .tournament-card .tc-media .tournament-status-badge { position: absolute; top: 10px; left: 10px; z-index: 3; }
         /* no thumbnail: the tournament's own poster (tournament-art.js draws
            it, with its CSS); on a card it zooms with the picture on hover */
         .tc-media .tc-art { transition: transform 0.7s var(--ease-spring); }
-        .tc-body { flex: 1; display: flex; flex-direction: column; gap: 6px; padding: 13px 15px 15px; min-width: 0; container-type: inline-size; }
+        /* the name is set on the stub: the poster carries the emblem, low on
+           the left (the status badge has the top), over the tournament's
+           initials set huge and faint across the ground */
+        .tc-media .tc-art--bare .tc-art-mono { top: auto; bottom: 25%; left: 6.5%; transform: none; min-width: 21cqw; height: 21cqw; border-radius: 6cqw; font-size: 7.6cqw; }
+        .tc-media .tc-art--bare .tc-art-copy { left: 6.5%; bottom: 8%; }
+        .tc-media .tc-art--bare::before { display: none; }
+        .tc-media .tc-art--bare .tc-art-sport { display: none; } /* the stub's first line says it */
+        .tc-media .tc-art-ghost {
+            position: absolute; right: -2%; bottom: -14%; z-index: 0; pointer-events: none;
+            font-family: 'Space Grotesk', 'Inter', sans-serif; font-weight: 700; font-size: 34cqw; line-height: 1; letter-spacing: -0.04em; white-space: nowrap;
+            color: transparent; -webkit-text-stroke: 1px rgba(255, 255, 255, 0.14);
+        }
+        /* the stub, below the perforation */
+        .tc-body { position: relative; z-index: 1; flex: 1; display: flex; flex-direction: column; gap: 10px; padding: 14px 16px 15px; min-width: 0; container-type: inline-size; }
+        .tc-body::before {
+            content: ''; position: absolute; top: 0; left: 14px; right: 14px; height: 0; pointer-events: none;
+            border-top: 2px dashed var(--border-color);
+        }
+        .tc-body::after {
+            content: ''; position: absolute; top: -1px; left: 16px; width: 34px; height: 3px; border-radius: 0 0 3px 3px; pointer-events: none;
+            background: rgb(var(--a)); box-shadow: 0 0 14px rgba(var(--a), 0.7);
+        }
+        .tc-kicker { display: flex; align-items: center; gap: 6px; min-width: 0; margin: 2px 0 0; font-size: 0.66rem; font-weight: 800; letter-spacing: 0.12em; text-transform: uppercase; color: var(--text-muted); }
+        .tc-kicker span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+        .tc-kicker svg { flex: none; width: 13px; height: 13px; color: rgb(var(--a)); filter: brightness(1.6) saturate(1.2); }
         .tc-body h3 {
-            margin: 0 0 2px; min-height: 2.6em; font-size: 1.02rem; font-weight: 800; line-height: 1.3; letter-spacing: -0.15px;
+            margin: -4px 0 0; min-height: 2.5em; font-family: 'Space Grotesk', 'Inter', sans-serif; font-size: 1.08rem; font-weight: 700; line-height: 1.25; letter-spacing: -0.2px;
             display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; overflow-wrap: anywhere;
         }
-        .tc-meta, .tc-sub { display: flex; align-items: center; gap: 7px; min-width: 0; margin: 0; font-weight: 600; }
-        .tc-meta span, .tc-sub span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-        .tc-meta svg, .tc-sub svg { flex: none; width: 15px; height: 15px; }
-        .tc-meta { font-size: 0.8rem; color: var(--text-muted); }
-        .tc-sub { font-size: 0.78rem; color: rgb(var(--status-rgb)); }
+        /* what is on right now (a live cricket tournament's streamed match) */
+        .tc-now {
+            display: flex; align-items: center; gap: 8px; min-width: 0; margin: 2px 0 -2px; padding: 7px 10px; border-radius: 10px;
+            font-size: 0.74rem; font-weight: 700; color: var(--text-main);
+            background: linear-gradient(90deg, rgba(var(--accent-rgb), 0.2), rgba(var(--accent-rgb), 0.04));
+            border: 1px solid rgba(var(--accent-rgb), 0.32);
+        }
+        .tc-now-k { flex: none; font-size: 0.6rem; font-weight: 900; letter-spacing: 0.14em; text-transform: uppercase; color: rgb(var(--accent-rgb)); }
+        .tc-now-t { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+        .tc-now-l { flex: none; margin-left: auto; padding-left: 6px; font-size: 0.66rem; font-weight: 700; color: var(--text-muted); white-space: nowrap; }
+        .tc-eq { flex: none; display: inline-flex; align-items: flex-end; gap: 2px; width: 12px; height: 11px; }
+        .tc-eq i { flex: 1; height: 100%; border-radius: 1px; background: rgb(var(--accent-rgb)); transform-origin: 50% 100%; animation: tcEq 0.9s ease-in-out infinite; }
+        .tc-eq i:nth-child(2) { animation-delay: -0.3s; }
+        .tc-eq i:nth-child(3) { animation-delay: -0.6s; }
+        @keyframes tcEq { 0%, 100% { transform: scaleY(0.3); } 50% { transform: scaleY(1); } }
+        .is-idle-card .tc-eq i { animation-play-state: paused; }
+        /* the numbers: a small scoreboard */
+        .tc-stats { display: grid; grid-auto-flow: column; grid-auto-columns: 1fr; border: 1px solid var(--border-color-soft); border-radius: 11px; background: var(--surface-1); overflow: hidden; }
+        .tc-stats > div { display: flex; flex-direction: column; gap: 3px; min-width: 0; padding: 8px 10px 7px; }
+        .tc-stats > div + div { border-left: 1px solid var(--border-color-soft); }
+        .tc-stats b { font-family: 'Space Grotesk', 'Inter', sans-serif; font-size: 1.22rem; font-weight: 700; line-height: 1; font-variant-numeric: tabular-nums; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+        .tc-stats b.is-word { font-size: 0.98rem; line-height: 1.22rem; }
+        .tc-stats small { font-size: 0.6rem; font-weight: 800; letter-spacing: 0.1em; text-transform: uppercase; color: var(--text-muted); white-space: nowrap; }
+        /* how far into its season: start, end, and today on the line */
+        .tc-season { display: flex; flex-direction: column; gap: 7px; }
+        .tc-season-top { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; font-size: 0.72rem; font-weight: 600; color: var(--text-muted); }
+        .tc-season-top b { font-weight: 800; color: rgb(var(--status-rgb)); white-space: nowrap; }
+        .tc-season-top span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+        .tc-track { position: relative; height: 4px; border-radius: 99px; background: var(--border-color); }
+        .tc-track i {
+            position: absolute; left: 0; top: 0; bottom: 0; width: calc(var(--p, 0) * 1%); min-width: 4px; border-radius: inherit;
+            background: linear-gradient(90deg, rgba(var(--a), 0.55), rgb(var(--a)));
+        }
+        .tc-track i::after {
+            content: ''; position: absolute; right: -5px; top: 50%; width: 10px; height: 10px; margin-top: -5px; border-radius: 50%;
+            background: #fff; box-shadow: 0 0 0 3px rgba(var(--a), 0.45), 0 0 12px rgba(var(--a), 0.9);
+        }
+        .tc-season.is-done .tc-track i::after, .tc-season.is-soon .tc-track i::after { display: none; }
+        .tc-season.is-soon .tc-track { background: repeating-linear-gradient(90deg, var(--border-color) 0 6px, transparent 6px 10px); }
+        /* live: today's dot sends out a ring (transform / opacity only) */
+        .status-live .tc-track i::before {
+            content: ''; position: absolute; right: -9px; top: 50%; width: 18px; height: 18px; margin-top: -9px; border-radius: 50%; pointer-events: none;
+            border: 2px solid rgb(var(--a)); animation: tcNowDot 1.8s ease-out infinite;
+        }
+        @keyframes tcNowDot { 0% { transform: scale(0.5); opacity: 0.9; } 100% { transform: scale(1.6); opacity: 0; } }
+        .is-idle-card .tc-track i::before { animation-play-state: paused; }
         /* the owner's view: who made it, public or private, Manage */
         .tc-owner { display: flex; align-items: center; gap: 6px; min-width: 0; margin-top: auto; padding-top: 11px; border-top: 1px solid var(--border-color-soft); }
         .tc-who { flex: 1 1 auto; display: inline-flex; align-items: center; gap: 7px; min-width: 0; font-size: 0.74rem; font-weight: 600; color: var(--text-main); }
@@ -1636,10 +1715,177 @@
         .tc-vis svg { width: 12px; height: 12px; }
         .tc-vis.private { color: var(--brand-orange); background: rgba(var(--brand-orange-rgb), 0.12); }
         .tc-vis.public { color: var(--success); background: rgba(34, 197, 94, 0.12); }
-        @container (max-width: 270px) { .tournament-manage-btn span, .tc-vis span { display: none; } }
+        @container (max-width: 270px) { .tournament-manage-btn span, .tc-vis span { display: none; } .tc-stats > div { padding-inline: 8px; } }
+        @container (max-width: 225px) { .tc-now-l { display: none; } }
+        /* 🎬 THE SHELVES — the Top 10, then a row of each tournament's matches */
+        .tc-shelves { display: flex; flex-direction: column; gap: 34px; margin-top: 40px; }
+        .tc-shelves:empty { display: none; }
+        .sh-row { position: relative; min-width: 0; }
+        .sh-head { display: flex; align-items: center; gap: 12px; margin: 0 2px 12px; min-width: 0; }
+        .sh-title { display: flex; align-items: center; gap: 10px; min-width: 0; margin: 0; font-size: 1.12rem; font-weight: 800; letter-spacing: -0.2px; }
+        .sh-title a { color: inherit; text-decoration: none; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+        .sh-title a:hover { text-decoration: underline; text-underline-offset: 4px; text-decoration-color: rgba(var(--accent-rgb), 0.7); }
+        .sh-top .sh-title { font-family: 'Space Grotesk', 'Inter', sans-serif; font-size: 1.3rem; }
+        .sh-top .sh-title span { color: var(--text-muted); font-weight: 700; }
+        .sh-chip { flex: none; display: inline-flex; align-items: center; gap: 5px; padding: 3px 8px; border-radius: 99px; font-size: 0.62rem; font-weight: 900; letter-spacing: 0.1em; text-transform: uppercase; color: #fff; background: #dc2626; }
+        .sh-chip .dot { width: 6px; height: 6px; border-radius: 50%; background: #fff; animation: shDot 1.4s ease-in-out infinite; }
+        @keyframes shDot { 50% { opacity: 0.25; } }
+        .sh-more { flex: none; display: inline-flex; align-items: center; gap: 2px; margin-left: auto; padding: 6px 4px 6px 10px; border-radius: 99px; font-size: 0.8rem; font-weight: 800; color: rgb(var(--accent-rgb)); text-decoration: none; white-space: nowrap; }
+        .sh-more svg { width: 16px; height: 16px; transition: transform 0.25s var(--ease-spring); }
+        .sh-more:hover svg { transform: translateX(3px); }
+        .sh-nav { flex: none; display: flex; gap: 6px; }
+        .sh-top .sh-nav { margin-left: auto; }
+        .sh-nav[hidden] { display: none; }
+        .sh-nav .tc-arrow { width: 32px; height: 32px; }
+        @media (hover: none) { .sh-nav { display: none; } }
+        .sh-strip {
+            display: flex; gap: 12px; overflow-x: auto; overflow-y: hidden; padding: 6px 2px 14px; margin: -6px -2px -14px;
+            scroll-snap-type: x proximity; scroll-padding-inline: 2px; overscroll-behavior-x: contain; scrollbar-width: none;
+        }
+        .sh-strip::-webkit-scrollbar { display: none; }
+        /* a match tile, in the cricket intro's design (sized in cqw of the tile) */
+        .mt-tile { --ca: hsl(220 70% 42%); --cb: hsl(0 70% 42%); position: relative; flex: 0 0 clamp(230px, 22vw, 300px); display: flex; flex-direction: column; gap: 7px; scroll-snap-align: start; color: var(--text-main); text-decoration: none; }
+        .mt-pic { position: relative; display: block; aspect-ratio: 16 / 9; overflow: hidden; border-radius: 10px; background: #060a13; border: 1px solid rgba(255, 255, 255, 0.1); container-type: inline-size; transition: transform 0.35s var(--ease-spring), border-color 0.25s var(--ease); }
+        .mt-half { position: absolute; top: 0; bottom: 0; width: 50%; overflow: hidden;
+            background: radial-gradient(62cqw 40cqw at var(--gx, 50%) 56%, color-mix(in srgb, var(--c) 70%, transparent), color-mix(in srgb, var(--c) 22%, transparent) 50%, transparent 78%), linear-gradient(180deg, #101b2e 0%, #0a1220 55%, #060a13 100%); }
+        .mt-half.a { left: 0; --c: var(--ca); }
+        .mt-half.b { right: 0; --c: var(--cb); }
+        .mt-half.b { --gx: calc(100% - var(--gx, 50%)); }
+        /* each team's logo, big and faded, behind its own half */
+        .mt-wm { position: absolute; top: 9cqw; width: 44cqw; height: 44cqw; display: grid; place-items: center; opacity: 0.14; font-family: 'Space Grotesk', 'Inter', sans-serif; font-weight: 700; font-size: 17cqw; color: #fff; white-space: nowrap; }
+        .mt-half.a .mt-wm { left: -13cqw; }
+        .mt-half.b .mt-wm { right: -13cqw; }
+        .mt-wm img { width: 100%; height: 100%; object-fit: contain; }
+        /* the tile's own pattern, picked from the match */
+        .mt-fx { position: absolute; inset: 0; pointer-events: none; }
+        .fx-lines .mt-fx { background: repeating-linear-gradient(var(--ang), rgba(255, 255, 255, 0.055) 0 0.25cqw, transparent 0.25cqw 2.4cqw); -webkit-mask-image: linear-gradient(180deg, #000, transparent 85%); mask-image: linear-gradient(180deg, #000, transparent 85%); }
+        .fx-dots .mt-fx { background: radial-gradient(rgba(255, 255, 255, 0.16) 0.32cqw, transparent 0.4cqw) 0 0 / 2.8cqw 2.8cqw; -webkit-mask-image: radial-gradient(70% 80% at 50% 40%, transparent 30%, #000); mask-image: radial-gradient(70% 80% at 50% 40%, transparent 30%, #000); }
+        .fx-rings .mt-fx { background: repeating-radial-gradient(circle at 50% 44%, transparent 0 3.4cqw, rgba(255, 255, 255, 0.06) 3.4cqw 3.65cqw); }
+        .fx-seam .mt-fx::before, .fx-seam .mt-fx::after { content: ''; position: absolute; top: -18cqw; width: 70cqw; height: 92cqw; border-radius: 50%; border: 0.45cqw dashed rgba(255, 255, 255, 0.13); }
+        .fx-seam .mt-fx::before { left: -48cqw; }
+        .fx-seam .mt-fx::after { right: -48cqw; }
+        .fx-diamonds .mt-fx { background: repeating-linear-gradient(45deg, rgba(255, 255, 255, 0.04) 0 0.25cqw, transparent 0.25cqw 3.2cqw), repeating-linear-gradient(-45deg, rgba(255, 255, 255, 0.04) 0 0.25cqw, transparent 0.25cqw 3.2cqw); }
+        .fx-beams .mt-fx { background: conic-gradient(from 150deg at 18% -6%, transparent 0deg, rgba(255, 255, 255, 0.09) 12deg, transparent 26deg), conic-gradient(from 184deg at 82% -6%, transparent 0deg, rgba(255, 255, 255, 0.09) 14deg, transparent 28deg); }
+        .mt-seam { position: absolute; left: calc(50% - 0.15cqw); width: 0.3cqw; top: 11cqw; bottom: 11cqw; background: linear-gradient(180deg, rgba(255, 255, 255, 0.5), rgba(255, 255, 255, 0) 32%, rgba(255, 255, 255, 0) 68%, rgba(255, 255, 255, 0.5)); }
+        /* the names' plates, each with a slanted end, VS on the join */
+        .mt-plate { position: absolute; top: 0; width: 48cqw; height: 10.5cqw; display: flex; align-items: center; justify-content: center; }
+        .mt-plate::before { content: ''; position: absolute; top: 0; bottom: 0; transform-origin: 50% 100%; box-shadow: inset 0 0.25cqw 0 rgba(255, 255, 255, 0.3), inset 0 -0.7cqw 0 rgba(0, 0, 0, 0.22);
+            background: linear-gradient(180deg, color-mix(in srgb, var(--c), #fff 20%) 0%, var(--c) 50%, color-mix(in srgb, var(--c), #000 32%) 100%); }
+        .mt-plate.a { left: 0; --c: var(--ca); padding-right: 9cqw; }
+        .mt-plate.a::before { left: -6cqw; right: 0; transform: skewX(-20deg); }
+        .mt-plate.b { right: 0; --c: var(--cb); padding-left: 9cqw; }
+        .mt-plate.b::before { left: 0; right: -6cqw; transform: skewX(20deg); }
+        .mt-plate b { position: relative; max-width: 34cqw; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 4.3cqw; font-weight: 800; letter-spacing: 0.05em; text-transform: uppercase; color: #fff; text-shadow: 0 0.3cqw 0 rgba(0, 0, 0, 0.2); }
+        .mt-vs { position: absolute; left: 50%; top: 0.6cqw; width: 12.4cqw; height: 12.4cqw; margin-left: -6.2cqw; border-radius: 50%; display: grid; place-items: center; box-sizing: border-box; border: 0.6cqw solid transparent;
+            background: radial-gradient(circle at 50% 30%, #1c2638 0%, #070b13 80%) padding-box, linear-gradient(135deg, var(--ca) 30%, var(--cb) 70%) border-box;
+            box-shadow: 0 0 0 0.45cqw rgba(7, 11, 19, 0.9), 0 1.6cqw 3cqw -1cqw rgba(0, 0, 0, 0.9); }
+        .mt-vs b { font-size: 4.6cqw; font-weight: 800; font-style: italic; line-height: 1; color: color-mix(in srgb, var(--ca), #fff 40%); padding-right: 0.3cqw; }
+        .mt-vs i { font-style: inherit; color: color-mix(in srgb, var(--cb), #fff 40%); }
+        /* the logos: each in a white die-cut outline; no logo, its initials on a tile of its colour */
+        .mt-logo { position: absolute; top: 15cqw; width: 22cqw; height: 22cqw; display: grid; place-items: center; }
+        .mt-logo.a { left: 13.5cqw; --c: var(--ca); }
+        .mt-logo.b { right: 13.5cqw; --c: var(--cb); }
+        .mt-logo img { width: 100%; height: 100%; object-fit: contain;
+            filter: drop-shadow(0.35cqw 0 0 #fff) drop-shadow(-0.35cqw 0 0 #fff) drop-shadow(0 0.35cqw 0 #fff) drop-shadow(0 -0.35cqw 0 #fff) drop-shadow(0 1.4cqw 1.8cqw rgba(0, 0, 0, 0.6)); }
+        .mt-mono { display: grid; place-items: center; width: 19cqw; height: 19cqw; border-radius: 4.6cqw; box-shadow: 0 0 0 0.6cqw #fff, 0 1.6cqw 2.6cqw -0.6cqw rgba(0, 0, 0, 0.8);
+            background: radial-gradient(circle at 30% 22%, rgba(255, 255, 255, 0.28), rgba(255, 255, 255, 0) 55%), repeating-linear-gradient(var(--ang, 45deg), rgba(255, 255, 255, 0.08) 0 0.4cqw, transparent 0.4cqw 1.8cqw), linear-gradient(150deg, color-mix(in srgb, var(--c), #fff 12%), color-mix(in srgb, var(--c), #000 40%));
+            font-family: 'Space Grotesk', 'Inter', sans-serif; font-size: 6cqw; font-weight: 700; letter-spacing: 0.02em; color: #fff; text-shadow: 0 0.3cqw 1cqw rgba(0, 0, 0, 0.4); white-space: nowrap; }
+        /* the tournament's emblem between them, the match under it */
+        .mt-emb { position: absolute; left: 50%; top: 18.5cqw; width: 11.5cqw; height: 11.5cqw; margin-left: -5.75cqw; padding: 0.45cqw; box-sizing: border-box; border-radius: 3cqw; background: linear-gradient(135deg, var(--ca) 25%, var(--cb) 75%); box-shadow: 0 1.8cqw 3cqw -1cqw rgba(0, 0, 0, 0.9); }
+        .mt-emb span { display: grid; place-items: center; width: 100%; height: 100%; border-radius: 2.6cqw; background: radial-gradient(circle at 50% 25%, #1f2a40, #080c16 85%); font-size: 2.9cqw; font-weight: 900; letter-spacing: 0.02em; color: #fff; overflow: hidden; white-space: nowrap; }
+        .mt-no { position: absolute; left: 50%; top: 32.4cqw; transform: translateX(-50%); max-width: 25cqw; padding: 0.6cqw 1.8cqw; border-radius: 1.2cqw; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 2.5cqw; font-weight: 800; letter-spacing: 0.12em; text-transform: uppercase; color: #fff;
+            background: linear-gradient(90deg, color-mix(in srgb, var(--ca), #000 35%), color-mix(in srgb, var(--cb), #000 35%)); box-shadow: inset 0 0.2cqw 0 rgba(255, 255, 255, 0.2); }
+        .mt-play { position: absolute; right: 2.2cqw; bottom: 13.4cqw; display: grid; place-items: center; width: 6.4cqw; height: 6.4cqw; border-radius: 50%; color: #fff; background: rgba(220, 38, 38, 0.92); box-shadow: 0 0.8cqw 2cqw -0.4cqw rgba(0, 0, 0, 0.8); }
+        .mt-play svg { width: 3.4cqw; height: 3.4cqw; margin-left: 0.3cqw; }
+        /* the foot: a dark strip, the two colours on its edge, the scores on it */
+        .mt-strip { position: absolute; left: 0; right: 0; bottom: 0; height: 11cqw; display: grid; grid-template-columns: 1fr auto 1fr; align-items: center; gap: 2cqw; padding: 0.6cqw 3cqw 0; box-sizing: border-box; background: linear-gradient(180deg, #0b1321, #04070d); }
+        .mt-strip::before { content: ''; position: absolute; left: 0; right: 0; top: 0; height: 0.7cqw; background: linear-gradient(90deg, var(--ca) 0%, var(--ca) 36%, var(--cb) 64%, var(--cb) 100%); }
+        .mt-sc { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-family: 'Space Grotesk', 'Inter', sans-serif; font-size: 4.7cqw; font-weight: 700; font-variant-numeric: tabular-nums; color: #fff; }
+        .mt-sc.b { text-align: right; }
+        .mt-sc small { margin-left: 1cqw; font-size: 2.7cqw; font-weight: 700; color: rgba(255, 255, 255, 0.55); }
+        .mt-sc.lost { color: rgba(255, 255, 255, 0.62); }
+        .mt-sc.won::after { content: ' ★'; font-size: 3cqw; color: #facc15; vertical-align: 0.4cqw; }
+        .mt-sc.b.won::after { content: none; }
+        .mt-sc.b.won::before { content: '★ '; font-size: 3cqw; color: #facc15; vertical-align: 0.4cqw; }
+        .mt-sc.tx { font-family: 'Inter', sans-serif; font-size: 2.8cqw; font-weight: 800; letter-spacing: 0.1em; text-transform: uppercase; color: rgba(255, 255, 255, 0.72); }
+        .mt-mid { display: inline-flex; align-items: center; gap: 1cqw; padding: 0.8cqw 2cqw; border-radius: 99px; font-size: 2.5cqw; font-weight: 900; letter-spacing: 0.16em; text-transform: uppercase; color: rgba(255, 255, 255, 0.82); background: rgba(255, 255, 255, 0.08); }
+        .mt-mid.live { color: #fff; background: #dc2626; }
+        .mt-mid.live .dot { width: 1.4cqw; height: 1.4cqw; border-radius: 50%; background: #fff; animation: shDot 1.4s ease-in-out infinite; }
+        .mt-mid.soon { color: #fde68a; background: rgba(245, 158, 11, 0.18); }
+        .mt-foot { display: block; padding: 0 2px; font-size: 0.76rem; font-weight: 700; color: var(--text-muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+        .mt-tile.is-live .mt-foot { color: rgb(var(--accent-rgb)); }
+        .mt-tile.is-live .mt-pic { border-color: rgba(220, 38, 38, 0.75); box-shadow: 0 0 0 1px rgba(220, 38, 38, 0.35); }
+        @media (hover: hover) {
+            .mt-tile:hover .mt-pic, .mt-extra:hover .mt-extra-pic { transform: translateY(-4px) scale(1.03); border-color: rgba(255, 255, 255, 0.4); }
+            .mt-tile:hover .mt-foot, .mt-extra:hover .mt-foot { color: var(--text-main); }
+        }
+        .mt-tile:focus-visible, .mt-extra:focus-visible { outline: none; }
+        .mt-tile:focus-visible .mt-pic, .mt-extra:focus-visible .mt-extra-pic { outline: 2px solid var(--accent); outline-offset: 3px; }
+        /* the end of a row: all its matches, its points table, its leaderboards, its poster */
+        .mt-extra { flex: 0 0 clamp(170px, 15vw, 210px); display: flex; flex-direction: column; gap: 7px; scroll-snap-align: start; color: var(--text-main); text-decoration: none; }
+        .mt-extra-pic { position: relative; display: flex; flex-direction: column; justify-content: flex-end; gap: 0.2cqw; aspect-ratio: 16 / 9; overflow: hidden; padding: 0 9% 8%; box-sizing: border-box; border-radius: 10px; color: #fff; container-type: inline-size; border: 1px solid rgba(255, 255, 255, 0.1); transition: transform 0.35s var(--ease-spring), border-color 0.25s var(--ease);
+            background: radial-gradient(90% 90% at 100% 0%, rgba(255, 255, 255, 0.22), transparent 60%), repeating-linear-gradient(-35deg, rgba(255, 255, 255, 0.05) 0 1px, transparent 1px 9px), linear-gradient(140deg, rgb(var(--a, 37, 99, 235)), rgb(var(--b, 9, 22, 64)) 85%); }
+        .x-points .mt-extra-pic { background: radial-gradient(90% 90% at 0% 0%, rgba(255, 255, 255, 0.2), transparent 60%), repeating-linear-gradient(0deg, rgba(255, 255, 255, 0.07) 0 1px, transparent 1px 14px), linear-gradient(200deg, rgb(var(--a, 37, 99, 235)), rgb(var(--b, 9, 22, 64)) 80%); }
+        .x-leaders .mt-extra-pic { background: radial-gradient(70% 90% at 50% 0%, rgba(250, 204, 21, 0.32), transparent 62%), repeating-conic-gradient(from 0deg at 50% 110%, rgba(255, 255, 255, 0.06) 0 6deg, transparent 6deg 14deg), linear-gradient(160deg, rgb(var(--b, 9, 22, 64)), rgb(var(--a, 37, 99, 235)) 120%); }
+        .mt-extra-ico { position: absolute; top: 9cqw; right: 9cqw; width: 22cqw; height: 22cqw; opacity: 0.85; }
+        .mt-extra-ico svg { width: 100%; height: 100%; }
+        .mt-extra-pic b { font-family: 'Space Grotesk', 'Inter', sans-serif; font-size: 15cqw; font-weight: 700; line-height: 0.95; letter-spacing: -0.02em; }
+        .mt-extra-pic > span:last-child:not(.mt-extra-ico) { font-size: 7cqw; font-weight: 800; letter-spacing: 0.06em; text-transform: uppercase; opacity: 0.85; }
+        .x-poster { flex-basis: clamp(230px, 22vw, 300px); }
+        /* the row's end tiles as tall as its matches */
+        .mt-extra-pic { aspect-ratio: auto; height: calc(clamp(230px, 22vw, 300px) * 9 / 16); }
+        @media (max-width: 599px) { .mt-extra-pic { height: calc(74vw * 9 / 16); } }
+        .x-poster .mt-extra-pic { padding: 0; }
+        /* the Top 10: a big outlined number, then the tournament's poster */
+        .sh-rank { position: relative; flex: 0 0 clamp(240px, 23vw, 310px); display: grid; grid-template-columns: 46% 1fr; grid-template-rows: auto auto; align-items: end; scroll-snap-align: start; color: var(--text-main); text-decoration: none; }
+        .sh-num {
+            grid-row: 1; grid-column: 1; justify-self: end; margin-right: -6%; z-index: 0;
+            font-family: 'Space Grotesk', 'Inter', sans-serif; font-weight: 700; font-size: clamp(6.5rem, 10vw, 9.4rem); line-height: 0.76; letter-spacing: -0.06em;
+            color: var(--bg-dark, #0f172a); -webkit-text-stroke: 3px rgba(255, 255, 255, 0.55); paint-order: stroke fill;
+            transition: -webkit-text-stroke-color 0.3s var(--ease);
+        }
+        html[data-theme="light"] .sh-num { -webkit-text-stroke-color: rgba(15, 23, 42, 0.45); }
+        .sh-poster { grid-row: 1; grid-column: 2; position: relative; z-index: 1; display: block; aspect-ratio: 4 / 5; overflow: hidden; border-radius: 10px; border: 1px solid var(--border-color); container-type: inline-size; background: #0b1220; transition: transform 0.35s var(--ease-spring); }
+        .sh-poster > img, .x-poster .mt-extra-pic > img { width: 100%; height: 100%; object-fit: cover; }
+        .x-poster .tc-art--bare .tc-art-mono { top: 50%; left: 8%; transform: translateY(-62%); }
+        .x-poster .tc-art-ghost { position: absolute; right: -4%; bottom: -14%; font-family: 'Space Grotesk', 'Inter', sans-serif; font-weight: 700; font-size: 44cqw; line-height: 1; color: transparent; -webkit-text-stroke: 1px rgba(255, 255, 255, 0.16); white-space: nowrap; }
+        .x-poster .tc-art--bare .tc-art-sport { display: none; }
+        .sh-poster .tc-art--bare .tc-art-mono { top: auto; bottom: 16%; left: 9%; transform: none; min-width: 34cqw; height: 34cqw; border-radius: 9cqw; font-size: 12cqw; }
+        .sh-poster .tc-art--bare .tc-art-copy { left: 9%; bottom: 6%; }
+        .sh-poster .tc-art--bare .tc-art-sport { display: none; }
+        .sh-poster .tc-art-ghost { position: absolute; right: -6%; bottom: -8%; font-family: 'Space Grotesk', 'Inter', sans-serif; font-weight: 700; font-size: 58cqw; line-height: 1; color: transparent; -webkit-text-stroke: 1px rgba(255, 255, 255, 0.14); white-space: nowrap; }
+        .sh-cap { grid-row: 2; grid-column: 2; display: flex; flex-direction: column; gap: 2px; min-width: 0; padding: 8px 2px 0; }
+        .sh-cap b { font-size: 0.8rem; font-weight: 800; line-height: 1.25; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+        .sh-cap small { font-size: 0.7rem; font-weight: 700; color: var(--text-muted); }
+        @media (hover: hover) {
+            .sh-rank:hover .sh-poster { transform: translateY(-4px) scale(1.03); border-color: rgba(255, 255, 255, 0.4); }
+            .sh-rank:hover .sh-num { -webkit-text-stroke-color: rgb(var(--accent-rgb)); }
+        }
+        .sh-more-wrap { display: flex; justify-content: center; }
+        .sh-show-more {
+            display: inline-flex; align-items: center; gap: 8px; padding: 12px 22px; border-radius: 99px; cursor: pointer;
+            font: inherit; font-size: 0.9rem; font-weight: 800; color: var(--text-main);
+            background: var(--surface-1); border: 1px solid var(--border-color-strong); transition: background 0.25s var(--ease), transform 0.25s var(--ease-spring);
+        }
+        .sh-show-more small { padding: 2px 8px; border-radius: 99px; font-size: 0.72rem; background: rgba(var(--accent-rgb), 0.2); color: rgb(var(--accent-rgb)); }
+        .sh-show-more:hover { background: var(--surface-1-hover); transform: translateY(-2px); }
+        .sh-show-more:focus-visible, .sh-more:focus-visible, .sh-rank:focus-visible { outline: 2px solid var(--accent); outline-offset: 3px; }
+        @media (max-width: 599px) {
+            .tc-shelves { gap: 26px; margin-top: 30px; }
+            .sh-title { font-size: 1rem; }
+            .mt-tile, .x-poster { flex-basis: 74vw; }
+            .mt-extra { flex-basis: 46vw; }
+            .sh-rank { flex-basis: 62vw; }
+            .sh-num { font-size: 5.6rem; }
+        }
+        @media (prefers-reduced-motion: reduce) {
+            .mt-pic, .mt-extra-pic, .sh-poster, .sh-show-more { transition: none; }
+            .mt-tile:hover .mt-pic, .mt-extra:hover .mt-extra-pic, .sh-rank:hover .sh-poster { transform: none; }
+            .sh-chip .dot, .mt-mid.live .dot { animation: none; }
+        }
         /* loading: the cards' own shape, picture frame included */
         .tournament-card.is-skeleton { pointer-events: none; box-shadow: none; }
-        .tournament-card.is-skeleton::after { display: none; }
+        .tournament-card.is-skeleton::after, .is-skeleton .tc-body::after { display: none; }
         .is-skeleton .tc-media, .tc-skel { position: relative; overflow: hidden; background: rgba(255, 255, 255, 0.05); }
         .tc-skel { display: block; height: 12px; border-radius: 6px; }
         .tc-skel.w1 { width: 82%; height: 15px; margin-bottom: 4px; }
@@ -1656,6 +1902,7 @@
             .tournament-card:hover, .tournament-card:active { transform: none; }
             .tournament-card:hover .tc-media > img, .tournament-card:hover .tc-art { transform: none; }
             .tc-media::after { display: none; }
+            .tc-eq i, .status-live .tc-track i::before { animation: none; }
         }
         @media (max-width: 599px) {
             .sport-tabs { margin-bottom: 18px; }
@@ -4387,6 +4634,8 @@
                 <button type="button" class="tt-clear" id="tournamentsRetry" hidden>Try again</button>
             </div>
         </div>
+        <!-- 🎬 the shelves: the Top 10, then a row of matches for each tournament -->
+        <div class="tc-shelves" id="tcShelves"></div>
     </section>
 
     <!-- Latest streams: the YouTube links on the matches, newest first -->
@@ -5551,7 +5800,7 @@
                 .filter(t => tournamentMatchesQuery(t, tournamentQuery))
                 .sort((a, b) => (TOURNAMENT_STATUS_ORDER[a.status] ?? 4) - (TOURNAMENT_STATUS_ORDER[b.status] ?? 4));
             renderTournamentsCount(list.length, byStatus.length);
-            document.getElementById('tournamentsRowTitle').innerHTML = `<span>${tkEscape(sport.label)} tournaments</span>${ofSport.length ? ` <small>${ofSport.length}</small>` : ''}`;
+            document.getElementById('tournamentsRowTitle').innerHTML = `<span>Trending ${tkEscape(sport.label.toLowerCase())} tournaments</span>${ofSport.length ? ` <small>${ofSport.length}</small>` : ''}`;
             grid.setAttribute('aria-label', `${sport.label} tournaments`);
             // still loading: the skeleton cards stay
             if (!tournamentsLoaded && !tournamentsLoadError) return;
@@ -5577,6 +5826,7 @@
                                 : `No ${sport.label.toLowerCase()} tournaments right now.`));
                 document.getElementById('tournamentsEmptyClear').hidden = !filtered;
                 [...grid.children].forEach(dropTournamentCard);
+                renderTournamentShelves([]);
                 grid.hidden = true;
                 empty.style.display = 'block';
                 updateTournamentRowNav();
@@ -5606,6 +5856,7 @@
             if (fresh) grid.scrollLeft = 0;
             updateTournamentRowNav();
             if (fresh || !shown) playTournamentRowIn(grid);
+            renderTournamentShelves(list, fresh);
         }
 
         // A live card's pulse runs only while the card is in view in the row
@@ -5617,6 +5868,7 @@
             if (!tcPulseWatch) tcPulseWatch = new IntersectionObserver((entries) => entries.forEach((e) => {
                 const badge = e.target.querySelector('.tournament-status-badge.live');
                 if (badge) badge.classList.toggle('is-idle', !e.isIntersecting);
+                e.target.classList.toggle('is-idle-card', !e.isIntersecting);
             }), { root: grid, rootMargin: '0px 32px' });
             tcPulseWatch.observe(card);
         }
@@ -5629,8 +5881,9 @@
         // updatedAt and stream links change all the time and show nowhere on
         // a card, so they never make one be drawn again.
         function tournamentCardKey(t, owner) {
-            const { updatedAt, streams, ...shown } = t;
-            return (owner ? 'o' : 'v') + JSON.stringify(shown);
+            const { updatedAt, streams, matches, ...shown } = t;
+            // …except the match on now, and the day (the season bar moves with it)
+            return (owner ? 'o' : 'v') + JSON.stringify(shown) + '|' + JSON.stringify(tournamentLiveNow(t)) + '|' + new Date().toISOString().slice(0, 10);
         }
 
         // A sport's cards come in one after another — only those in view, by
@@ -5642,7 +5895,9 @@
             for (const card of grid.children) {
                 if (card.offsetLeft > end) break;
                 card.animate([{ opacity: 0, transform: 'translateY(18px) scale(0.97)' }, { opacity: 1, transform: 'none' }],
-                    { duration: 560, delay: i++ * 60, easing: 'cubic-bezier(0.16, 1, 0.3, 1)', fill: 'backwards' });
+                    { duration: 560, delay: i * 60, easing: 'cubic-bezier(0.16, 1, 0.3, 1)', fill: 'backwards' });
+                countUpCard(card, 160 + i * 60);
+                i++;
             }
         }
 
@@ -5705,14 +5960,17 @@
                     ${showManage ? `<button type="button" class="tournament-manage-btn" data-manage-btn title="Manage this tournament">${TC_ICONS.gear}<span>Manage</span></button>` : ''}
                 </div>`;
             }
-            const sub = tournamentCardSub(t);
-            const subIcon = statusKey === 'upcoming' && !(Number(t.matchCount) > 0) ? TC_ICONS.calendar : TC_ICONS.matches;
+            const now = statusKey === 'live' ? tournamentLiveNow(t) : null;
+            const stats = tournamentCardStats(t);
+            const season = tournamentSeason(t, statusKey);
             card.innerHTML = `
                 <div class="tc-media">${statusHtml}</div>
                 <div class="tc-body">
+                    <p class="tc-kicker">${TOURNAMENT_SPORT_ICONS[sportKey]}<span>${tkEscape(tournamentCardMeta(t))}</span></p>
                     <h3>${tkEscape(t.name)}</h3>
-                    <p class="tc-meta">${TOURNAMENT_SPORT_ICONS[sportKey]}<span>${tkEscape(tournamentCardMeta(t))}</span></p>
-                    ${sub ? `<p class="tc-sub">${subIcon}<span>${tkEscape(sub)}</span></p>` : ''}
+                    ${now ? `<div class="tc-now"><span class="tc-eq" aria-hidden="true"><i></i><i></i><i></i></span><span class="tc-now-k">Now</span><span class="tc-now-t">${tkEscape(now.title)}</span>${now.label ? `<span class="tc-now-l">${tkEscape(now.label)}</span>` : ''}</div>` : ''}
+                    ${stats.length ? `<div class="tc-stats">${stats.map(x => `<div><b${x.word ? ' class="is-word"' : ` data-n="${x.n}"`}>${tkEscape(x.word || String(x.n))}</b><small>${tkEscape(x.label)}</small></div>`).join('')}</div>` : ''}
+                    ${season ? `<div class="tc-season${season.cls ? ' ' + season.cls : ''}" style="--p: ${season.pct}"><div class="tc-season-top"><b>${tkEscape(season.text)}</b><span>${tkEscape(season.range)}</span></div><div class="tc-track"><i></i></div></div>` : ''}
                     ${ownerHtml}
                 </div>
             `;
@@ -5735,27 +5993,347 @@
             return card;
         }
 
-        // "Cricket · Season 3 · Mumbai" — what kind of tournament, and where.
+        // "Cricket · T20 · Season 3 · Mumbai" — what kind of tournament, and where.
         function tournamentCardMeta(t) {
             const info = t.info || {};
             const sport = TOURNAMENT_SPORTS[t.sport] || TOURNAMENT_SPORTS.cricket;
-            return [sport.label, info.season, info.city || info.venue].map(v => String(v || '').trim()).filter(Boolean).join(' · ');
+            return [sport.label, info.format, info.season, info.city || info.venue].map(v => String(v || '').trim()).filter(Boolean).join(' · ');
         }
-        // "28 matches · 1 Sept – 31 Oct", or "Starts 8 Nov · 6 fixtures"
-        function tournamentCardSub(t) {
-            const info = t.info || {};
-            const day = (d) => {
-                const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(d || '');
-                return m ? new Date(Date.UTC(+m[1], +m[2] - 1, +m[3])).toLocaleDateString('en-IN', { day: 'numeric', month: 'short', timeZone: 'UTC' }) : '';
-            };
-            const s = day(info.startDate), e = day(info.endDate);
-            if (t.status === 'upcoming' && !(Number(t.matchCount) > 0)) {
-                const f = Number(t.upcomingCount) || 0;
-                return [s ? `Starts ${s}` : '', f ? `${f} fixture${f === 1 ? '' : 's'}` : ''].filter(Boolean).join(' · ');
+        // ================================================================
+        // 🎬 THE SHELVES under the trending row: the Top 10 (by matches
+        // played), then a row of each tournament's matches — the one on now
+        // first, then the newest results, then its fixtures — and "Show
+        // more" for the next tournaments. They follow the same sport, search
+        // and filters as the row above. Drawn again only when what they show
+        // changes, so a quiet refresh never moves a row being looked at.
+        // ================================================================
+        const SHELF_BATCH = 4;
+        let shelvesShown = SHELF_BATCH, shelvesSig = '', shelvesSport = '';
+        function shelfMatchUrl(t, m) { return `/score/tournament/${encodeURIComponent(t.token)}/match/${encodeURIComponent(m.id)}`; }
+        function shelfScore(s) { return s ? `${s.runs}/${s.wickets}` : ''; }
+        function shelfSide(x, key) { return (x && (x.short || x.name)) || (key === 'a' ? 'Team A' : 'Team B'); }
+        // ── a match's own picture, in the cricket intro's design ──
+        // Two halves in the teams' colours (a team's saved colour, else the
+        // one its logo is mostly made of, else one picked from its name), its
+        // name on a plate across the top, VS on the join, each logo in a white
+        // die-cut outline (no logo: its initials on a tile of its colour), the
+        // tournament's emblem between them, the scores along a dark strip at
+        // the foot. And a pattern of its own (picked from the match), so no two
+        // tiles look the same.
+        function shelfHash(s) { let h = 2166136261; for (const ch of String(s || '')) h = Math.imul(h ^ ch.codePointAt(0), 16777619) >>> 0; return h; }
+        function shelfHexHsl(hex) {
+            const [r, g, b] = [1, 3, 5].map(i => parseInt(hex.slice(i, i + 2), 16) / 255);
+            const mx = Math.max(r, g, b), mn = Math.min(r, g, b), l = (mx + mn) / 2, d = mx - mn;
+            if (!d) return [0, 0, l];
+            const sat = d / (1 - Math.abs(2 * l - 1));
+            const h = mx === r ? ((g - b) / d) % 6 : mx === g ? (b - r) / d + 2 : (r - g) / d + 4;
+            return [(h * 60 + 360) % 360, sat, l];
+        }
+        function shelfHsl(h, sat, l) {
+            // kept rich and dark enough for white names on it
+            return `hsl(${Math.round(h)} ${Math.round(Math.min(0.85, Math.max(0.5, sat)) * 100)}% ${Math.round(Math.min(0.48, Math.max(0.3, l)) * 100)}%)`;
+        }
+        const shelfLogoColours = new Map();   // a logo's URL → its main colour ('' none), once read
+        function shelfTeamHue(x, key) {
+            const saved = x && /^#[0-9a-f]{6}$/i.test(x.color || '') ? x.color : (x && x.logo && shelfLogoColours.get(x.logo)) || '';
+            if (saved) { const [h, sat, l] = shelfHexHsl(saved); if (sat > 0.12) return { h, sat, l, own: true }; }
+            return { h: shelfHash((x && (x.name || x.short)) || key) % 360, sat: 0.7, l: 0.42, own: false };
+        }
+        function shelfTileColours(m) {
+            const A = shelfTeamHue(m.a, 'a'), B = shelfTeamHue(m.b, 'b');
+            // two teams never in one colour: the one not its own turns away
+            const gap = Math.abs(((A.h - B.h + 540) % 360) - 180);
+            if (gap < 42) { if (!B.own) B.h = (A.h + 150) % 360; else if (!A.own) A.h = (B.h + 150) % 360; else B.l = Math.max(0.2, B.l - 0.2); }
+            return [shelfHsl(A.h, A.sat, A.l), shelfHsl(B.h, B.sat, B.l)];
+        }
+        // a logo's main colour: its most common strong hue (not its white, black or grey)
+        function shelfReadLogoColour(url) {
+            return new Promise(resolve => {
+                const img = new Image();
+                img.decoding = 'async';
+                img.onload = () => {
+                    try {
+                        const c = document.createElement('canvas'); c.width = c.height = 28;
+                        const g = c.getContext('2d', { willReadFrequently: true });
+                        g.drawImage(img, 0, 0, 28, 28);
+                        const px = g.getImageData(0, 0, 28, 28).data, bins = Array.from({ length: 12 }, () => ({ w: 0, r: 0, g: 0, b: 0 }));
+                        for (let i = 0; i < px.length; i += 4) {
+                            if (px[i + 3] < 200) continue;
+                            const hex = '#' + [px[i], px[i + 1], px[i + 2]].map(v => v.toString(16).padStart(2, '0')).join('');
+                            const [h, sat, l] = shelfHexHsl(hex);
+                            if (sat < 0.3 || l < 0.12 || l > 0.88) continue;
+                            const bin = bins[Math.floor(h / 30) % 12], w = sat;
+                            bin.w += w; bin.r += px[i] * w; bin.g += px[i + 1] * w; bin.b += px[i + 2] * w;
+                        }
+                        const best = bins.reduce((x, y) => y.w > x.w ? y : x);
+                        resolve(best.w > 6 ? '#' + [best.r, best.g, best.b].map(v => Math.round(v / best.w).toString(16).padStart(2, '0')).join('') : '');
+                    } catch (e) { resolve(''); }
+                };
+                img.onerror = () => resolve('');
+                img.src = url;
+            });
+        }
+        // the colours of teams with a logo but no saved colour, read once each
+        // (only logos served from here: another site's would not let it be read)
+        function shelfPaintFromLogos(box, list) {
+            const want = new Set();
+            list.forEach(t => (t.matches || []).forEach(m => [m.a, m.b].forEach(x => {
+                if (x && x.logo && x.logo.startsWith('/') && !/^#[0-9a-f]{6}$/i.test(x.color || '') && !shelfLogoColours.has(x.logo)) want.add(x.logo);
+            })));
+            if (!want.size) return;
+            Promise.all([...want].map(u => shelfReadLogoColour(u).then(c => shelfLogoColours.set(u, c)))).then(() => {
+                const byId = new Map();
+                list.forEach(t => (t.matches || []).forEach(m => byId.set(t.token + '/' + m.id, m)));
+                box.querySelectorAll('.mt-tile[data-mid]').forEach(el => {
+                    const m = byId.get(el.dataset.mid);
+                    if (!m) return;
+                    const [ca, cb] = shelfTileColours(m);
+                    el.style.setProperty('--ca', ca); el.style.setProperty('--cb', cb);
+                });
+            });
+        }
+        function shelfInitials(x, key) {
+            const name = String((x && (x.short || x.name)) || (key === 'a' ? 'A' : 'B')).trim();
+            if (x && x.short) return name.slice(0, 4).toUpperCase();
+            const w = name.split(/\s+/).filter(Boolean);
+            return (w.length > 1 ? w.slice(0, 3).map(s => Array.from(s)[0]).join('') : name.slice(0, 3)).toUpperCase();
+        }
+        function shelfLogo(x, key) {
+            const ini = tkEscape(shelfInitials(x, key));
+            return x && x.logo
+                ? `<span class="mt-logo ${key} has-logo" data-label="${ini}"><img src="${tkEscape(x.logo)}" alt="" loading="lazy" decoding="async"></span>`
+                : `<span class="mt-logo ${key}"><span class="mt-mono">${ini}</span></span>`;
+        }
+        function shelfMark(x, key) {
+            const ini = tkEscape(shelfInitials(x, key));
+            return x && x.logo ? `<span class="mt-wm" data-label="${ini}"><img src="${tkEscape(x.logo)}" alt="" loading="lazy" decoding="async"></span>` : `<span class="mt-wm">${ini}</span>`;
+        }
+        const SHELF_FX = ['lines', 'dots', 'rings', 'seam', 'diamonds', 'beams'];
+        function shelfMatchTile(t, m) {
+            const a = shelfSide(m.a, 'a'), b = shelfSide(m.b, 'b');
+            const [ca, cb] = shelfTileColours(m);
+            const seed = shelfHash(t.token + '|' + m.id + '|' + a + '|' + b);
+            const fx = SHELF_FX[seed % SHELF_FX.length];
+            const score = (sc, side) => sc
+                ? `<span class="mt-sc ${side}${m.winner && m.winner !== side.toUpperCase() ? ' lost' : ''}${m.winner === side.toUpperCase() ? ' won' : ''}">${tkEscape(shelfScore(sc))}${sc.overs ? `<small>${tkEscape(sc.overs)}</small>` : ''}</span>`
+                : `<span class="mt-sc ${side} tx">${m.upcoming ? tkEscape(side === 'a' ? (m.format || 'Fixture') : (m.venue || t.info && (t.info.city || t.info.venue) || 'Venue TBA')) : 'Yet to bat'}</span>`;
+            const mid = m.live ? '<span class="mt-mid live"><span class="dot"></span>Live</span>'
+                : m.upcoming ? '<span class="mt-mid soon">Upcoming</span>'
+                : `<span class="mt-mid">${m.winner ? 'Result' : tkEscape(m.format || 'Match')}</span>`;
+            const foot = m.result || (m.upcoming ? 'Yet to start' : m.live ? 'In progress' : 'Match saved');
+            const emblem = tkEscape(typeof tournamentInitials === 'function' ? tournamentInitials(t) : '');
+            return `<a class="mt-tile${m.live ? ' is-live' : ''}" href="${shelfMatchUrl(t, m)}" data-mid="${tkEscape(t.token + '/' + m.id)}" style="--ca: ${ca}; --cb: ${cb}; --gx: ${38 + seed % 25}%; --ang: ${20 + (seed >>> 5) % 140}deg" aria-label="${tkEscape(`${a} vs ${b}${m.label ? ', ' + m.label : ''}${foot ? ', ' + foot : ''}`)}">
+                <span class="mt-pic fx-${fx}" aria-hidden="true">
+                    <span class="mt-half a">${shelfMark(m.a, 'a')}</span><span class="mt-half b">${shelfMark(m.b, 'b')}</span>
+                    <span class="mt-fx"></span><span class="mt-seam"></span>
+                    <span class="mt-plate a"><b>${tkEscape(a)}</b></span><span class="mt-plate b"><b>${tkEscape(b)}</b></span>
+                    <span class="mt-vs"><b>V<i>S</i></b></span>
+                    ${shelfLogo(m.a, 'a')}${shelfLogo(m.b, 'b')}
+                    <span class="mt-emb"><span>${emblem || '🏏'}</span></span>
+                    <span class="mt-no">${tkEscape(m.label || t.name)}</span>
+                    ${m.video ? '<span class="mt-play" title="Has a stream"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 5.5v13l11-6.5z" fill="currentColor"/></svg></span>' : ''}
+                    <span class="mt-strip">${score(m.sa, 'a')}${mid}${score(m.sb, 'b')}</span>
+                </span>
+                <span class="mt-foot">${tkEscape(foot)}</span>
+            </a>`;
+        }
+        // the end of a row: every tile has something in it — all its matches,
+        // its points table, its leaderboards, and (a short row) its own poster
+        const SHELF_ICONS = {
+            all: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="3"/><path d="M3 9h18M8 4v5M16 4v5"/></svg>',
+            points: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 5h16M4 10h16M4 15h16M4 20h16M9 5v15"/></svg>',
+            leaders: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M8 21h8M12 17v4M7 4h10v5a5 5 0 0 1-10 0z"/><path d="M17 6h3a3 3 0 0 1-3 4M7 6H4a3 3 0 0 0 3 4"/></svg>'
+        };
+        function shelfExtraTiles(t, total) {
+            const url = shelfTournamentUrl(t), tok = tkEscape(t.token);
+            const tile = (kind, href, big, label, sub) => `<a class="mt-extra x-${kind}" href="${tkEscape(href)}" data-token="${tok}">
+                <span class="mt-extra-pic" data-poster-bg="${tok}"><span class="mt-extra-ico">${SHELF_ICONS[kind]}</span><b>${big}</b><span>${label}</span></span>
+                <span class="mt-foot">${sub}</span></a>`;
+            const out = [];
+            if (total > t.matches.length) out.push(tile('all', url, `+${total - t.matches.length}`, `See all ${total} matches`, tkEscape(t.name)));
+            out.push(tile('points', url + '#points', 'Points', 'Table', 'Standings, NRR'));
+            out.push(tile('leaders', url + '#leaderboards', 'Leader', 'boards', 'Top run scorers, wicket takers'));
+            if (t.matches.length + out.length < 5) out.push(`<a class="mt-extra x-poster" href="${tkEscape(url)}" data-token="${tok}"><span class="mt-extra-pic" data-poster-art="${tok}"></span><span class="mt-foot">${tkEscape(t.name)}</span></a>`);
+            return out.join('');
+        }
+        const SHELF_ARROWS = `<span class="sh-nav"><button type="button" class="tc-arrow" data-shelf-dir="-1" aria-label="Back"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M15 18l-6-6 6-6"/></svg></button><button type="button" class="tc-arrow" data-shelf-dir="1" aria-label="More"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 18l6-6-6-6"/></svg></button></span>`;
+        function shelfTournamentUrl(t) { return t.url || `/score/tournament/${encodeURIComponent(t.token)}`; }
+        function renderTournamentShelves(list, fresh) {
+            const box = document.getElementById('tcShelves');
+            if (!box) return;
+            // another sport, search or filter starts again from the first rows
+            const filterKey = [tournamentSport, tournamentFilter, tournamentCity, tournamentWhen, tournamentQuery].join('|');
+            if (shelvesSport !== filterKey || fresh) { shelvesShown = SHELF_BATCH; shelvesSport = filterKey; }
+            const sport = TOURNAMENT_SPORTS[tournamentSport] || TOURNAMENT_SPORTS.cricket;
+            // the Top 10: the most played (the ones on now win a tie)
+            const top = list.filter(t => Number(t.matchCount) > 0).slice()
+                .sort((x, y) => (Number(y.matchCount) - Number(x.matchCount)) || ((y.status === 'live') - (x.status === 'live')))
+                .slice(0, 10);
+            const rows = list.filter(t => Array.isArray(t.matches) && t.matches.length);
+            const shown = rows.slice(0, shelvesShown);
+            const sig = JSON.stringify([tournamentSport, top.map(t => [t.token, t.matchCount, t.name, t.thumb && t.thumb.url]), shown.map(t => [t.token, t.name, t.status, t.matchCount, t.upcomingCount, t.matches]), rows.length]);
+            if (sig === shelvesSig) return;
+            shelvesSig = sig;
+            const keep = {};
+            box.querySelectorAll('.sh-strip[data-key]').forEach(el => { keep[el.dataset.key] = el.scrollLeft; });
+            let html = '';
+            if (top.length >= 3) {
+                html += `<section class="sh-row sh-top" aria-label="Top ${top.length} ${tkEscape(sport.label)} tournaments">
+                    <div class="sh-head"><h3 class="sh-title">Top ${top.length} <span>${tkEscape(sport.label)} tournaments</span></h3>${SHELF_ARROWS}</div>
+                    <div class="sh-strip" data-key="top">${top.map((t, i) => `<a class="sh-rank" href="${tkEscape(shelfTournamentUrl(t))}" data-token="${tkEscape(t.token)}" aria-label="${i + 1}. ${tkEscape(t.name)}">
+                        <span class="sh-num" aria-hidden="true">${i + 1}</span><span class="sh-poster" data-poster="${i}"></span>
+                        <span class="sh-cap"><b>${tkEscape(t.name)}</b><small>${Number(t.matchCount) || 0} played</small></span></a>`).join('')}</div>
+                </section>`;
             }
-            const n = Number(t.matchCount) || 0;
-            return [`${n} match${n === 1 ? '' : 'es'}`, s || e ? (s && e && s !== e ? `${s} – ${e}` : (s || e)) : ''].filter(Boolean).join(' · ');
+            html += shown.map(t => {
+                const total = Math.max(t.matches.length, (Number(t.matchCount) || 0) + (Number(t.upcomingCount) || 0));
+                const statusChip = t.status === 'live' ? '<span class="sh-chip live"><span class="dot"></span>Live</span>' : '';
+                return `<section class="sh-row" aria-label="${tkEscape(t.name)}">
+                    <div class="sh-head"><h3 class="sh-title"><a href="${tkEscape(shelfTournamentUrl(t))}" data-token="${tkEscape(t.token)}">${tkEscape(t.name)}</a>${statusChip}</h3>
+                        <a class="sh-more" href="${tkEscape(shelfTournamentUrl(t))}" data-token="${tkEscape(t.token)}">Show more<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 18l6-6-6-6"/></svg></a>${SHELF_ARROWS}</div>
+                    <div class="sh-strip" data-key="${tkEscape(t.token)}">${t.matches.map(m => shelfMatchTile(t, m)).join('')}${shelfExtraTiles(t, total)}</div>
+                </section>`;
+            }).join('');
+            if (rows.length > shown.length) html += `<div class="sh-more-wrap"><button type="button" class="sh-show-more" id="shShowMore">Show more tournaments <small>${rows.length - shown.length}</small></button></div>`;
+            box.innerHTML = html;
+            // the Top 10's posters: the same picture as each tournament's card
+            box.querySelectorAll('.sh-poster[data-poster]').forEach(el => {
+                const t = top[Number(el.dataset.poster)];
+                const [a, b] = tournamentColours(t);
+                el.style.setProperty('--a', a); el.style.setProperty('--b', b);
+                el.appendChild(tournamentPicture(t));
+            });
+            // the end of each row: its tournament's colours, and its poster
+            const byToken = new Map(shown.map(t => [t.token, t]));
+            box.querySelectorAll('[data-poster-bg], [data-poster-art]').forEach(el => {
+                const t = byToken.get(el.dataset.posterBg || el.dataset.posterArt);
+                if (!t) return;
+                const [a, b] = tournamentColours(t);
+                el.style.setProperty('--a', a); el.style.setProperty('--b', b);
+                if (el.dataset.posterArt) el.appendChild(tournamentPicture(t));
+            });
+            shelfPaintFromLogos(box, shown);
+            box.querySelectorAll('.sh-strip[data-key]').forEach(el => { if (keep[el.dataset.key]) el.scrollLeft = keep[el.dataset.key]; updateShelfArrows(el); });
         }
+        function updateShelfArrows(strip) {
+            const nav = strip.parentNode.querySelector('.sh-nav');
+            if (!nav) return;
+            const end = strip.scrollWidth - strip.clientWidth;
+            nav.hidden = end <= 2;
+            nav.querySelector('[data-shelf-dir="-1"]').disabled = strip.scrollLeft <= 2;
+            nav.querySelector('[data-shelf-dir="1"]').disabled = strip.scrollLeft >= end - 2;
+        }
+        (function shelvesWiring() {
+            const box = document.getElementById('tcShelves');
+            if (!box) return;
+            box.addEventListener('click', (e) => {
+                const more = e.target.closest('#shShowMore');
+                if (more) { shelvesShown += SHELF_BATCH; shelvesSig = ''; renderTournaments(); return; }
+                const arrow = e.target.closest('[data-shelf-dir]');
+                if (arrow) {
+                    const strip = arrow.closest('.sh-row').querySelector('.sh-strip');
+                    strip.scrollBy({ left: Number(arrow.dataset.shelfDir) * strip.clientWidth * 0.85, behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' });
+                    return;
+                }
+                // (signed out, a tournament page and its matches ask for the
+                // sign-in first: the early click guard in <head> covers these)
+            }, true);
+            // a logo or a stream picture that fails: the team's name / the colours
+            box.addEventListener('error', (e) => {
+                const img = e.target;
+                if (!img || img.tagName !== 'IMG') return;
+                const holder = img.closest('.mt-logo, .mt-wm');
+                if (!holder) return;
+                holder.classList.remove('has-logo');
+                if (holder.classList.contains('mt-logo')) {
+                    const mono = document.createElement('span');
+                    mono.className = 'mt-mono';
+                    mono.textContent = holder.dataset.label || '';
+                    holder.replaceChildren(mono);
+                } else holder.textContent = holder.dataset.label || '';
+            }, true);
+            box.addEventListener('scroll', (e) => { if (e.target.classList && e.target.classList.contains('sh-strip')) updateShelfArrows(e.target); }, true);
+            window.addEventListener('resize', () => box.querySelectorAll('.sh-strip').forEach(updateShelfArrows), { passive: true });
+        })();
+        // The match on now: a live cricket tournament's streamed match.
+        function tournamentLiveNow(t) {
+            const s = (t.streams || []).find(x => x && x.live && x.title);
+            return s ? { title: String(s.title), label: String(s.label || '') } : null;
+        }
+        // Its numbers, three at most: played, still to play, teams — then
+        // the overs a side when there is room.
+        function tournamentCardStats(t) {
+            const info = t.info || {};
+            const out = [];
+            const played = Number(t.matchCount) || 0, next = Number(t.upcomingCount) || 0, teams = Number(info.teamCount) || 0;
+            if (played || !next) out.push({ n: played, label: 'Played' });
+            if (next) out.push({ n: next, label: next === 1 ? 'Fixture' : 'Fixtures' });
+            if (teams) out.push({ n: teams, label: 'Teams' });
+            if (out.length < 3 && Number(info.overs) > 0) out.push({ n: Number(info.overs), label: 'Overs' });
+            return out.slice(0, 3);
+        }
+        // How far into its season, by its start and end dates (today on the
+        // line): "Day 19 of 55", "Starts in 4 days", "Final day", "Ended".
+        function tournamentSeason(t, statusKey) {
+            const info = t.info || {};
+            const at = (d) => { const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(d || ''); return m ? Date.UTC(+m[1], +m[2] - 1, +m[3]) : null; };
+            const fmt = (ms) => new Date(ms).toLocaleDateString('en-IN', { day: 'numeric', month: 'short', timeZone: 'UTC' });
+            const s = at(info.startDate), e = at(info.endDate);
+            if (s === null && e === null) return null;
+            const n = new Date(); const today = Date.UTC(n.getFullYear(), n.getMonth(), n.getDate());
+            const D = 864e5, plural = (k, w) => `${k} ${w}${k === 1 ? '' : 's'}`;
+            const range = s !== null && e !== null && s !== e ? `${fmt(s)} – ${fmt(e)}` : fmt(s !== null ? s : e);
+            if (s !== null && today < s) {
+                const k = Math.round((s - today) / D);
+                return { pct: 0, cls: 'is-soon', text: k === 1 ? 'Starts tomorrow' : `Starts in ${plural(k, 'day')}`, range };
+            }
+            if (statusKey === 'upcoming' && !(Number(t.matchCount) > 0)) return { pct: 0, cls: 'is-soon', text: 'Starting soon', range };
+            if (statusKey === 'completed' || (e !== null && today > e)) return { pct: 100, cls: 'is-done', text: statusKey === 'completed' ? 'Completed' : 'Season over', range };
+            if (s === null || e === null || e <= s) return { pct: 100, cls: 'is-done', text: e !== null && today === e ? 'Final day' : 'Under way', range };
+            const total = Math.round((e - s) / D) + 1, day = Math.round((today - s) / D) + 1;
+            return { pct: Math.max(3, Math.min(100, Math.round(day / total * 100))), cls: '', text: today === e ? 'Final day' : `Day ${day} of ${total}`, range };
+        }
+        // The numbers count up as a sport's cards come in.
+        function countUpCard(card, delay) {
+            card.querySelectorAll('.tc-stats b[data-n]').forEach(el => {
+                const end = Number(el.dataset.n) || 0;
+                if (end < 2) return;
+                const t0 = performance.now() + delay, dur = 700;
+                el.textContent = '0';
+                el.dataset.counting = '1';
+                const step = (now) => {
+                    const k = Math.min(1, Math.max(0, (now - t0) / dur));
+                    el.textContent = String(Math.round(end * (1 - Math.pow(1 - k, 3))));
+                    if (k < 1) requestAnimationFrame(step); else delete el.dataset.counting;
+                };
+                requestAnimationFrame(step);
+            });
+        }
+        // The light follows the pointer across a card, which leans toward
+        // it a little (a mouse or trackpad only; never with reduced motion).
+        (function tournamentCardPointer() {
+            if (!window.matchMedia || !matchMedia('(hover: hover) and (pointer: fine)').matches || matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+            let card = null, raf = 0, px = 0, py = 0;
+            const reset = (c) => { if (!c) return; c.style.removeProperty('--rx'); c.style.removeProperty('--ry'); };
+            const paint = () => {
+                raf = 0;
+                if (!card) return;
+                const r = card.getBoundingClientRect();
+                const x = Math.min(1, Math.max(0, (px - r.left) / r.width)), y = Math.min(1, Math.max(0, (py - r.top) / r.height));
+                card.style.setProperty('--mx', `${(x * 100).toFixed(1)}%`);
+                card.style.setProperty('--my', `${(y * 100).toFixed(1)}%`);
+                card.style.setProperty('--rx', `${((x - 0.5) * 5).toFixed(2)}deg`);
+                card.style.setProperty('--ry', `${((0.5 - y) * 4).toFixed(2)}deg`);
+            };
+            document.addEventListener('pointermove', (e) => {
+                const c = e.target && e.target.closest ? e.target.closest('.tournament-card:not(.is-skeleton)') : null;
+                if (c !== card) { reset(card); card = c; }
+                if (!card) return;
+                px = e.clientX; py = e.clientY;
+                if (!raf) raf = requestAnimationFrame(paint);
+            }, { passive: true });
+            document.addEventListener('pointerleave', () => { reset(card); card = null; });
+        })();
 
         // The picture: the owner's thumbnail in the 16:9 frame (centred where
         // they set it), or — without one, or if it fails to load — the
@@ -5772,12 +6350,21 @@
                 img.style.objectPosition = `${thumbPct(th.x)}% ${thumbPct(th.y)}%`;
                 img.addEventListener('error', () => {
                     if (img.parentNode && img.parentNode.classList) img.parentNode.classList.remove('is-photo');
-                    img.replaceWith(tournamentArt(t));
+                    img.replaceWith(tournamentCardArt(t));
                 }, { once: true });
                 img.src = th.url;
                 return img;
             }
-            return tournamentArt(t);
+            // bare: the name is set just below, never twice on one card
+            return tournamentCardArt(t);
+        }
+        function tournamentCardArt(t) {
+            const art = tournamentArt(t, { bare: true });
+            const ghost = document.createElement('span');
+            ghost.className = 'tc-art-ghost';
+            ghost.textContent = tournamentInitials(t);
+            art.insertBefore(ghost, art.firstChild);
+            return art;
         }
         function thumbPct(v) { const n = Number(v); return Number.isFinite(n) ? Math.round(Math.min(100, Math.max(0, n)) * 10) / 10 : 50; }
 

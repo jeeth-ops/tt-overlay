@@ -4513,6 +4513,77 @@ function tournamentStreams(matches, liveMatches, max = 3, hidden = null, now = D
         .slice(0, max);
 }
 
+// 🛡️ Team logos for the homepage's match tiles. A logo the panel saved as
+// data: is far too big to go in a list every visitor loads, so each is served
+// on a URL of its own, named after its content (/api/public/team-logo/<hash>):
+// the list stays small, and a browser fetches each team's logo once, however
+// many tiles show it. The store is filled as the list is built — so it holds
+// only logos of tournaments that list showed to whoever asked (a private
+// tournament's only for the owner's own view: its URL is in no one else's
+// list, and the hash cannot be guessed) — and keeps the latest few hundred.
+// After a restart the next list fills it again.
+const HOME_LOGO_STORE_MAX = 400;
+const HOME_LOGO_MAX_CHARS = 160000;
+const homeLogoStore = new Map();
+function homeLogoUrl(v) {
+    const s = String(v || '');
+    if (/^https:\/\/[^\s"'<>]{1,500}$/i.test(s)) return s;
+    const m = /^data:image\/(png|jpe?g|webp|gif);base64,([A-Za-z0-9+/=]+)$/i.exec(s);
+    if (!m || s.length > HOME_LOGO_MAX_CHARS) return '';
+    const hash = crypto.createHash('sha256').update(s).digest('hex').slice(0, 32);
+    if (homeLogoStore.has(hash)) homeLogoStore.delete(hash);   // newest last
+    else if (homeLogoStore.size >= HOME_LOGO_STORE_MAX) homeLogoStore.delete(homeLogoStore.keys().next().value);
+    homeLogoStore.set(hash, { type: 'image/' + m[1].toLowerCase().replace('jpg', 'jpeg'), buf: Buffer.from(m[2], 'base64') });
+    return '/api/public/team-logo/' + hash;
+}
+app.get('/api/public/team-logo/:hash', (req, res) => {
+    const hit = /^[0-9a-f]{32}$/.test(req.params.hash) ? homeLogoStore.get(req.params.hash) : null;
+    res.set('X-Content-Type-Options', 'nosniff');
+    if (!hit) return res.status(404).set('Cache-Control', 'no-store').end();
+    res.set({ 'Content-Type': hit.type, 'Cache-Control': 'public, max-age=31536000, immutable', 'Content-Security-Policy': "default-src 'none'" });
+    res.send(hit.buf);
+});
+
+// 🎬 The homepage's rows of matches: a cricket tournament's latest matches as
+// tiles — the ones on now first, then the newest results, then fixtures. Only
+// what a tile shows: names, colours, scores, the result, each team's logo (an
+// https link as it is, one held as data: on its own URL — homeLogoUrl). The
+// stream's video unless the owner took it off the homepage.
+const HOME_MATCH_TILES_MAX = 12;
+function homeMatchTiles(matches, liveMatches, hidden = null, max = HOME_MATCH_TILES_MAX, now = Date.now()) {
+    const live = new Set((liveMatches || [])
+        .filter(m => m && m.matchId && Number(m.startedAt) > now - LIVE_STREAM_FRESH_MS)
+        .map(m => m.matchId));
+    const side = (t) => ({
+        name: cleanStreamText(t && t.name, 60),
+        short: cleanStreamText(t && t.short, 8),
+        color: /^#[0-9a-f]{6}$/i.test(String((t && t.color) || '')) ? t.color : '',
+        logo: t && t.logoUrl   // made a URL below, for the tiles kept only
+    });
+    const played = (s) => !!(s && (Number(s.runs) || Number(s.wickets) || oversStrToBallsCount(s.overs)));
+    const score = (s) => played(s) ? { runs: Number(s.runs) || 0, wickets: Number(s.wickets) || 0, overs: cleanStreamText(s.overs, 8) } : null;
+    return (matches || []).filter(m => m && m.matchId).map(m => {
+        const video = youTubeVideoId(currentStreamUrlOf(m));
+        return {
+            id: String(m.matchId).slice(0, 100),
+            a: side(m.teamA), b: side(m.teamB),
+            sa: score(m.scoreA), sb: score(m.scoreB),
+            winner: m.winningTeam === 'A' || m.winningTeam === 'B' ? m.winningTeam : null,
+            result: cleanStreamText(m.matchResultText, 90),
+            label: cleanStreamText(m.matchTitle || (m.matchNo != null && m.matchNo !== '' ? `Match ${m.matchNo}` : ''), 40),
+            live: live.has(m.matchId),
+            upcoming: isUpcomingRecord(m),
+            at: m.savedAt || null,
+            venue: cleanStreamText(m.venue, 60),
+            format: cleanStreamText(m.format, 20),
+            video: video && !(hidden && hidden.has(video)) ? video : null
+        };
+    })
+        .sort((x, y) => (y.live - x.live) || (x.upcoming - y.upcoming) || String(y.at || '').localeCompare(String(x.at || '')))
+        .slice(0, max)
+        .map(t => { t.a.logo = homeLogoUrl(t.a.logo); t.b.logo = homeLogoUrl(t.b.logo); return t; });
+}
+
 // The owner's own say over "Latest streams" (chhayajeeth@gmail.com only, via
 // the /api/admin/streams routes): any YouTube video added by hand, and any
 // video taken off the homepage. One settings document —
@@ -4603,6 +4674,8 @@ app.get('/api/public/tournaments', async (req, res) => {
                     upcomingCount: matches.filter(m => m && m.upcoming === true).length,
                     info: tournamentInfoSummary(doc.info),
                     streams: sport === 'cricket' ? tournamentStreams(matches, doc.liveMatches, 3, hiddenStreams) : [],
+                    // the homepage's row of this tournament's matches
+                    matches: sport === 'cricket' ? homeMatchTiles(publishFreeze.publishedRecords(matches), doc.liveMatches, hiddenStreams) : [],
                     updatedAt: doc.updatedAt || 0,
                     sport,
                     thumb: publicThumb(doc.thumb),
@@ -4677,6 +4750,9 @@ app.get('/api/public/tournaments', async (req, res) => {
                 info: tournamentInfoSummary(doc.info),
                 // Latest streams on the homepage are the cricket matches' links
                 streams: sport === 'cricket' ? tournamentStreams(matches, doc.liveMatches, 3, hiddenStreams) : [],
+                // the homepage's row of this tournament's matches (a private
+                // tournament never got this far — nor did any of its matches)
+                matches: sport === 'cricket' ? homeMatchTiles(publishFreeze.publishedRecords(matches), doc.liveMatches, hiddenStreams) : [],
                 updatedAt: doc.updatedAt || 0,
                 // Legacy docs saved before `sport` existed on the league doc
                 // don't have it stored — normalizeSport falls back to the

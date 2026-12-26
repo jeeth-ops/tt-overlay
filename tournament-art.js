@@ -6,8 +6,12 @@
    the picture when it is uploaded — thumb.palette), or, with no thumbnail,
    a pair picked from its token, so they never change. Its picture, when it
    has no thumbnail: a poster in those colours — its name, monogram and
-   year over a floodlit ground of its sport (`bare`: no name, for a page
-   whose heading already says it). The poster sizes everything in cqw, so
+   year over a picture of its own (`bare`: no name, for a page whose heading
+   already says it). That picture is made from its name: one of eight
+   looks (a floodlit ground, kit stripes, rings, its name set large, a
+   sunburst, halftone, waves, its sport's ball), at an angle, with a light
+   and an accent, all picked from the name — so two tournaments seldom look
+   alike, and one always looks the same. The poster sizes everything in cqw, so
    it needs a `container-type: inline-size` frame around it. Its CSS comes
    with it, added to the page once. */
 
@@ -17,10 +21,41 @@
         .tc-art {
             position: absolute; inset: 0; overflow: hidden; color: #fff;
             background:
-                radial-gradient(80% 100% at 88% -6%, rgba(255, 255, 255, 0.26), rgba(255, 255, 255, 0) 58%),
+                radial-gradient(80% 100% at var(--lx, 88%) -6%, rgba(255, 255, 255, 0.26), rgba(255, 255, 255, 0) 58%),
                 radial-gradient(90% 70% at 10% 112%, rgba(0, 0, 0, 0.45), rgba(0, 0, 0, 0) 70%),
-                linear-gradient(140deg, rgb(var(--a)) 0%, rgb(var(--b)) 82%);
+                linear-gradient(var(--ga, 140deg), rgb(var(--a)) 0%, rgb(var(--b)) 82%);
         }
+        .tc-art:not([data-look="arena"])::before, .tc-art:not([data-look="arena"])::after { display: none; }
+        .tc-art-fx { position: absolute; inset: 0; pointer-events: none; overflow: hidden; }
+        .tc-art-fx svg { position: absolute; }
+        [data-look="stripes"] .tc-art-fx {
+            background: repeating-linear-gradient(var(--ang), rgba(255, 255, 255, 0.11) 0 4.5cqw, rgba(255, 255, 255, 0) 4.5cqw 10cqw);
+            -webkit-mask-image: linear-gradient(calc(var(--ang) + 90deg), transparent 18%, #000 52%, transparent 92%); mask-image: linear-gradient(calc(var(--ang) + 90deg), transparent 18%, #000 52%, transparent 92%);
+        }
+        [data-look="stripes"] .tc-art-fx::after { content: ''; position: absolute; top: -20%; bottom: -20%; left: var(--px); width: 7cqw; transform: rotate(calc(var(--ang) - 90deg)); background: rgba(var(--hi), 0.55); box-shadow: 0 0 6cqw rgba(var(--hi), 0.35); }
+        [data-look="rings"] .tc-art-fx {
+            background: radial-gradient(circle at var(--px) var(--py), rgba(var(--hi), 0.35), rgba(var(--hi), 0) 22%), repeating-radial-gradient(circle at var(--px) var(--py), rgba(255, 255, 255, 0.13) 0 0.5cqw, rgba(255, 255, 255, 0) 0.5cqw 6cqw);
+            -webkit-mask-image: radial-gradient(circle at var(--px) var(--py), #000 30%, transparent 75%); mask-image: radial-gradient(circle at var(--px) var(--py), #000 30%, transparent 75%);
+        }
+        [data-look="type"] .tc-art-fx { display: flex; flex-direction: column; justify-content: center; gap: 1cqw; transform: rotate(-8deg) scale(1.2); }
+        [data-look="type"] .tc-art-fx i {
+            display: block; font-style: normal; white-space: nowrap; font-family: 'Space Grotesk', 'Inter', sans-serif; font-weight: 700; font-size: 17cqw; line-height: 0.95; text-transform: uppercase; letter-spacing: -0.02em;
+            color: transparent; -webkit-text-stroke: 1px rgba(255, 255, 255, 0.2);
+        }
+        [data-look="type"] .tc-art-fx i:nth-child(2) { color: rgba(var(--hi), 0.16); -webkit-text-stroke-color: rgba(var(--hi), 0.5); transform: translateX(-18%); }
+        [data-look="type"] .tc-art-fx i:nth-child(3) { transform: translateX(-36%); }
+        [data-look="burst"] .tc-art-fx {
+            background: radial-gradient(60% 70% at var(--px) 110%, rgba(var(--hi), 0.42), rgba(var(--hi), 0) 70%), repeating-conic-gradient(from var(--ang) at var(--px) 112%, rgba(255, 255, 255, 0.1) 0deg 4deg, rgba(255, 255, 255, 0) 4deg 11deg);
+        }
+        [data-look="burst"] .tc-art-fx svg { left: calc(var(--px) - 13cqw); bottom: -4cqw; width: 26cqw; height: 30cqw; opacity: 0.22; }
+        [data-look="dots"] .tc-art-fx {
+            background: radial-gradient(rgba(255, 255, 255, 0.22) 0.55cqw, rgba(255, 255, 255, 0) 0.65cqw) 0 0 / 3.4cqw 3.4cqw;
+            -webkit-mask-image: linear-gradient(var(--ang), #000 0%, transparent 62%); mask-image: linear-gradient(var(--ang), #000 0%, transparent 62%);
+        }
+        [data-look="dots"] .tc-art-fx::after { content: ''; position: absolute; width: 46cqw; height: 46cqw; left: var(--px); top: var(--py); transform: translate(-50%, -50%); border-radius: 50%; background: radial-gradient(circle, rgba(var(--hi), 0.5), rgba(var(--hi), 0) 68%); }
+        [data-look="waves"] .tc-art-fx svg { left: -2%; bottom: 0; width: 104%; height: 70%; }
+        [data-look="ball"] .tc-art-fx svg { right: -16cqw; top: -14cqw; width: 66cqw; height: 66cqw; transform: rotate(var(--ang)); }
+        [data-look="ball"] .tc-art-fx::after { content: ''; position: absolute; right: -10cqw; top: -10cqw; width: 70cqw; height: 70cqw; border-radius: 50%; background: radial-gradient(circle at 40% 60%, rgba(var(--hi), 0.25), rgba(var(--hi), 0) 60%); }
         .tc-art::before, .tc-art::after {
             content: ''; position: absolute; top: -8%; width: 92%; height: 120%; pointer-events: none;
             background: conic-gradient(from 152deg at 50% 0%, rgba(255, 255, 255, 0) 0deg, rgba(220, 234, 255, 0.11) 10deg, rgba(235, 244, 255, 0.2) 19deg, rgba(220, 234, 255, 0.1) 28deg, rgba(255, 255, 255, 0) 40deg);
@@ -115,6 +150,44 @@ const TOURNAMENT_ART_SCENES = {
     // the net on its posts and a ball over it
     tennis: '<svg class="tc-art-scene" viewBox="0 0 160 90" preserveAspectRatio="xMaxYMax slice" fill="none" stroke="#fff" aria-hidden="true"><path d="M84 60h64l14 30H70z" fill="#10b981" fill-opacity=".22" stroke-opacity=".42"/><path d="M92 60 81.5 90M140 60 150.5 90" stroke-opacity=".3" stroke-width=".8"/><path d="M84.4 81.7h63.2M116 72v9.7" stroke-opacity=".34" stroke-width=".8"/><path d="M76 66.5h80v5.5H76z" fill="#fff" fill-opacity=".1" stroke-opacity=".5"/><path d="M76 63.6v9M156 63.6v9" stroke-opacity=".6" stroke-width="1.2"/><path d="M98 86Q110 38 134 48" stroke-opacity=".32" stroke-dasharray="1 2.2" stroke-linecap="round"/><circle cx="134.6" cy="48.6" r="2.4" fill="#d7f548" stroke="none"/><path d="M133.2 46.9q1.5 1.7 0 3.4M136 46.9q-1.5 1.7 0 3.4" stroke="#fff" stroke-opacity=".75" stroke-width=".5"/></svg>'
 };
+// The picture's own pieces, picked from the name (and token): one look of
+// eight, its angle, where its light falls, its accent. FNV-1a, so the same
+// name always gives the same picture.
+const TOURNAMENT_ART_LOOKS = ['arena', 'stripes', 'rings', 'type', 'burst', 'dots', 'waves', 'ball'];
+const TOURNAMENT_ART_ACCENTS = ['250, 204, 21', '255, 255, 255', '94, 234, 212', '251, 146, 60', '244, 114, 182', '163, 230, 53', '125, 211, 252', '253, 186, 116'];
+function tournamentArtSeed(t) {
+    let h = 2166136261;
+    for (const ch of String((t && t.name) || '') + '|' + String((t && t.token) || '')) h = Math.imul(h ^ ch.codePointAt(0), 16777619) >>> 0;
+    return h;
+}
+function tournamentArtLook(t) {
+    const h = tournamentArtSeed(t);
+    return {
+        look: TOURNAMENT_ART_LOOKS[h % TOURNAMENT_ART_LOOKS.length],
+        accent: TOURNAMENT_ART_ACCENTS[(h >>> 3) % TOURNAMENT_ART_ACCENTS.length],
+        ga: 110 + (h >>> 6) % 110, ang: 20 + (h >>> 9) % 140,
+        px: 22 + (h >>> 13) % 58, py: 18 + (h >>> 17) % 50, lx: 12 + (h >>> 21) % 78
+    };
+}
+// a ball for each sport (the "ball" look): drawn big, a corner of it showing
+const TOURNAMENT_ART_BALLS = {
+    cricket: '<svg viewBox="0 0 100 100" fill="none" stroke="#fff" aria-hidden="true"><circle cx="50" cy="50" r="46" fill="#fff" fill-opacity=".07" stroke-opacity=".3" stroke-width="1.4"/><path d="M28 10c14 22 14 58 0 80M72 10c-14 22-14 58 0 80" stroke-opacity=".38" stroke-width="1.2"/><path d="M31 16l-4 1.5M33 24l-4.5 1M34.5 32l-4.6.5M35.4 40h-4.7M35.7 48h-4.8M35.4 56l-4.7-.2M34.6 64l-4.6-.6M33 72l-4.4-1M31 80l-4.2-1.5M69 16l4 1.5M67 24l4.5 1M65.5 32l4.6.5M64.6 40h4.7M64.3 48h4.8M64.6 56l4.7-.2M65.4 64l4.6-.6M67 72l4.4-1M69 80l4.2-1.5" stroke-opacity=".34" stroke-width="1"/></svg>',
+    football: '<svg viewBox="0 0 100 100" fill="none" stroke="#fff" aria-hidden="true"><circle cx="50" cy="50" r="46" fill="#fff" fill-opacity=".07" stroke-opacity=".3" stroke-width="1.4"/><path d="M50 32l17 12-6.5 20h-21L33 44z" fill="#fff" fill-opacity=".12" stroke-opacity=".38"/><path d="M50 32V6M67 44l24-8M60.5 64l15 21M39.5 64l-15 21M33 44L9 36" stroke-opacity=".3"/></svg>',
+    tabletennis: '<svg viewBox="0 0 100 100" fill="none" stroke="#fff" aria-hidden="true"><circle cx="50" cy="50" r="46" fill="#fff" fill-opacity=".08" stroke-opacity=".3" stroke-width="1.4"/><path d="M14 40c20 10 52 10 72 0" stroke-opacity=".22"/></svg>',
+    volleyball: '<svg viewBox="0 0 100 100" fill="none" stroke="#fff" aria-hidden="true"><circle cx="50" cy="50" r="46" fill="#fff" fill-opacity=".07" stroke-opacity=".3" stroke-width="1.4"/><path d="M50 50c0-20 10-36 24-42M50 50c17 10 26 26 26 40M50 50C33 60 16 62 6 56M50 50c-10-14-28-22-40-20" stroke-opacity=".34" stroke-width="1.2"/></svg>',
+    tennis: '<svg viewBox="0 0 100 100" fill="none" stroke="#fff" aria-hidden="true"><circle cx="50" cy="50" r="46" fill="#fff" fill-opacity=".07" stroke-opacity=".3" stroke-width="1.4"/><path d="M12 26c22 8 22 40 0 48M88 26c-22 8-22 40 0 48" stroke-opacity=".38" stroke-width="1.4"/></svg>'
+};
+function tournamentArtFx(look, sport, t) {
+    if (look === 'arena') return '';
+    if (look === 'type') {
+        const word = tournamentArtEscape(String(tournamentArtTitle(t).title || t.name || '').split(/\s+/).filter(w => w.length > 1).slice(0, 2).join(' ') || tournamentInitials(t));
+        return `<span class="tc-art-fx" aria-hidden="true"><i>${word} ${word}</i><i>${word} ${word}</i><i>${word} ${word}</i></span>`;
+    }
+    if (look === 'burst') return '<span class="tc-art-fx" aria-hidden="true"><svg viewBox="0 0 26 30" fill="#fff"><path d="M6 1h14v8a7 7 0 0 1-14 0zM2 3h4v2H4a3 3 0 0 0 2 3v2a5 5 0 0 1-4-5zM24 3h-4v2h2a3 3 0 0 1-2 3v2a5 5 0 0 0 4-5zM11 15h4v6h-4zM7 22h12v3H7zM5 26h16v4H5z"/></svg></span>';
+    if (look === 'waves') return '<span class="tc-art-fx" aria-hidden="true"><svg viewBox="0 0 160 60" preserveAspectRatio="none"><path d="M0 34C26 18 48 44 80 30s56-16 80-4v34H0z" fill="#fff" fill-opacity=".06"/><path d="M0 44c30-14 54 8 84-4s50-14 76-2v22H0z" fill="#fff" fill-opacity=".08"/><path d="M0 26C30 8 52 36 82 22s52-14 78-2" fill="none" stroke="rgb(var(--hi))" stroke-opacity=".55" stroke-width=".8"/></svg></span>';
+    if (look === 'ball') return `<span class="tc-art-fx" aria-hidden="true">${TOURNAMENT_ART_BALLS[sport] || TOURNAMENT_ART_BALLS.cricket}</span>`;
+    return '<span class="tc-art-fx" aria-hidden="true"></span>';
+}
 // The monogram: a short name the operator set, else the initials of the
 // first four words — not of numbers, years or formats ("20th D Y Patil T20
 // Cup 2026" → DYPC).
@@ -144,13 +217,21 @@ function tournamentArt(t, opts) {
     const [a, b] = tournamentPalette(t.token || t.name);
     const { title, year } = tournamentArtTitle(t);
     const n = Array.from(title).length;
+    const pick = tournamentArtLook(t);
     art.className = `tc-art tc-art--${sport}${bare ? ' tc-art--bare' : ''}`;
+    art.dataset.look = pick.look;
     art.setAttribute('aria-hidden', 'true');
     art.style.setProperty('--a', a);
     art.style.setProperty('--b', b);
+    art.style.setProperty('--hi', pick.accent);
+    art.style.setProperty('--ga', pick.ga + 'deg');
+    art.style.setProperty('--ang', pick.ang + 'deg');
+    art.style.setProperty('--px', pick.px + '%');
+    art.style.setProperty('--py', pick.py + '%');
+    art.style.setProperty('--lx', pick.lx + '%');
     // the longer the name, the smaller it is set (two lines at most)
     art.style.setProperty('--tc-name', `${n <= 10 ? 10 : n <= 16 ? 8.6 : n <= 24 ? 7.4 : n <= 34 ? 6.3 : 5.4}cqw`);
-    art.innerHTML = TOURNAMENT_ART_SCENES[sport]
+    art.innerHTML = (pick.look === 'arena' ? TOURNAMENT_ART_SCENES[sport] : tournamentArtFx(pick.look, sport, t))
         + `<span class="tc-art-mono">${tournamentArtEscape(tournamentInitials(t))}</span>`
         + `<span class="tc-art-copy">${bare ? '' : `<span class="tc-art-name">${tournamentArtEscape(title)}</span>`}`
         + `<span class="tc-art-tags"><span class="tc-art-sport">${TOURNAMENT_SPORT_ICONS[sport]}${tournamentArtEscape(TOURNAMENT_ART_SPORT_LABELS[sport])}</span>`
