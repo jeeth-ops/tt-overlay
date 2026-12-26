@@ -63,6 +63,14 @@
       if (typeof mb.__openManage === 'function') mb.__openManage();
       return;
     }
+    // the owner's picture pen on a shelf's poster (inside its <a href>): same
+    var sp = e.target && e.target.closest && e.target.closest('#tcShelves a [data-shelf-picture]');
+    if (sp) {
+      e.preventDefault();
+      e.stopImmediatePropagation();
+      if (typeof window.__scorvixShelfPicture === 'function') window.__scorvixShelfPicture(sp.getAttribute('data-shelf-picture'));
+      return;
+    }
     // a tournament card, or a match / tournament on the shelves under them
     var card = e.target && e.target.closest && e.target.closest('.tournament-card, #tcShelves a[href^="/score/tournament/"]');
     if (!card || window.__scorvixLoggedIn) return;
@@ -225,6 +233,7 @@
          tournament page). Up here with the other libraries, so nothing is
          fetched between the sign-in listener and the tournaments script. -->
     <script src="/tournament-art.js?v=20261226"></script>
+    <script src="/team-logo-cut.js?v=20261226"></script>
     <script>
         // If the CDN is blocked/offline, fall back to the plain CSS
         // transitions already defined for the auth gate instead of a
@@ -1680,29 +1689,6 @@
         .tc-stats b { font-family: 'Space Grotesk', 'Inter', sans-serif; font-size: 1.22rem; font-weight: 700; line-height: 1; font-variant-numeric: tabular-nums; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
         .tc-stats b.is-word { font-size: 0.98rem; line-height: 1.22rem; }
         .tc-stats small { font-size: 0.6rem; font-weight: 800; letter-spacing: 0.1em; text-transform: uppercase; color: var(--text-muted); white-space: nowrap; }
-        /* how far into its season: start, end, and today on the line */
-        .tc-season { display: flex; flex-direction: column; gap: 7px; }
-        .tc-season-top { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; font-size: 0.72rem; font-weight: 600; color: var(--text-muted); }
-        .tc-season-top b { font-weight: 800; color: rgb(var(--status-rgb)); white-space: nowrap; }
-        .tc-season-top span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-        .tc-track { position: relative; height: 4px; border-radius: 99px; background: var(--border-color); }
-        .tc-track i {
-            position: absolute; left: 0; top: 0; bottom: 0; width: calc(var(--p, 0) * 1%); min-width: 4px; border-radius: inherit;
-            background: linear-gradient(90deg, rgba(var(--a), 0.55), rgb(var(--a)));
-        }
-        .tc-track i::after {
-            content: ''; position: absolute; right: -5px; top: 50%; width: 10px; height: 10px; margin-top: -5px; border-radius: 50%;
-            background: #fff; box-shadow: 0 0 0 3px rgba(var(--a), 0.45), 0 0 12px rgba(var(--a), 0.9);
-        }
-        .tc-season.is-done .tc-track i::after, .tc-season.is-soon .tc-track i::after { display: none; }
-        .tc-season.is-soon .tc-track { background: repeating-linear-gradient(90deg, var(--border-color) 0 6px, transparent 6px 10px); }
-        /* live: today's dot sends out a ring (transform / opacity only) */
-        .status-live .tc-track i::before {
-            content: ''; position: absolute; right: -9px; top: 50%; width: 18px; height: 18px; margin-top: -9px; border-radius: 50%; pointer-events: none;
-            border: 2px solid rgb(var(--a)); animation: tcNowDot 1.8s ease-out infinite;
-        }
-        @keyframes tcNowDot { 0% { transform: scale(0.5); opacity: 0.9; } 100% { transform: scale(1.6); opacity: 0; } }
-        .is-idle-card .tc-track i::before { animation-play-state: paused; }
         /* the owner's view: who made it, public or private, Manage */
         .tc-owner { display: flex; align-items: center; gap: 6px; min-width: 0; margin-top: auto; padding-top: 11px; border-top: 1px solid var(--border-color-soft); }
         .tc-who { flex: 1 1 auto; display: inline-flex; align-items: center; gap: 7px; min-width: 0; font-size: 0.74rem; font-weight: 600; color: var(--text-main); }
@@ -1785,8 +1771,13 @@
         .mt-logo { position: absolute; top: 15cqw; width: 22cqw; height: 22cqw; display: grid; place-items: center; }
         .mt-logo.a { left: 13.5cqw; --c: var(--ca); }
         .mt-logo.b { right: 13.5cqw; --c: var(--cb); }
-        .mt-logo img { width: 100%; height: 100%; object-fit: contain;
-            filter: drop-shadow(0.35cqw 0 0 #fff) drop-shadow(-0.35cqw 0 0 #fff) drop-shadow(0 0.35cqw 0 #fff) drop-shadow(0 -0.35cqw 0 #fff) drop-shadow(0 1.4cqw 1.8cqw rgba(0, 0, 0, 0.6)); }
+        /* cut out: the logo alone, its white line drawn into it (team-logo-cut.js) */
+        .mt-logo img { display: block; max-width: 100%; max-height: 100%; width: auto; height: auto; object-fit: contain; transition: opacity 0.3s var(--ease); }
+        .mt-logo.k-cut img { width: 100%; height: 100%; }
+        /* a photo or a tile of its own: whole, in a thin white line */
+        .mt-logo.k-tile img, .mt-logo.k-raw img { border-radius: 2.2cqw; box-shadow: 0 0 0 0.5cqw #fff, 0 1.4cqw 2.4cqw -0.4cqw rgba(0, 0, 0, 0.75); }
+        .mt-logo.is-pending img, .mt-wm.is-pending img { opacity: 0; }
+        .mt-wm.k-tile img, .mt-wm.k-raw img { border-radius: 4cqw; }
         .mt-mono { display: grid; place-items: center; width: 19cqw; height: 19cqw; border-radius: 4.6cqw; box-shadow: 0 0 0 0.6cqw #fff, 0 1.6cqw 2.6cqw -0.6cqw rgba(0, 0, 0, 0.8);
             background: radial-gradient(circle at 30% 22%, rgba(255, 255, 255, 0.28), rgba(255, 255, 255, 0) 55%), repeating-linear-gradient(var(--ang, 45deg), rgba(255, 255, 255, 0.08) 0 0.4cqw, transparent 0.4cqw 1.8cqw), linear-gradient(150deg, color-mix(in srgb, var(--c), #fff 12%), color-mix(in srgb, var(--c), #000 40%));
             font-family: 'Space Grotesk', 'Inter', sans-serif; font-size: 6cqw; font-weight: 700; letter-spacing: 0.02em; color: #fff; text-shadow: 0 0.3cqw 1cqw rgba(0, 0, 0, 0.4); white-space: nowrap; }
@@ -1831,21 +1822,21 @@
         .mt-extra-ico svg { width: 100%; height: 100%; }
         .mt-extra-pic b { font-family: 'Space Grotesk', 'Inter', sans-serif; font-size: 15cqw; font-weight: 700; line-height: 0.95; letter-spacing: -0.02em; }
         .mt-extra-pic > span:last-child:not(.mt-extra-ico) { font-size: 7cqw; font-weight: 800; letter-spacing: 0.06em; text-transform: uppercase; opacity: 0.85; }
-        .x-poster { flex-basis: clamp(230px, 22vw, 300px); }
+        .x-poster { position: relative; flex-basis: clamp(230px, 22vw, 300px); }
         /* the row's end tiles as tall as its matches */
         .mt-extra-pic { aspect-ratio: auto; height: calc(clamp(230px, 22vw, 300px) * 9 / 16); }
         @media (max-width: 599px) { .mt-extra-pic { height: calc(74vw * 9 / 16); } }
         .x-poster .mt-extra-pic { padding: 0; }
         /* the Top 10: a big outlined number, then the tournament's poster */
-        .sh-rank { position: relative; flex: 0 0 clamp(240px, 23vw, 310px); display: grid; grid-template-columns: 46% 1fr; grid-template-rows: auto auto; align-items: end; scroll-snap-align: start; color: var(--text-main); text-decoration: none; }
+        .sh-rank { position: relative; flex: 0 0 clamp(300px, 29vw, 390px); display: grid; grid-template-columns: 30% 1fr; grid-template-rows: auto auto; align-items: end; scroll-snap-align: start; color: var(--text-main); text-decoration: none; }
         .sh-num {
             grid-row: 1; grid-column: 1; justify-self: end; margin-right: -6%; z-index: 0;
-            font-family: 'Space Grotesk', 'Inter', sans-serif; font-weight: 700; font-size: clamp(6.5rem, 10vw, 9.4rem); line-height: 0.76; letter-spacing: -0.06em;
+            font-family: 'Space Grotesk', 'Inter', sans-serif; font-weight: 700; font-size: clamp(5.6rem, 8.4vw, 8.2rem); line-height: 0.76; letter-spacing: -0.06em;
             color: var(--bg-dark, #0f172a); -webkit-text-stroke: 3px rgba(255, 255, 255, 0.55); paint-order: stroke fill;
             transition: -webkit-text-stroke-color 0.3s var(--ease);
         }
         html[data-theme="light"] .sh-num { -webkit-text-stroke-color: rgba(15, 23, 42, 0.45); }
-        .sh-poster { grid-row: 1; grid-column: 2; position: relative; z-index: 1; display: block; aspect-ratio: 4 / 5; overflow: hidden; border-radius: 10px; border: 1px solid var(--border-color); container-type: inline-size; background: #0b1220; transition: transform 0.35s var(--ease-spring); }
+        .sh-poster { grid-row: 1; grid-column: 2; position: relative; z-index: 1; display: block; aspect-ratio: 16 / 9; overflow: hidden; border-radius: 10px; border: 1px solid var(--border-color); container-type: inline-size; background: #0b1220; transition: transform 0.35s var(--ease-spring); }
         .sh-poster > img, .x-poster .mt-extra-pic > img { width: 100%; height: 100%; object-fit: cover; }
         .x-poster .tc-art--bare .tc-art-mono { top: 50%; left: 8%; transform: translateY(-62%); }
         .x-poster .tc-art-ghost { position: absolute; right: -4%; bottom: -14%; font-family: 'Space Grotesk', 'Inter', sans-serif; font-weight: 700; font-size: 44cqw; line-height: 1; color: transparent; -webkit-text-stroke: 1px rgba(255, 255, 255, 0.16); white-space: nowrap; }
@@ -1861,6 +1852,46 @@
             .sh-rank:hover .sh-poster { transform: translateY(-4px) scale(1.03); border-color: rgba(255, 255, 255, 0.4); }
             .sh-rank:hover .sh-num { -webkit-text-stroke-color: rgb(var(--accent-rgb)); }
         }
+        /* the owner's own controls on the shelves: Pick / Edit Top 10, a row's Picture */
+        .sh-edit { flex: none; display: inline-flex; align-items: center; gap: 6px; margin-left: auto; padding: 6px 12px; border-radius: 99px; cursor: pointer; font: inherit; font-size: 0.78rem; font-weight: 800; color: var(--text-main); background: var(--surface-1); border: 1px solid var(--border-color-strong); transition: background 0.2s var(--ease); }
+        .sh-edit svg { width: 14px; height: 14px; }
+        .sh-edit:hover { background: var(--surface-1-hover); }
+        .sh-edit.is-small { margin-left: 0; padding: 4px 10px; font-size: 0.72rem; }
+        .sh-edit + .sh-nav, .sh-edit + .sh-more { margin-left: 8px; }
+        .sh-top .sh-edit + .sh-nav { margin-left: 8px; }
+        .sh-edit.is-small + .sh-more { margin-left: auto; }
+        .sh-pic-edit { position: absolute; z-index: 3; top: 8px; right: 8px; display: grid; place-items: center; width: 32px; height: 32px; border-radius: 50%; cursor: pointer; color: #fff; background: rgba(8, 12, 22, 0.72); border: 1px solid rgba(255, 255, 255, 0.35); -webkit-backdrop-filter: blur(6px); backdrop-filter: blur(6px); transition: transform 0.2s var(--ease), background 0.2s var(--ease); }
+        .sh-pic-edit svg { width: 15px; height: 15px; }
+        .sh-pic-edit:hover { transform: scale(1.08); background: rgba(8, 12, 22, 0.9); }
+        .sh-pic-edit:focus-visible { outline: 2px solid #fff; outline-offset: 2px; }
+        #t10Modal { position: fixed; inset: 0; z-index: 10000; display: flex; align-items: center; justify-content: center; padding: 20px; box-sizing: border-box; background: var(--overlay-scrim); -webkit-backdrop-filter: blur(14px); backdrop-filter: blur(14px); opacity: 0; pointer-events: none; transition: opacity 0.25s var(--ease); }
+        #t10Modal.open { opacity: 1; pointer-events: auto; }
+        .t10-card { width: 100%; max-width: 560px; max-height: calc(100dvh - 40px); overflow-y: auto; overscroll-behavior: contain; padding: 24px; border-radius: 20px; background: var(--bg-card); border: 1px solid var(--border-color); box-shadow: 0 24px 60px rgba(var(--shadow-rgb), 0.55); }
+        .t10-head { display: flex; align-items: baseline; justify-content: space-between; gap: 10px; }
+        .t10-head h3 { margin: 0; font-size: 1.15rem; font-weight: 800; }
+        .t10-count { font-size: 0.78rem; font-weight: 800; color: var(--text-muted); }
+        .t10-sub { margin: 6px 0 14px; font-size: 0.82rem; line-height: 1.5; color: var(--text-muted); }
+        .t10-list { list-style: none; margin: 0 0 12px; padding: 0; display: flex; flex-direction: column; gap: 8px; }
+        .t10-item { display: grid; grid-template-columns: 26px 72px 1fr auto; align-items: center; gap: 10px; padding: 8px; border-radius: 12px; background: var(--surface-1); border: 1px solid var(--border-color); }
+        .t10-n { font-family: 'Space Grotesk', 'Inter', sans-serif; font-size: 1.1rem; text-align: center; }
+        .t10-pic { position: relative; display: block; width: 72px; aspect-ratio: 16 / 9; overflow: hidden; border-radius: 6px; container-type: inline-size; background: #0b1220; }
+        .t10-pic > img { width: 100%; height: 100%; object-fit: cover; }
+        .t10-pic .tc-art-ghost, .t10-pic .tc-art-copy, .t10-pic .tc-art-tags, .t10-pic .tc-art-sport, .t10-pic .tc-art-year { display: none; }
+        .t10-name { min-width: 0; display: flex; flex-direction: column; font-size: 0.84rem; font-weight: 800; overflow: hidden; }
+        .t10-name small { font-size: 0.7rem; font-weight: 700; color: var(--text-muted); }
+        .t10-acts { display: flex; gap: 4px; }
+        .t10-btn { min-width: 30px; height: 30px; padding: 0 8px; border-radius: 8px; cursor: pointer; font: inherit; font-size: 0.78rem; font-weight: 800; color: var(--text-main); background: transparent; border: 1px solid var(--border-color-strong); }
+        .t10-btn:hover:not(:disabled) { background: var(--surface-1-hover); }
+        .t10-btn:disabled { opacity: 0.4; cursor: default; }
+        .t10-btn.primary { height: 38px; padding: 0 16px; border: 0; color: #fff; background: linear-gradient(135deg, var(--accent), var(--accent-2, var(--accent))); }
+        .t10-btn.ghost { height: 38px; padding: 0 12px; }
+        .t10-empty { padding: 14px; border-radius: 12px; border: 1px dashed var(--border-color-strong); font-size: 0.82rem; color: var(--text-muted); }
+        .t10-add { width: 100%; height: 40px; padding: 0 12px; border-radius: 10px; font: inherit; font-size: 0.85rem; color: var(--text-main); background: var(--surface-1); border: 1px solid var(--border-color-strong); }
+        .t10-note { min-height: 1.2em; margin: 10px 0 0; font-size: 0.8rem; font-weight: 700; color: var(--text-muted); }
+        .t10-note.err { color: #ef4444; }
+        .t10-foot { display: flex; align-items: center; gap: 8px; margin-top: 12px; }
+        .t10-foot > span { flex: 1; }
+        @media (max-width: 520px) { .t10-item { grid-template-columns: 22px 56px 1fr; } .t10-pic { width: 56px; } .t10-acts { grid-column: 1 / -1; justify-content: flex-end; } .t10-foot { flex-wrap: wrap; } }
         .sh-more-wrap { display: flex; justify-content: center; }
         .sh-show-more {
             display: inline-flex; align-items: center; gap: 8px; padding: 12px 22px; border-radius: 99px; cursor: pointer;
@@ -1875,8 +1906,8 @@
             .sh-title { font-size: 1rem; }
             .mt-tile, .x-poster { flex-basis: 74vw; }
             .mt-extra { flex-basis: 46vw; }
-            .sh-rank { flex-basis: 62vw; }
-            .sh-num { font-size: 5.6rem; }
+            .sh-rank { flex-basis: 84vw; }
+            .sh-num { font-size: 4.8rem; }
         }
         @media (prefers-reduced-motion: reduce) {
             .mt-pic, .mt-extra-pic, .sh-poster, .sh-show-more { transition: none; }
@@ -1902,7 +1933,7 @@
             .tournament-card:hover, .tournament-card:active { transform: none; }
             .tournament-card:hover .tc-media > img, .tournament-card:hover .tc-art { transform: none; }
             .tc-media::after { display: none; }
-            .tc-eq i, .status-live .tc-track i::before { animation: none; }
+            .tc-eq i { animation: none; }
         }
         @media (max-width: 599px) {
             .sport-tabs { margin-bottom: 18px; }
@@ -5449,6 +5480,8 @@
         // ▶️ The owner's picks for "Latest streams" — { added, hidden } —
         // come with the list ("hidden" only in the owner's own view).
         let streamPicks = { added: [], hidden: [] };
+        // 🔟 the owner's own Top 10s, { <sport>: [token, …] } — come with the list
+        let homeTop10 = {};
         // 🏐 Volleyball tournaments come from their own module's public list
         // (GET /api/volleyball/public/tournaments — public ones only, unless
         // the server verifies the owner), shaped like the others' cards. Its
@@ -5506,6 +5539,7 @@
         async function loadTournaments(quiet) {
             let next = allTournaments;
             let picks = streamPicks;
+            let top10 = homeTop10;
             try {
                 const headers = {};
                 // Send the Firebase ID token when we have one — the server
@@ -5524,6 +5558,7 @@
                 next = ((data && data.tournaments) || []).concat(await vb, await tn);
                 const sp = (data && data.streamPicks) || {};
                 picks = { added: sp.added || [], hidden: sp.hidden || [] };
+                top10 = (data && data.top10 && typeof data.top10 === 'object') ? data.top10 : {};
             } catch (err) {
                 console.error('Could not load tournaments:', err);
                 if (quiet) return; // keep what is on screen; try again next tick
@@ -5534,11 +5569,12 @@
             }
             tournamentsLoadError = false;
             tournamentsLoaded = true;
-            const sig = JSON.stringify([next, picks]);
+            const sig = JSON.stringify([next, picks, top10]);
             if (quiet && sig === tournamentsSig) return;
             tournamentsSig = sig;
             allTournaments = next;
             streamPicks = picks;
+            homeTop10 = top10;
             renderTournaments(quiet ? { background: true } : undefined);
             renderTicker();
             renderStatsBar();
@@ -5962,7 +5998,6 @@
             }
             const now = statusKey === 'live' ? tournamentLiveNow(t) : null;
             const stats = tournamentCardStats(t);
-            const season = tournamentSeason(t, statusKey);
             card.innerHTML = `
                 <div class="tc-media">${statusHtml}</div>
                 <div class="tc-body">
@@ -5970,7 +6005,6 @@
                     <h3>${tkEscape(t.name)}</h3>
                     ${now ? `<div class="tc-now"><span class="tc-eq" aria-hidden="true"><i></i><i></i><i></i></span><span class="tc-now-k">Now</span><span class="tc-now-t">${tkEscape(now.title)}</span>${now.label ? `<span class="tc-now-l">${tkEscape(now.label)}</span>` : ''}</div>` : ''}
                     ${stats.length ? `<div class="tc-stats">${stats.map(x => `<div><b${x.word ? ' class="is-word"' : ` data-n="${x.n}"`}>${tkEscape(x.word || String(x.n))}</b><small>${tkEscape(x.label)}</small></div>`).join('')}</div>` : ''}
-                    ${season ? `<div class="tc-season${season.cls ? ' ' + season.cls : ''}" style="--p: ${season.pct}"><div class="tc-season-top"><b>${tkEscape(season.text)}</b><span>${tkEscape(season.range)}</span></div><div class="tc-track"><i></i></div></div>` : ''}
                     ${ownerHtml}
                 </div>
             `;
@@ -6046,51 +6080,46 @@
             if (gap < 42) { if (!B.own) B.h = (A.h + 150) % 360; else if (!A.own) A.h = (B.h + 150) % 360; else B.l = Math.max(0.2, B.l - 0.2); }
             return [shelfHsl(A.h, A.sat, A.l), shelfHsl(B.h, B.sat, B.l)];
         }
-        // a logo's main colour: its most common strong hue (not its white, black or grey)
-        function shelfReadLogoColour(url) {
-            return new Promise(resolve => {
-                const img = new Image();
-                img.decoding = 'async';
-                img.onload = () => {
-                    try {
-                        const c = document.createElement('canvas'); c.width = c.height = 28;
-                        const g = c.getContext('2d', { willReadFrequently: true });
-                        g.drawImage(img, 0, 0, 28, 28);
-                        const px = g.getImageData(0, 0, 28, 28).data, bins = Array.from({ length: 12 }, () => ({ w: 0, r: 0, g: 0, b: 0 }));
-                        for (let i = 0; i < px.length; i += 4) {
-                            if (px[i + 3] < 200) continue;
-                            const hex = '#' + [px[i], px[i + 1], px[i + 2]].map(v => v.toString(16).padStart(2, '0')).join('');
-                            const [h, sat, l] = shelfHexHsl(hex);
-                            if (sat < 0.3 || l < 0.12 || l > 0.88) continue;
-                            const bin = bins[Math.floor(h / 30) % 12], w = sat;
-                            bin.w += w; bin.r += px[i] * w; bin.g += px[i + 1] * w; bin.b += px[i + 2] * w;
-                        }
-                        const best = bins.reduce((x, y) => y.w > x.w ? y : x);
-                        resolve(best.w > 6 ? '#' + [best.r, best.g, best.b].map(v => Math.round(v / best.w).toString(16).padStart(2, '0')).join('') : '');
-                    } catch (e) { resolve(''); }
-                };
-                img.onerror = () => resolve('');
-                img.src = url;
-            });
+        // each team's logo, read once (team-logo-cut.js): only the logo, cut out
+        // of a plain white / black ground, in a white die-cut line, its main
+        // colour for a team with none saved; then every tile showing it is
+        // drawn again with it
+        function shelfApplyLogo(holder, r) {
+            const img = holder.querySelector('img');
+            holder.classList.remove('is-pending', 'k-cut', 'k-tile', 'k-raw');
+            if (!r || r.kind === 'none' || !r.src || !img) {
+                holder.classList.remove('has-logo');
+                if (holder.classList.contains('mt-logo')) {
+                    const mono = document.createElement('span');
+                    mono.className = 'mt-mono';
+                    mono.textContent = holder.dataset.label || '';
+                    holder.replaceChildren(mono);
+                } else holder.textContent = holder.dataset.label || '';
+                return;
+            }
+            holder.classList.add('k-' + r.kind);
+            if (img.getAttribute('src') !== r.src) img.src = r.src;
         }
-        // the colours of teams with a logo but no saved colour, read once each
-        // (only logos served from here: another site's would not let it be read)
         function shelfPaintFromLogos(box, list) {
-            const want = new Set();
-            list.forEach(t => (t.matches || []).forEach(m => [m.a, m.b].forEach(x => {
-                if (x && x.logo && x.logo.startsWith('/') && !/^#[0-9a-f]{6}$/i.test(x.color || '') && !shelfLogoColours.has(x.logo)) want.add(x.logo);
-            })));
-            if (!want.size) return;
-            Promise.all([...want].map(u => shelfReadLogoColour(u).then(c => shelfLogoColours.set(u, c)))).then(() => {
-                const byId = new Map();
-                list.forEach(t => (t.matches || []).forEach(m => byId.set(t.token + '/' + m.id, m)));
+            const urls = new Set([...box.querySelectorAll('[data-logo]')].map(el => el.dataset.logo));
+            if (!urls.size || typeof teamLogoCut !== 'function') {
+                box.querySelectorAll('.is-pending').forEach(el => shelfApplyLogo(el, { kind: 'raw', src: el.dataset.logo }));
+                return;
+            }
+            const byId = new Map();
+            list.forEach(t => (t.matches || []).forEach(m => byId.set(t.token + '/' + m.id, m)));
+            urls.forEach(u => teamLogoCut(u).then(r => {
+                box.querySelectorAll('[data-logo]').forEach(el => { if (el.dataset.logo === u) shelfApplyLogo(el, r); });
+                const c = (r && r.colours && r.colours[0]) || '';
+                if (shelfLogoColours.get(u) === c) return;
+                shelfLogoColours.set(u, c);
                 box.querySelectorAll('.mt-tile[data-mid]').forEach(el => {
                     const m = byId.get(el.dataset.mid);
-                    if (!m) return;
+                    if (!m || ![m.a, m.b].some(x => x && x.logo === u)) return;
                     const [ca, cb] = shelfTileColours(m);
                     el.style.setProperty('--ca', ca); el.style.setProperty('--cb', cb);
                 });
-            });
+            }));
         }
         function shelfInitials(x, key) {
             const name = String((x && (x.short || x.name)) || (key === 'a' ? 'A' : 'B')).trim();
@@ -6098,15 +6127,24 @@
             const w = name.split(/\s+/).filter(Boolean);
             return (w.length > 1 ? w.slice(0, 3).map(s => Array.from(s)[0]).join('') : name.slice(0, 3)).toUpperCase();
         }
+        // a logo already read is drawn as it will stay; one not yet, hidden until it is
+        function shelfLogoImg(url) {
+            const r = typeof teamLogoCut === 'function' ? teamLogoCut.peek(url) : null;
+            return r && r.kind !== 'none' && r.src
+                ? { cls: ' k-' + r.kind, img: `<img src="${tkEscape(r.src)}" alt="" decoding="async">` }
+                : { cls: ' is-pending', img: '<img alt="" decoding="async">' };
+        }
         function shelfLogo(x, key) {
             const ini = tkEscape(shelfInitials(x, key));
-            return x && x.logo
-                ? `<span class="mt-logo ${key} has-logo" data-label="${ini}"><img src="${tkEscape(x.logo)}" alt="" loading="lazy" decoding="async"></span>`
-                : `<span class="mt-logo ${key}"><span class="mt-mono">${ini}</span></span>`;
+            if (!(x && x.logo)) return `<span class="mt-logo ${key}"><span class="mt-mono">${ini}</span></span>`;
+            const l = shelfLogoImg(x.logo);
+            return `<span class="mt-logo ${key} has-logo${l.cls}" data-label="${ini}" data-logo="${tkEscape(x.logo)}">${l.img}</span>`;
         }
         function shelfMark(x, key) {
             const ini = tkEscape(shelfInitials(x, key));
-            return x && x.logo ? `<span class="mt-wm" data-label="${ini}"><img src="${tkEscape(x.logo)}" alt="" loading="lazy" decoding="async"></span>` : `<span class="mt-wm">${ini}</span>`;
+            if (!(x && x.logo)) return `<span class="mt-wm">${ini}</span>`;
+            const l = shelfLogoImg(x.logo);
+            return `<span class="mt-wm${l.cls}" data-label="${ini}" data-logo="${tkEscape(x.logo)}">${l.img}</span>`;
         }
         const SHELF_FX = ['lines', 'dots', 'rings', 'seam', 'diamonds', 'beams'];
         function shelfMatchTile(t, m) {
@@ -6120,7 +6158,8 @@
             const mid = m.live ? '<span class="mt-mid live"><span class="dot"></span>Live</span>'
                 : m.upcoming ? '<span class="mt-mid soon">Upcoming</span>'
                 : `<span class="mt-mid">${m.winner ? 'Result' : tkEscape(m.format || 'Match')}</span>`;
-            const foot = m.result || (m.upcoming ? 'Yet to start' : m.live ? 'In progress' : 'Match saved');
+            const won = m.winner === 'A' ? a : m.winner === 'B' ? b : '';
+            const foot = m.result || (m.upcoming ? 'Yet to start' : m.live ? 'In progress' : won ? `${won} won` : 'Completed');
             const emblem = tkEscape(typeof tournamentInitials === 'function' ? tournamentInitials(t) : '');
             return `<a class="mt-tile${m.live ? ' is-live' : ''}" href="${shelfMatchUrl(t, m)}" data-mid="${tkEscape(t.token + '/' + m.id)}" style="--ca: ${ca}; --cb: ${cb}; --gx: ${38 + seed % 25}%; --ang: ${20 + (seed >>> 5) % 140}deg" aria-label="${tkEscape(`${a} vs ${b}${m.label ? ', ' + m.label : ''}${foot ? ', ' + foot : ''}`)}">
                 <span class="mt-pic fx-${fx}" aria-hidden="true">
@@ -6153,10 +6192,137 @@
             if (total > t.matches.length) out.push(tile('all', url, `+${total - t.matches.length}`, `See all ${total} matches`, tkEscape(t.name)));
             out.push(tile('points', url + '#points', 'Points', 'Table', 'Standings, NRR'));
             out.push(tile('leaders', url + '#leaderboards', 'Leader', 'boards', 'Top run scorers, wicket takers'));
-            if (t.matches.length + out.length < 5) out.push(`<a class="mt-extra x-poster" href="${tkEscape(url)}" data-token="${tok}"><span class="mt-extra-pic" data-poster-art="${tok}"></span><span class="mt-foot">${tkEscape(t.name)}</span></a>`);
+            if (t.matches.length + out.length < 5) out.push(`<a class="mt-extra x-poster" href="${tkEscape(url)}" data-token="${tok}"><span class="mt-extra-pic" data-poster-art="${tok}"></span>${window.__isOwnerViewer && t.ownerUid ? `<span class="sh-pic-edit" role="button" tabindex="0" data-shelf-picture="${tok}" title="Change this tournament's picture">${SHELF_PEN}</span>` : ''}<span class="mt-foot">${tkEscape(t.name)}</span></a>`);
             return out.join('');
         }
         const SHELF_ARROWS = `<span class="sh-nav"><button type="button" class="tc-arrow" data-shelf-dir="-1" aria-label="Back"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M15 18l-6-6 6-6"/></svg></button><button type="button" class="tc-arrow" data-shelf-dir="1" aria-label="More"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 18l6-6-6-6"/></svg></button></span>`;
+        // 🔟 the owner's Top 10 editor: pick up to ten of a sport's tournaments,
+        // set their order, change each one's picture; saved with the owner-only
+        // /api/admin/top10 route (an empty list: ranked by matches played again)
+        const TOP10_SPORTS = new Set(['cricket', 'football', 'tabletennis']);
+        const SHELF_PEN = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 20h9"/><path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4z"/></svg>';
+        function openShelfPicture(token) {
+            if (!window.__isOwnerViewer) return;
+            const t = allTournaments.find(x => x.token === token);
+            if (t && typeof openManageModal === 'function') openManageModal(t);
+        }
+        window.__scorvixShelfPicture = openShelfPicture;
+        const top10Edit = { sport: '', tokens: [], busy: false };
+        function top10Pool() { return allTournaments.filter(t => (t.sport || 'cricket') === top10Edit.sport && t.ownerUid); }
+        function renderTop10Editor() {
+            const box = document.getElementById('t10Modal');
+            if (!box) return;
+            const pool = top10Pool(), byTok = new Map(pool.map(t => [t.token, t]));
+            const picked = top10Edit.tokens.filter(tok => byTok.has(tok));
+            top10Edit.tokens = picked;
+            const list = box.querySelector('#t10List');
+            list.innerHTML = picked.length ? picked.map((tok, i) => {
+                const t = byTok.get(tok);
+                return `<li class="t10-item" data-tok="${tkEscape(tok)}"><b class="t10-n">${i + 1}</b><span class="t10-pic" data-t10-pic="${i}"></span>
+                    <span class="t10-name">${tkEscape(t.name)}<small>${Number(t.matchCount) || 0} played${t.thumb && t.thumb.url ? '' : ' · no picture yet'}</small></span>
+                    <span class="t10-acts"><button type="button" class="t10-btn" data-t10="up" aria-label="Move up"${i ? '' : ' disabled'}>↑</button><button type="button" class="t10-btn" data-t10="down" aria-label="Move down"${i < picked.length - 1 ? '' : ' disabled'}>↓</button>
+                    <button type="button" class="t10-btn wide" data-t10="picture">Picture</button><button type="button" class="t10-btn" data-t10="remove" aria-label="Take out">✕</button></span></li>`;
+            }).join('') : '<li class="t10-empty">None picked: the homepage ranks them by matches played.</li>';
+            list.querySelectorAll('[data-t10-pic]').forEach(el => {
+                const t = byTok.get(picked[Number(el.dataset.t10Pic)]);
+                const [a, b] = tournamentColours(t);
+                el.style.setProperty('--a', a); el.style.setProperty('--b', b);
+                el.appendChild(tournamentPicture(t));
+            });
+            const add = box.querySelector('#t10Add');
+            const rest = pool.filter(t => !picked.includes(t.token)).sort((x, y) => String(x.name).localeCompare(String(y.name)));
+            add.innerHTML = `<option value="">${picked.length >= 10 ? 'Ten picked — take one out to add another' : 'Add a tournament…'}</option>` + rest.map(t => `<option value="${tkEscape(t.token)}">${tkEscape(t.name)}</option>`).join('');
+            add.disabled = picked.length >= 10 || top10Edit.busy;
+            box.querySelectorAll('button').forEach(b => { if (b.dataset.t10 !== 'up' && b.dataset.t10 !== 'down') b.disabled = top10Edit.busy; });
+            box.querySelector('#t10Count').textContent = `${picked.length} / 10`;
+        }
+        function top10Note(text, kind) {
+            const el = document.getElementById('t10Note');
+            if (el) { el.textContent = text || ''; el.className = 't10-note' + (kind ? ' ' + kind : ''); }
+        }
+        function openTop10Editor() {
+            if (!window.__isOwnerViewer || !TOP10_SPORTS.has(tournamentSport)) return;
+            let box = document.getElementById('t10Modal');
+            if (!box) {
+                box = document.createElement('div');
+                box.id = 't10Modal';
+                box.setAttribute('role', 'dialog');
+                box.setAttribute('aria-modal', 'true');
+                box.setAttribute('aria-labelledby', 't10Title');
+                box.innerHTML = `<div class="t10-card">
+                    <div class="t10-head"><h3 id="t10Title">Top 10</h3><span class="t10-count" id="t10Count"></span></div>
+                    <p class="t10-sub">Pick the tournaments for the homepage's Top 10 and put them in order. Each one's picture is its thumbnail: change it with Picture.</p>
+                    <ol class="t10-list" id="t10List"></ol>
+                    <select class="t10-add" id="t10Add" aria-label="Add a tournament"></select>
+                    <p class="t10-note" id="t10Note" role="status"></p>
+                    <div class="t10-foot"><button type="button" class="t10-btn ghost" data-t10="auto">Rank by matches played</button><span></span>
+                        <button type="button" class="t10-btn ghost" data-t10="cancel">Cancel</button><button type="button" class="t10-btn primary" data-t10="save">Save Top 10</button></div>
+                </div>`;
+                document.body.appendChild(box);
+                box.addEventListener('click', async (e) => {
+                    if (e.target === box) { closeTop10Editor(); return; }
+                    const btn = e.target.closest('[data-t10]');
+                    if (!btn || btn.disabled) return;
+                    const act = btn.dataset.t10, item = btn.closest('.t10-item'), toks = top10Edit.tokens;
+                    const i = item ? toks.indexOf(item.dataset.tok) : -1;
+                    if (act === 'up' && i > 0) [toks[i - 1], toks[i]] = [toks[i], toks[i - 1]];
+                    else if (act === 'down' && i >= 0 && i < toks.length - 1) [toks[i + 1], toks[i]] = [toks[i], toks[i + 1]];
+                    else if (act === 'remove' && i >= 0) toks.splice(i, 1);
+                    else if (act === 'auto') { top10Edit.tokens = []; top10Note('Save to rank them by matches played again.'); }
+                    else if (act === 'cancel') { closeTop10Editor(); return; }
+                    else if (act === 'picture' && i >= 0) { const tok = toks[i]; closeTop10Editor(); openShelfPicture(tok); return; }
+                    else if (act === 'save') { await saveTop10(); return; }
+                    renderTop10Editor();
+                });
+                box.querySelector('#t10Add').addEventListener('change', (e) => {
+                    const tok = e.target.value;
+                    if (tok && top10Edit.tokens.length < 10 && !top10Edit.tokens.includes(tok)) top10Edit.tokens.push(tok);
+                    renderTop10Editor();
+                });
+                document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && box.classList.contains('open')) closeTop10Editor(); });
+            }
+            top10Edit.sport = tournamentSport;
+            // start from what the homepage shows now: the owner's pick, else the ranking
+            const shown = [...document.querySelectorAll('#tcShelves .sh-rank[data-token]')].map(a => a.dataset.token);
+            top10Edit.tokens = ((homeTop10[tournamentSport] || []).length ? homeTop10[tournamentSport] : shown).slice(0, 10);
+            top10Edit.busy = false;
+            box.querySelector('#t10Title').textContent = `Top 10 · ${(TOURNAMENT_SPORTS[tournamentSport] || {}).label || ''}`;
+            top10Note('');
+            renderTop10Editor();
+            box.classList.add('open');
+            setTimeout(() => { const f = box.querySelector('#t10Add'); if (f) f.focus({ preventScroll: true }); }, 0);
+        }
+        function closeTop10Editor() {
+            const box = document.getElementById('t10Modal');
+            if (box) box.classList.remove('open');
+        }
+        async function saveTop10() {
+            top10Edit.busy = true;
+            renderTop10Editor();
+            top10Note('Saving…');
+            try {
+                if (!auth.currentUser) throw new Error('Sign in as the owner first');
+                const idToken = await auth.currentUser.getIdToken();
+                const res = await fetch('/api/admin/top10', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json', 'Authorization': `Bearer ${idToken}` },
+                    body: JSON.stringify({ sport: top10Edit.sport, tokens: top10Edit.tokens })
+                });
+                const data = await res.json().catch(() => ({}));
+                if (!res.ok || !data.success) throw new Error((data && data.error) || `Request failed (${res.status})`);
+                homeTop10 = Object.assign({}, homeTop10, { [top10Edit.sport]: data.tokens || [] });
+                if (!(data.tokens || []).length) delete homeTop10[top10Edit.sport];
+                shelvesSig = '';
+                renderTournaments();
+                closeTop10Editor();
+                loadTournaments(true);
+            } catch (err) {
+                top10Note(err.message || 'Could not save the Top 10', 'err');
+            } finally {
+                top10Edit.busy = false;
+                renderTop10Editor();
+            }
+        }
         function shelfTournamentUrl(t) { return t.url || `/score/tournament/${encodeURIComponent(t.token)}`; }
         function renderTournamentShelves(list, fresh) {
             const box = document.getElementById('tcShelves');
@@ -6165,23 +6331,26 @@
             const filterKey = [tournamentSport, tournamentFilter, tournamentCity, tournamentWhen, tournamentQuery].join('|');
             if (shelvesSport !== filterKey || fresh) { shelvesShown = SHELF_BATCH; shelvesSport = filterKey; }
             const sport = TOURNAMENT_SPORTS[tournamentSport] || TOURNAMENT_SPORTS.cricket;
-            // the Top 10: the most played (the ones on now win a tie)
-            const top = list.filter(t => Number(t.matchCount) > 0).slice()
+            // the Top 10: the owner's own pick, in the owner's order (of those
+            // the filters leave); none picked, the most played (the ones on now win a tie)
+            const pinned = (homeTop10[tournamentSport] || []).map(tok => list.find(t => t.token === tok)).filter(Boolean);
+            const top = pinned.length ? pinned : list.filter(t => Number(t.matchCount) > 0).slice()
                 .sort((x, y) => (Number(y.matchCount) - Number(x.matchCount)) || ((y.status === 'live') - (x.status === 'live')))
                 .slice(0, 10);
+            const owner = !!window.__isOwnerViewer, canPick = owner && TOP10_SPORTS.has(tournamentSport);
             const rows = list.filter(t => Array.isArray(t.matches) && t.matches.length);
             const shown = rows.slice(0, shelvesShown);
-            const sig = JSON.stringify([tournamentSport, top.map(t => [t.token, t.matchCount, t.name, t.thumb && t.thumb.url]), shown.map(t => [t.token, t.name, t.status, t.matchCount, t.upcomingCount, t.matches]), rows.length]);
+            const sig = JSON.stringify([tournamentSport, owner, pinned.length, top.map(t => [t.token, t.matchCount, t.name, t.thumb && [t.thumb.url, t.thumb.x, t.thumb.y]]), shown.map(t => [t.token, t.name, t.status, t.matchCount, t.upcomingCount, t.matches, t.thumb && t.thumb.url]), rows.length]);
             if (sig === shelvesSig) return;
             shelvesSig = sig;
             const keep = {};
             box.querySelectorAll('.sh-strip[data-key]').forEach(el => { keep[el.dataset.key] = el.scrollLeft; });
             let html = '';
-            if (top.length >= 3) {
+            if (top.length >= 3 || pinned.length || canPick) {
                 html += `<section class="sh-row sh-top" aria-label="Top ${top.length} ${tkEscape(sport.label)} tournaments">
-                    <div class="sh-head"><h3 class="sh-title">Top ${top.length} <span>${tkEscape(sport.label)} tournaments</span></h3>${SHELF_ARROWS}</div>
+                    <div class="sh-head"><h3 class="sh-title">Top ${top.length} <span>${tkEscape(sport.label)} tournaments</span></h3>${canPick ? `<button type="button" class="sh-edit" id="shTopEdit">${SHELF_PEN}<span>${pinned.length ? 'Edit Top 10' : 'Pick Top 10'}</span></button>` : ''}${SHELF_ARROWS}</div>
                     <div class="sh-strip" data-key="top">${top.map((t, i) => `<a class="sh-rank" href="${tkEscape(shelfTournamentUrl(t))}" data-token="${tkEscape(t.token)}" aria-label="${i + 1}. ${tkEscape(t.name)}">
-                        <span class="sh-num" aria-hidden="true">${i + 1}</span><span class="sh-poster" data-poster="${i}"></span>
+                        <span class="sh-num" aria-hidden="true">${i + 1}</span><span class="sh-poster" data-poster="${i}"></span>${owner && t.ownerUid ? `<span class="sh-pic-edit" role="button" tabindex="0" data-shelf-picture="${tkEscape(t.token)}" title="Change this tournament's picture">${SHELF_PEN}</span>` : ''}
                         <span class="sh-cap"><b>${tkEscape(t.name)}</b><small>${Number(t.matchCount) || 0} played</small></span></a>`).join('')}</div>
                 </section>`;
             }
@@ -6189,7 +6358,7 @@
                 const total = Math.max(t.matches.length, (Number(t.matchCount) || 0) + (Number(t.upcomingCount) || 0));
                 const statusChip = t.status === 'live' ? '<span class="sh-chip live"><span class="dot"></span>Live</span>' : '';
                 return `<section class="sh-row" aria-label="${tkEscape(t.name)}">
-                    <div class="sh-head"><h3 class="sh-title"><a href="${tkEscape(shelfTournamentUrl(t))}" data-token="${tkEscape(t.token)}">${tkEscape(t.name)}</a>${statusChip}</h3>
+                    <div class="sh-head"><h3 class="sh-title"><a href="${tkEscape(shelfTournamentUrl(t))}" data-token="${tkEscape(t.token)}">${tkEscape(t.name)}</a>${statusChip}</h3>${owner && t.ownerUid ? `<button type="button" class="sh-edit is-small" data-shelf-picture="${tkEscape(t.token)}" title="Change this tournament's picture">${SHELF_PEN}<span>Picture</span></button>` : ''}
                         <a class="sh-more" href="${tkEscape(shelfTournamentUrl(t))}" data-token="${tkEscape(t.token)}">Show more<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 18l6-6-6-6"/></svg></a>${SHELF_ARROWS}</div>
                     <div class="sh-strip" data-key="${tkEscape(t.token)}">${t.matches.map(m => shelfMatchTile(t, m)).join('')}${shelfExtraTiles(t, total)}</div>
                 </section>`;
@@ -6226,9 +6395,16 @@
         (function shelvesWiring() {
             const box = document.getElementById('tcShelves');
             if (!box) return;
+            box.addEventListener('keydown', (e) => {
+                const pic = (e.key === 'Enter' || e.key === ' ') && e.target.closest && e.target.closest('span[data-shelf-picture]');
+                if (pic) { e.preventDefault(); e.stopPropagation(); openShelfPicture(pic.dataset.shelfPicture); }
+            });
             box.addEventListener('click', (e) => {
                 const more = e.target.closest('#shShowMore');
                 if (more) { shelvesShown += SHELF_BATCH; shelvesSig = ''; renderTournaments(); return; }
+                if (e.target.closest('#shTopEdit')) { openTop10Editor(); return; }
+                const pic = e.target.closest('[data-shelf-picture]');
+                if (pic) { e.preventDefault(); e.stopPropagation(); openShelfPicture(pic.dataset.shelfPicture); return; }
                 const arrow = e.target.closest('[data-shelf-dir]');
                 if (arrow) {
                     const strip = arrow.closest('.sh-row').querySelector('.sh-strip');
@@ -6271,27 +6447,6 @@
             if (teams) out.push({ n: teams, label: 'Teams' });
             if (out.length < 3 && Number(info.overs) > 0) out.push({ n: Number(info.overs), label: 'Overs' });
             return out.slice(0, 3);
-        }
-        // How far into its season, by its start and end dates (today on the
-        // line): "Day 19 of 55", "Starts in 4 days", "Final day", "Ended".
-        function tournamentSeason(t, statusKey) {
-            const info = t.info || {};
-            const at = (d) => { const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(d || ''); return m ? Date.UTC(+m[1], +m[2] - 1, +m[3]) : null; };
-            const fmt = (ms) => new Date(ms).toLocaleDateString('en-IN', { day: 'numeric', month: 'short', timeZone: 'UTC' });
-            const s = at(info.startDate), e = at(info.endDate);
-            if (s === null && e === null) return null;
-            const n = new Date(); const today = Date.UTC(n.getFullYear(), n.getMonth(), n.getDate());
-            const D = 864e5, plural = (k, w) => `${k} ${w}${k === 1 ? '' : 's'}`;
-            const range = s !== null && e !== null && s !== e ? `${fmt(s)} – ${fmt(e)}` : fmt(s !== null ? s : e);
-            if (s !== null && today < s) {
-                const k = Math.round((s - today) / D);
-                return { pct: 0, cls: 'is-soon', text: k === 1 ? 'Starts tomorrow' : `Starts in ${plural(k, 'day')}`, range };
-            }
-            if (statusKey === 'upcoming' && !(Number(t.matchCount) > 0)) return { pct: 0, cls: 'is-soon', text: 'Starting soon', range };
-            if (statusKey === 'completed' || (e !== null && today > e)) return { pct: 100, cls: 'is-done', text: statusKey === 'completed' ? 'Completed' : 'Season over', range };
-            if (s === null || e === null || e <= s) return { pct: 100, cls: 'is-done', text: e !== null && today === e ? 'Final day' : 'Under way', range };
-            const total = Math.round((e - s) / D) + 1, day = Math.round((today - s) / D) + 1;
-            return { pct: Math.max(3, Math.min(100, Math.round(day / total * 100))), cls: '', text: today === e ? 'Final day' : `Day ${day} of ${total}`, range };
         }
         // The numbers count up as a sport's cards come in.
         function countUpCard(card, delay) {

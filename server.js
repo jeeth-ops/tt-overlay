@@ -4584,6 +4584,43 @@ function homeMatchTiles(matches, liveMatches, hidden = null, max = HOME_MATCH_TI
         .map(t => { t.a.logo = homeLogoUrl(t.a.logo); t.b.logo = homeLogoUrl(t.b.logo); return t; });
 }
 
+// 🔟 The homepage's Top 10, picked by the owner (the /api/admin/top10 route):
+// for each sport, the tournaments in the order the owner set — none set, the
+// homepage ranks them by matches played. One settings document —
+// { lists: { <sport>: [<publicToken>, …] } }.
+const HOME_TOP10_ID = 'homepageTop10';
+const HOME_TOP10_TOKEN_RE = /^[A-Za-z0-9_-]{1,100}$/;
+function cleanTop10Tokens(v) {
+    const seen = new Set();
+    return (Array.isArray(v) ? v : []).map(x => String(x == null ? '' : x)).filter(x => HOME_TOP10_TOKEN_RE.test(x) && !seen.has(x) && seen.add(x)).slice(0, 10);
+}
+// a sport's Top 10, of the tournaments of that sport in the list being sent
+// (one the viewer may not see is left out — its token too); emptied lists go
+function homeTop10For(lists, tournaments) {
+    const sportOf = new Map(tournaments.map(t => [t.token, t.sport || 'cricket']));
+    const out = {};
+    Object.entries(lists || {}).forEach(([sp, toks]) => {
+        const keep = toks.filter(tok => sportOf.get(tok) === sp);
+        if (keep.length) out[sp] = keep;
+    });
+    return out;
+}
+async function getHomeTop10() {
+    const out = {};
+    if (!settingsCollection) return out;
+    try {
+        const doc = await settingsCollection.findOne({ _id: HOME_TOP10_ID });
+        Object.entries((doc && doc.lists) || {}).forEach(([sp, toks]) => {
+            if (!HOMEPAGE_SPORTS.has(sp)) return;
+            const list = cleanTop10Tokens(toks);
+            if (list.length) out[sp] = list;
+        });
+    } catch (err) {
+        console.log('Homepage Top 10 read error:', err.message || err);
+    }
+    return out;
+}
+
 // The owner's own say over "Latest streams" (chhayajeeth@gmail.com only, via
 // the /api/admin/streams routes): any YouTube video added by hand, and any
 // video taken off the homepage. One settings document —
@@ -4698,7 +4735,7 @@ app.get('/api/public/tournaments', async (req, res) => {
                 return (b.updatedAt || 0) - (a.updatedAt || 0);
             });
             // the owner also sees what was taken off, to put it back
-            return res.json({ success: true, tournaments, ownerView: true, streamPicks: picks });
+            return res.json({ success: true, tournaments, ownerView: true, streamPicks: picks, top10: homeTop10For(await getHomeTop10(), tournaments) });
         }
 
         if (publicTournamentsListCache && publicTournamentsListCache.expiresAt > Date.now()) {
@@ -4774,7 +4811,10 @@ app.get('/api/public/tournaments', async (req, res) => {
             return (b.updatedAt || 0) - (a.updatedAt || 0);
         });
 
-        const payload = { success: true, tournaments, streamPicks };
+        // the owner's own Top 10s, of the tournaments in this list only (a
+        // private one the owner pinned is no one else's to see, not even its token)
+        const top10 = homeTop10For(await getHomeTop10(), tournaments);
+        const payload = { success: true, tournaments, streamPicks, top10 };
         publicTournamentsListCache = { payload, expiresAt: Date.now() + PUBLIC_TOURNAMENTS_CACHE_TTL_MS };
         res.json(payload);
     } catch (err) {
@@ -12354,6 +12394,32 @@ adminRouter.post('/settings', async (req, res) => {
         res.json({ success: true });
     } catch (err) {
         res.status(500).json({ success: false, error: 'Could not save settings' });
+    }
+});
+
+// ---- 🔟 Homepage Top 10 — the owner sets a sport's tournaments and their
+// order (at most ten; an empty list gives the ranking by matches played
+// back). Owner only (adminRouter → requireOwner); shown to everyone at once.
+adminRouter.post('/top10', async (req, res) => {
+    if (!settingsCollection) return res.status(503).json({ success: false, error: 'Database not configured' });
+    const body = req.body || {};
+    const sport = String(body.sport || '');
+    if (!HOMEPAGE_SPORTS.has(sport)) return res.status(400).json({ success: false, error: 'Unknown sport' });
+    if (!Array.isArray(body.tokens) || body.tokens.length > 10) return res.status(400).json({ success: false, error: 'Pick at most ten tournaments' });
+    const tokens = cleanTop10Tokens(body.tokens);
+    if (tokens.length !== body.tokens.length) return res.status(400).json({ success: false, error: 'A tournament in that list is not valid' });
+    try {
+        const prev = (await getHomeTop10())[sport] || [];
+        const update = tokens.length
+            ? { $set: { [`lists.${sport}`]: tokens, updatedAt: Date.now() } }
+            : { $unset: { [`lists.${sport}`]: '' }, $set: { updatedAt: Date.now() } };
+        await settingsCollection.updateOne({ _id: HOME_TOP10_ID }, update, { upsert: true });
+        publicTournamentsListCache = null;
+        await logAuditAction(req.ownerEmail, 'Set homepage Top 10', sport, prev.join(',') || 'automatic', tokens.join(',') || 'automatic');
+        res.json({ success: true, sport, tokens });
+    } catch (err) {
+        console.log('Set homepage Top 10 error:', err);
+        res.status(500).json({ success: false, error: 'Could not save the Top 10' });
     }
 });
 
