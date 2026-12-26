@@ -14075,10 +14075,44 @@ function inningsArchiveFromBalls(balls, existing) {
 // own stale copy (see the liveCricketScore handler in cricket-panel*.html).
 // ================================================================
 function panelStateFromMatchRecord(rec, balls, previous) {
-    const archive = (rec.inningsArchive || []).map(i => ({ ...i }));
+    const archive = (rec.inningsArchive || []).map(i => ({ ...i })).sort((a, b) => (Number(a.no) || 0) - (Number(b.no) || 0));
     const lastInn = archive.length ? archive[archive.length - 1] : null;
-    const inningsNumber = lastInn ? lastInn.no : 1;
-    const battingTeam = lastInn ? (lastInn.team === 'B' ? 'B' : 'A') : 'A';
+    const archivedNo = lastInn ? (Number(lastInn.no) || 0) : 0;
+    // 🐛 The innings that ENDS a match (a chase won, or the last side all out)
+    // is never archived — the panel archives an innings only when the next one
+    // starts. Taking the last ARCHIVED innings as the one on the field put a
+    // won chase back to "1st innings, the first side batting, its total": the
+    // panel's own scorecard lost the winners' score, and its batting / bowling
+    // cards lost their innings. The deliveries say which innings was played
+    // last and who batted it; the record's totals (the team's total less its
+    // archived innings) give its score — as panelStateFromSavedMatch does.
+    const regularInn = (b) => { const n = Number(b && b.innings) || 1; return n < 100 ? n : 0; };
+    const playedNo = balls.reduce((m, b) => Math.max(m, regularInn(b)), 0);
+    let inningsNumber = lastInn ? archivedNo : 1;
+    let battingTeam = lastInn ? (lastInn.team === 'B' ? 'B' : 'A') : 'A';
+    let liveScore = null, liveDeclared = !!(lastInn && lastInn.declared), keepCrease = false;
+    if (playedNo > archivedNo) {
+        inningsNumber = playedNo;
+        const own = balls.filter(b => regularInn(b) === playedNo && (b.battingTeam === 'A' || b.battingTeam === 'B'));
+        battingTeam = own.length ? own[own.length - 1].battingTeam : (lastInn ? (lastInn.team === 'A' ? 'B' : 'A') : 'A');
+        const tot = (battingTeam === 'A' ? rec.scoreA : rec.scoreB) || {};
+        const mine = archive.filter(i => i.team === battingTeam);
+        const legal = Math.max(0, oversStrToBallsCount(tot.overs) - mine.reduce((n, i) => n + oversStrToBallsCount(i.overs), 0));
+        liveScore = {
+            runs: Math.max(0, (Number(tot.runs) || 0) - mine.reduce((n, i) => n + (Number(i.runs) || 0), 0)),
+            wickets: Number(tot.wickets) || 0,
+            overs: Math.floor(legal / 6),
+            balls: legal % 6
+        };
+        liveDeclared = false;
+    } else if (lastInn && previous && Number(previous.inningsNumber) === archivedNo + 1 && (previous.battingTeam === 'A' || previous.battingTeam === 'B')) {
+        // the next innings has begun on the panel, no ball bowled in it yet
+        inningsNumber = archivedNo + 1;
+        battingTeam = previous.battingTeam;
+        liveScore = { runs: 0, wickets: 0, overs: 0, balls: 0, ...(previous.score || {}) };
+        liveDeclared = !!previous.declared;
+        keepCrease = true;
+    }
     const lastBalls = oversStrToBallsCount(lastInn && lastInn.overs);
 
     // The panel's own ball log, rebuilt from the canonical deliveries — this
@@ -14130,7 +14164,8 @@ function panelStateFromMatchRecord(rec, balls, previous) {
     // reads this still shows the batters on the stale figures next to a
     // corrected total. Take them from the last delivery, with their real
     // figures out of the corrected cards.
-    const lastBall = balls.length ? balls[balls.length - 1] : null;
+    // (an innings just begun has no delivery yet: the panel's own crease stands)
+    const lastBall = balls.length && !keepCrease ? balls[balls.length - 1] : null;
     const battingRows = ((rec.battingCard || {})[battingTeam] || []).filter(r => (r.inningsNo || 1) === inningsNumber);
     const bowlingRows = ((rec.bowlingCard || {})[battingTeam === 'A' ? 'B' : 'A'] || []).filter(r => (r.inningsNo || 1) === inningsNumber);
     const batTile = (name) => {
@@ -14161,13 +14196,13 @@ function panelStateFromMatchRecord(rec, balls, previous) {
         teamB: { ...((previous && previous.teamB) || {}), ...(rec.teamB || {}) },
         battingTeam,
         inningsNumber,
-        score: {
+        score: liveScore || {
             runs: (lastInn && lastInn.runs) || 0,
             wickets: (lastInn && lastInn.wickets) || 0,
             overs: Math.floor(lastBalls / 6),
             balls: lastBalls % 6
         },
-        declared: !!(lastInn && lastInn.declared),
+        declared: liveDeclared,
         striker: lastBall ? batTile(lastBall.striker) : ((previous && previous.striker) || { name: '', runs: 0, balls: 0, fours: 0, sixes: 0 }),
         nonStriker: lastBall ? batTile(lastBall.nonStriker) : ((previous && previous.nonStriker) || { name: '', runs: 0, balls: 0, fours: 0, sixes: 0 }),
         bowler: lastBall ? bowlTile(lastBall.bowler) : ((previous && previous.bowler) || { name: '', overs: 0, balls: 0, maidens: 0, runs: 0, wickets: 0, runsThisOver: 0, wicketsThisOver: 0 }),
