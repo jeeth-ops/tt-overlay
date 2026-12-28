@@ -150,9 +150,9 @@ async function openHome(browser, { width = 1440, height = 900, reduced = false, 
         if (state.listDown) return route.fulfill({ status: 500, contentType: 'application/json', body: '{"success":false,"tournaments":[]}' });
         // the owner's own view also lists what was taken off
         const ownerView = route.request().headers()['authorization'] === 'Bearer test-owner-token';
-        return route.fulfill({ contentType: 'application/json', body: JSON.stringify({ success: true, tournaments: state.list, streamPicks: ownerView ? state.picks : { added: state.picks.added } }) });
+        return route.fulfill({ contentType: 'application/json', body: JSON.stringify({ success: true, tournaments: state.list, streamPicks: ownerView ? state.picks : { added: state.picks.added }, top10: state.top10 || {} }) });
       }
-      if (u.pathname.startsWith('/api/admin/streams') || u.pathname.startsWith('/api/admin/tournaments/')) {
+      if (u.pathname.startsWith('/api/admin/streams') || u.pathname.startsWith('/api/admin/tournaments/') || u.pathname === '/api/admin/top10') {
         const r = route.request(), type = r.headers()['content-type'] || '', raw = r.postDataBuffer();
         const call = { method: r.method(), path: u.pathname, query: Object.fromEntries(u.searchParams), auth: r.headers()['authorization'] || null, type,
           bytes: raw || null, body: /json/.test(type) && raw && raw.length ? JSON.parse(raw.toString()) : {} };
@@ -666,11 +666,11 @@ async function search(page, text) {
       return { href: a.getAttribute('href'), ratio: +(b.width / b.height).toFixed(3), img: img ? [img.getAttribute('src'), img.style.objectPosition, getComputedStyle(img).objectFit, img.loading] : null,
         art: art ? [art.querySelector('.tc-art-mono').textContent, art.querySelector('.tc-art-sport').textContent] : null, meta: a.querySelector('.tc-kicker').textContent,
         stats: [...a.querySelectorAll('.tc-stats > div')].map((d) => d.querySelector('b').textContent + ' ' + d.querySelector('small').textContent).join(' · '),
-        season: (a.querySelector('.tc-season-top') || {}).textContent || '' };
+        season: !!a.querySelector('.tc-season, .tc-track') };
     }));
     let c = await card('t1');
     eq('a thumbnail: in a 16:9 frame, filled (cover, never stretched), centred where the owner set it, loaded lazily', [c.ratio, c.img], [1.778, ['https://cdn.asl.test/tournament-thumbs/wspl.jpg', '50% 30%', 'cover', 'lazy']]);
-    eq('… the card opens that tournament by its token; its first line, its numbers, its season', [c.href, c.meta, c.stats, /1 Sept – 31 Oct$/.test(c.season)], ['/score/tournament/t1', 'Cricket · T20 · Season 3 · Mumbai', '28 Played · 8 Teams · 20 Overs', true]);
+    eq('… the card opens that tournament by its token; its first line, its numbers; no season bar (the owner took it off)', [c.href, c.meta, c.stats, c.season], ['/score/tournament/t1', 'Cricket · T20 · Season 3 · Mumbai', '28 Played · 8 Teams · 20 Overs', false]);
     c = await card('t7');
     eq('a portrait thumbnail: the same 16:9 frame, cropped where set', [c.ratio, c.img.slice(1, 3)], [1.778, ['50% 20%', 'cover']]);
     c = await card('t6');
@@ -683,7 +683,7 @@ async function search(page, text) {
     eq('a thumbnail that fails to load: the designed picture instead, asked for once', [c.ratio, c.img, c.art, state.imageHits['/tournament-thumbs/broken.jpg']], [1.778, null, ['PMB', 'Cricket'], 1]);
     eq('two tournaments with almost the same name open their own pages', [(await card('t1')).href, (await card('t1b')).href], ['/score/tournament/t1', '/score/tournament/t1b']);
     c = await card('t1b');
-    eq('an upcoming one: its fixtures, and its start on the season line', [c.stats, /^Start/.test(c.season), /20 Nov$/.test(c.season)], ['4 Fixtures', true, true]);
+    eq('an upcoming one: its fixtures', [c.stats, c.season], ['4 Fixtures', false]);
     eq('a long name stays within two lines', await page.$eval('#tournaments-grid a[data-token="t1b"] h3', (h) => h.getBoundingClientRect().height <= parseFloat(getComputedStyle(h).lineHeight) * 2 + 1), true);
     const calls = state.listCalls;
     await page.click('#sportTab-tabletennis');
@@ -705,7 +705,7 @@ async function search(page, text) {
     r = await row(page);
     eq('Volleyball: its own tournaments, from its own module', [await page.evaluate(() => document.activeElement.id), r.cards, r.title, r.search], ['sportTab-volleyball', ['Mumbai Volley League 2026'], 'Trending volleyball tournaments 1', '?sport=volleyball']);
     c = await card('vb-vbt1');
-    eq('… the card opens the volleyball tournament page; its lines; the volleyball picture', [c.href, c.meta, c.stats, c.season, c.art, c.ratio], ['/volleyball/tournament/vbt1', 'Volleyball · Mumbai', '9 Played', 'Day 13 of 2110 Oct – 30 Oct', ['MVL', 'Volleyball'], 1.778]);
+    eq('… the card opens the volleyball tournament page; its lines; the volleyball picture', [c.href, c.meta, c.stats, c.season, c.art, c.ratio], ['/volleyball/tournament/vbt1', 'Volleyball · Mumbai', '9 Played', false, ['MVL', 'Volleyball'], 1.778]);
     if (SHOTS) { await page.evaluate(() => document.getElementById('tournaments').scrollIntoView()); await page.waitForTimeout(600); await page.screenshot({ path: path.join(SHOTS, 'home-volleyball-tab.png') }); }
     eq('… and it is live', await page.$eval('#tournaments-grid a[data-token="vb-vbt1"]', (a) => a.classList.contains('status-live') && !!a.querySelector('.tournament-status-badge.live')), true);
     await page.keyboard.press('ArrowRight');
@@ -713,7 +713,7 @@ async function search(page, text) {
     eq('Tennis: its own tournaments, from its own module (lawn tennis — not Table Tennis)', [await page.evaluate(() => document.activeElement.id), r.cards, r.title, r.search, r.tabs.map((t) => t[1])],
       ['sportTab-tennis', ['Deccan Open 2026'], 'Trending tennis tournaments 1', '?sport=tennis', ['false', 'false', 'false', 'false', 'true']]);
     c = await card('tn-tnt1');
-    eq('… the card opens the tennis tournament page; its lines; the tennis picture', [c.href, c.meta, c.stats, c.season, c.art, c.ratio], ['/tennis/tournament/tnt1', 'Tennis · Pune', '7 Fixtures', 'Starts in 11 days2 Nov – 9 Nov', ['DO', 'Tennis'], 1.778]);
+    eq('… the card opens the tennis tournament page; its lines; the tennis picture', [c.href, c.meta, c.stats, c.season, c.art, c.ratio], ['/tennis/tournament/tnt1', 'Tennis · Pune', '7 Fixtures', false, ['DO', 'Tennis'], 1.778]);
     eq('… the tennis court picture, not the table tennis one', await page.$eval('#tournaments-grid a[data-token="tn-tnt1"] .tc-art', (a) => [a.className, a.dataset.look === 'arena' ? !!a.querySelector('.tc-art-scene path[fill="#10b981"]') : !a.querySelector('.tc-art-scene path[fill="#3b82f6"]'), a.dataset.look === 'ball' ? !!a.querySelector('.tc-art-fx svg') : true]), ['tc-art tc-art--tennis tc-art--bare', true, true]);
     if (SHOTS) { await page.evaluate(() => document.getElementById('tournaments').scrollIntoView()); await page.waitForTimeout(600); await page.screenshot({ path: path.join(SHOTS, 'home-tennis-tab.png') }); }
     await page.keyboard.press('ArrowRight');
@@ -947,11 +947,11 @@ async function search(page, text) {
       [r.rows.length, r.rows[0], r.rows[1], r.rows[2], r.more, r.recentBadge], [5, 'Top 10 Cricket tournaments', 'Western Suburbs Premier LeagueLive', 'Weekend Box Cricket SmashLive', 'Show more tournaments 6', false]);
     const tiles = await page.$$eval('#tcShelves .sh-row:nth-of-type(2) .mt-tile', (ts) => ts.map((a) => [a.getAttribute('href'),
       [...a.querySelectorAll('.mt-plate b')].map((x) => x.textContent).join(' v '), [...a.querySelector('.mt-strip').children].map((x) => x.textContent.trim()).join(' '),
-      a.querySelector('.mt-foot').textContent, !!a.querySelector('.mt-play'), [...a.querySelectorAll('.mt-logo')].map((l) => l.querySelector('img') ? new URL(l.querySelector('img').src).pathname : l.textContent).join(','),
+      a.querySelector('.mt-foot').textContent, !!a.querySelector('.mt-play'), [...a.querySelectorAll('.mt-logo')].map((l) => l.dataset.logo ? `${l.dataset.logo} ${[...l.classList].filter((c) => /^k-/.test(c))} ${/^blob:/.test(l.querySelector('img').src)}` : l.textContent).join(','),
       (a.querySelector('.mt-sc.won') || {}).className || '', a.querySelector('.mt-no').textContent, a.querySelector('.mt-emb').textContent]));
     eq('a tournament\'s row: the match on now, a result (the winner marked, a team\'s logo), a fixture — each opening its own scorecard, drawn like the intro', tiles, [
       ['/score/tournament/t1/match/29', 'BOR v ANL', '150/620.0 Live 40/15.0', 'In progress', true, 'BOR,ANL', '', 'Match 29', 'WSPL'],
-      ['/score/tournament/t1/match/28', 'BAB v ANL', '150/620.0 Result 151/419.1', 'ANL won by 6 wickets', false, '/android-chrome-192x192.png,ANL', 'mt-sc b won', 'Match 28', 'WSPL'],
+      ['/score/tournament/t1/match/28', 'BAB v ANL', '150/620.0 Result 151/419.1', 'ANL won by 6 wickets', false, '/android-chrome-192x192.png k-cut true,ANL', 'mt-sc b won', 'Match 28', 'WSPL'],
       ['/score/tournament/t1/match/30', 'BOR v ANL', 'Fixture Upcoming Mumbai', 'Yet to start', false, 'BOR,ANL', '', 'Match 30', 'WSPL']]);
     const looks = await page.$$eval('#tcShelves .sh-row:nth-of-type(2) .mt-tile', (ts) => ts.map((a) => [getComputedStyle(a).getPropertyValue('--ca').trim(), getComputedStyle(a).getPropertyValue('--cb').trim(), a.querySelector('.mt-pic').className]));
     eq('… each team in its own colour (its saved one, else one from its name: never the two in one), a pattern of its own', [looks[0][0] !== looks[0][1], looks.every((l) => /^mt-pic fx-(lines|dots|rings|seam|diamonds|beams)$/.test(l[2])), new Set(looks.map((l) => l[2] + l[0])).size > 1], [true, true, true]);
@@ -974,6 +974,55 @@ async function search(page, text) {
     eq('… cleared: the first four rows again (a new search starts from the top)', (await read()).rows.length, 5);
     await page.click('#tcShelves .mt-tile');
     eq('signed out: a match opens the sign-in first (the tournament page needs it)', [new URL(page.url()).pathname, await page.evaluate(() => !document.getElementById('auth-gate').classList.contains('hidden')), await page.evaluate(() => sessionStorage.getItem(Object.keys(sessionStorage).find((k) => /redirect/i.test(k)) || ''))], ['/', true, '/score/tournament/t1/match/29']);
+    eq('no page errors', errors, []);
+    await ctx.close();
+  }
+
+  console.log('\n=== the owner\'s own Top 10: pick, order, picture ===');
+  {
+    const tile = (id) => ({ id, a: { name: 'BOR XI', short: 'BOR', color: '#1d4ed8', logo: '' }, b: { name: 'ANL XI', short: 'ANL', color: '#dc2626', logo: '' }, sa: { runs: 150, wickets: 6, overs: '20.0' }, sb: null, winner: null, result: '', label: 'Match ' + id, live: false, upcoming: false, at: null, video: null });
+    const ownerList = TOURNAMENTS.map((t) => Object.assign({ ownerUid: 'u-owner', leagueKey: t.token, createdBy: 'operator@example.com', isPrivate: false }, t, t.token === 't1' ? { matches: [tile('1')] } : {}));
+    const { ctx, page, errors, state } = await openHome(browser, { list: ownerList, owner: true,
+      admin: (call, st) => { if (call.path === '/api/admin/top10') { st.top10 = call.body.tokens.length ? { [call.body.sport]: call.body.tokens } : {}; return { status: 200, json: { success: true, sport: call.body.sport, tokens: call.body.tokens } }; } return { status: 200, json: { success: true } }; } });
+    await page.waitForSelector('#shTopEdit');
+    const ranks = () => page.$$eval('#tcShelves .sh-rank', (as) => as.map((a) => a.dataset.token));
+    eq('the owner: Pick Top 10 on the row; by matches played until picked', [await page.$eval('#shTopEdit', (b) => b.textContent.trim()), (await ranks()).slice(0, 3)], ['Pick Top 10', ['t4', 't1', 't7']]);
+    eq('… each row has its Picture button (the tournament\'s thumbnail), each Top 10 poster its pen', await page.evaluate(() => {
+      const rows = [...document.querySelectorAll('#tcShelves .sh-row:not(.sh-top)')];
+      return [rows.length > 0 && rows.every((r) => (r.querySelector('.sh-head [data-shelf-picture]') || {}).textContent === 'Picture'),
+        [...document.querySelectorAll('#tcShelves .sh-rank')].every((a) => a.querySelector('.sh-pic-edit').dataset.shelfPicture === a.dataset.token)];
+    }), [true, true]);
+    await page.click('#shTopEdit');
+    await page.waitForSelector('#t10Modal.open');
+    const items = () => page.$$eval('#t10List .t10-item', (li) => li.map((x) => x.dataset.tok));
+    eq('the editor starts from the Top 10 shown', (await items()).slice(0, 3), ['t4', 't1', 't7']);
+    await page.click('#t10List .t10-item:nth-child(3) [data-t10="up"]');
+    await page.click('#t10List .t10-item:nth-child(1) [data-t10="remove"]');
+    await page.selectOption('#t10Add', 't4');
+    eq('… move up, take out, add (at the end)', await items(), ['t7', 't1', 't3', 't2', 't6', 't4']);
+    await page.click('[data-t10="save"]');
+    await page.waitForFunction(() => !document.getElementById('t10Modal').classList.contains('open'));
+    const saved = state.adminCalls.filter((c) => c.path === '/api/admin/top10');
+    eq('Save: one owner call with the sport and the order, signed with the owner\'s token', saved.map((c) => [c.method, c.auth, c.body]), [['POST', 'Bearer test-owner-token', { sport: 'cricket', tokens: ['t7', 't1', 't3', 't2', 't6', 't4'] }]]);
+    await page.waitForFunction(() => document.querySelector('#tcShelves .sh-rank') && document.querySelector('#tcShelves .sh-rank').dataset.token === 't7');
+    eq('… the homepage shows the owner\'s Top 10, in that order', [await ranks(), await page.$eval('#tcShelves .sh-top .sh-title', (h) => h.textContent), await page.$eval('#shTopEdit', (b) => b.textContent.trim())], [['t7', 't1', 't3', 't2', 't6', 't4'], 'Top 6 Cricket tournaments', 'Edit Top 10']);
+    await page.click('#tcShelves .sh-rank [data-shelf-picture="t1"]');
+    eq('the pen on its Top 10 poster: the tournament\'s controls open on its thumbnail, the page stays', await page.evaluate(() => [location.pathname, document.getElementById('manage-modal').classList.contains('open'), document.getElementById('manage-modal-name').textContent]), ['/', true, 'Western Suburbs Premier League']);
+    await page.evaluate(() => closeManageModal());
+    await page.click('#tcShelves .sh-head [data-shelf-picture="t1"]');
+    eq('Picture on its row: the same', await page.evaluate(() => [document.getElementById('manage-modal').classList.contains('open'), document.getElementById('manage-modal-name').textContent]), [true, 'Western Suburbs Premier League']);
+    await page.evaluate(() => closeManageModal());
+    if (SHOTS) { await page.click('#shTopEdit'); await page.waitForTimeout(400); await page.screenshot({ path: path.join(SHOTS, 'home-top10-editor.png') }); await page.click('[data-t10="cancel"]'); }
+    eq('no page errors', errors, []);
+    await ctx.close();
+  }
+  {
+    // a visitor: the owner's pick, no controls
+    const { ctx, page, errors, state } = await openHome(browser, {});
+    state.top10 = { cricket: ['t2', 't3', 'tf', 'nope'] };
+    await page.evaluate(() => loadTournaments());
+    await page.waitForFunction(() => document.querySelector('#tcShelves .sh-rank') && document.querySelector('#tcShelves .sh-rank').dataset.token === 't2');
+    eq('a visitor sees the owner\'s Top 10 (only the sport\'s own tournaments in it), and no controls', [await page.$$eval('#tcShelves .sh-rank', (as) => as.map((a) => a.dataset.token)), await page.$$eval('#shTopEdit, [data-shelf-picture]', (b) => b.length)], [['t2', 't3'], 0]);
     eq('no page errors', errors, []);
     await ctx.close();
   }
