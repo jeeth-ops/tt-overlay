@@ -72,7 +72,9 @@ const TELL = /freez|frozen|owner|admin|paused|band kiya|publishing (is )?(off|st
 (async () => {
   const { port, mem } = await bootServer({ idTokens: { 'tok-owner': { uid: OWNER.uid, email: OWNER.email } }, users: F.EMAIL_OF });
   const base = `http://127.0.0.1:${port}`;
-  const freeze = (on) => request(port, 'POST', '/api/admin/publish-freeze', { frozen: on }, { Authorization: 'Bearer tok-owner' });
+  // the switch's own password (a test one) is set first, then sent with each change
+  await request(port, 'POST', '/api/admin/publish-freeze/key', { newKey: 'test-key-one' }, { Authorization: 'Bearer tok-owner' });
+  const freeze = (on) => request(port, 'POST', '/api/admin/publish-freeze', { frozen: on, key: 'test-key-one' }, { Authorization: 'Bearer tok-owner' });
   const browser = await chromium.launch();
   const errors = [];
 

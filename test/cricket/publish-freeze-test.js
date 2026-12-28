@@ -16,6 +16,9 @@
 //      7. the overlays (vMix / OBS / the Stream Engine's browser source)
 //         stay connected with their graphics, and follow again after
 //      8. clips are still received and every ball is still captured
+//      9. the switch's own password: none set — nothing changes; set,
+//         checked on every change, kept only as a salted hash, changed only
+//         with the current one; five wrong tries, then a wait
 //
 //   node test/cricket/publish-freeze-test.js
 'use strict';
@@ -368,6 +371,33 @@ async function serverChecks(){
     eq('the owner, with something that is not on/off: 400, nothing written', [(await admin({ frozen: 'yes' }, 'tok-owner')).status, await settingsDoc()], [400, null]);
   }
 
+  /* ---------------- 9. the switch's own password ---------------- */
+  console.log('\n--- 9. the password on the switch ---');
+  // (test passwords only; the real one is set by the owner on the live site)
+  const KEY1 = 'test-key-one', KEY2 = 'test-key-two';
+  const keyApi = (route, body, tok) => request(port, 'POST', '/api/admin/publish-freeze/' + route, body, tok ? AS(tok) : {});
+  const keyDoc = () => mem.collection('settings').findOne({ _id: 'publishFreezeKey' });
+  {
+    eq('none set yet: the owner\'s view says so', (await admin(null, 'tok-owner')).json.keySet, false);
+    const noKey = await admin({ frozen: true }, 'tok-owner');
+    eq('…and the owner cannot freeze until there is one: 409, nothing written', [noKey.status, noKey.json.keySet, await settingsDoc()], [409, false, null]);
+    eq('…unlocking before one is set: 409', (await keyApi('unlock', { key: KEY1 }, 'tok-owner')).status, 409);
+    const others = [];
+    for (const tok of [null, 'tok-work', 'tok-other', 'not-a-real-token']) others.push((await keyApi('key', { newKey: 'hacker-key' }, tok)).status, (await keyApi('unlock', { key: 'hacker-key' }, tok)).status);
+    eq('anyone but the owner: 403 on setting and unlocking, nothing stored', [[...new Set(others)], await keyDoc()], [[403], null]);
+    eq('a password too short or too long: 400', [(await keyApi('key', { newKey: 'abc' }, 'tok-owner')).status, (await keyApi('key', { newKey: 'x'.repeat(65) }, 'tok-owner')).status, await keyDoc()], [400, 400, null]);
+    const set = await keyApi('key', { newKey: KEY1 }, 'tok-owner');
+    const kd = await keyDoc();
+    eq('the owner sets it: saved as a salted hash — the password itself nowhere', [set.status, (await admin(null, 'tok-owner')).json.keySet, /^[0-9a-f]{64}$/.test(kd.hash), /^[0-9a-f]{32}$/.test(kd.salt), JSON.stringify(kd).includes(KEY1)], [200, true, true, true, false]);
+    eq('setting it again without the current one: refused, unchanged', [(await keyApi('key', { newKey: 'other-key' }, 'tok-owner')).status, (await keyDoc()).hash === kd.hash], [401, true]);
+    eq('unlock: the wrong one 401, the right one 200', [(await keyApi('unlock', { key: 'nope-nope' }, 'tok-owner')).status, (await keyApi('unlock', { key: KEY1 }, 'tok-owner')).status], [401, 200]);
+    eq('freezing with the wrong one: 401, nothing written', [(await admin({ frozen: true, key: 'nope-nope' }, 'tok-owner')).status, await settingsDoc()], [401, null]);
+    const ch = await keyApi('key', { key: KEY1, newKey: KEY2 }, 'tok-owner');
+    eq('changed with the current one: the old one no longer opens it, the new one does', [ch.status, (await keyApi('unlock', { key: KEY1 }, 'tok-owner')).status, (await keyApi('unlock', { key: KEY2 }, 'tok-owner')).status, (await keyDoc()).salt !== kd.salt], [200, 401, 200, true]);
+    const audits = (await mem.collection('auditLogs').find({}).toArray()).filter(a => /password/i.test(a.action || ''));
+    eq('set and changed are in Activity History, without any password in them', [audits.map(a => a.action), audits.some(a => JSON.stringify(a).includes('test-key'))], [['Freeze switch password set', 'Freeze switch password changed'], false]);
+  }
+
   /* ---------------- the pages, before anything is frozen ---------------- */
   // match A (FRZ-T1, a tournament match of one creator): a panel that takes
   // patches (cricket-panel2), the same match on a second laptop opened before
@@ -413,7 +443,7 @@ async function serverChecks(){
   /* ---------------- ON ---------------- */
   console.log('\n--- 1. ON: scoring carries on, the public stands still ---');
   const frozenAtState = { A: clone(ovA.last()), Als: clone(ovAls.last()), B: clone(ovB.last()), C: clone(ovC.last()) };
-  const on = await admin({ frozen: true }, 'tok-owner');
+  const on = await admin({ frozen: true, key: KEY2 }, 'tok-owner');
   const stOn = await settingsDoc();
   eq('the owner turns it ON: saved, with who and when', [on.status, on.json.frozen, on.json.changed, on.json.changedBy === OWNER.email, stOn && stOn.frozen, stOn && stOn.changedBy === OWNER.email], [200, true, true, true, true, true]);
   const audit = await mem.collection('auditLogs').find({}).toArray();
@@ -534,7 +564,7 @@ async function serverChecks(){
   const pubPages = [ovA, ovAls, ledA, ovB, ovC, lateA, lateAls, lateB, lateG];
   const markOff = pubPages.map(p => p.so.got.length);
   const panelsBefore = [panelA, laptop2, panelB].map(p => [p.so.got.length, p.drops.length]);
-  const off = await admin({ frozen: false }, 'tok-owner');
+  const off = await admin({ frozen: false, key: KEY2 }, 'tok-owner');
   eq('the owner turns it OFF: saved, the two matches that moved are published', [off.status, off.json.frozen, off.json.changed, off.json.republished, (await settingsDoc()).frozen], [200, false, true, 2, false]);
   ok('every public page of match A now shows the latest score', await until(() => [ovA, ovAls, ledA, lateA, lateAls, lateG].every(p => pubScore(p.last()) === '36/2')),
     [ovA, ovAls, ledA, lateA, lateAls, lateG].map(p => pubScore(p.last())).join(' '));
@@ -555,7 +585,15 @@ async function serverChecks(){
   const n0 = ovAls.of('ls:patch').length;
   panelA.send(matchState(T1, 40, 2, 16));
   ok('the next ball reaches every overlay at once, the patch-takers as a patch', await until(() => [ovA, ovAls, ledA].every(p => pubScore(p.last()) === '40/2')) && ovAls.of('ls:patch').slice(n0).every(g => g.data.b !== 0));
-  eq('OFF again: nothing to do', (await admin({ frozen: false }, 'tok-owner')).json.changed, false);
+  eq('OFF again: nothing to do', (await admin({ frozen: false, key: KEY2 }, 'tok-owner')).json.changed, false);
+
+  console.log('\n--- 9b. wrong passwords, again and again ---');
+  {
+    let tries = 0, last = 0;
+    while (tries < 6 && (last = (await keyApi('unlock', { key: 'guess-' + tries }, 'tok-owner')).status) === 401) tries++;
+    const right = await keyApi('unlock', { key: KEY2 }, 'tok-owner');
+    eq('after five wrong ones in 15 minutes: 429 — even for the right one, and the switch cannot be changed', [last, right.status, (await admin({ frozen: true, key: KEY2 }, 'tok-owner')).status, (await settingsDoc()).frozen], [429, 429, 429, false]);
+  }
   await Promise.all([...all, lateA, lateAls, lateB, lateG, resumeA].map(p => p.so.close()));
 }
 
