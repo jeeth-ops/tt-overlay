@@ -7689,19 +7689,94 @@ adminRouter.use(requireOwner);
 // Firebase ID token whose email is OWNER_EMAIL — never an email the request
 // names); anyone else gets 403 before they run. Nothing else on the site
 // reads or shows the switch.
-function publishFreezeView() {
-    const s = publishFreeze.status();
-    return { success: true, frozen: s.frozen, frozenAt: s.frozenAt, changedAt: s.changedAt, changedBy: s.changedBy, available: !!(s.available && settingsCollection) };
+//
+// 🔒 On top of the owner sign-in, the switch has its own password: the
+// Owner Admin card stays blurred until it is typed, and every change sends
+// it again. Only its scrypt hash (with a random salt) is kept, in the
+// settings collection — never the password, never in the code. The owner
+// sets it the first time (POST /publish-freeze/key); changing it needs the
+// current one. Wrong tries: five in 15 minutes, then 15 minutes' wait.
+const FREEZE_KEY_ID = 'publishFreezeKey';
+const FREEZE_KEY_WINDOW_MS = 15 * 60 * 1000, FREEZE_KEY_MAX_FAILS = 5;
+let freezeKeyFails = [];
+const freezeKeyHash = (key, salt) => new Promise((resolve, reject) =>
+    crypto.scrypt(key, Buffer.from(salt, 'hex'), 32, { N: 16384, r: 8, p: 1 }, (err, out) => err ? reject(err) : resolve(out)));
+function freezeKeyOk(v) { return typeof v === 'string' && v.length >= 4 && v.length <= 64; }
+function freezeKeyLockedOut() {
+    const now = Date.now();
+    freezeKeyFails = freezeKeyFails.filter(t => now - t < FREEZE_KEY_WINDOW_MS);
+    return freezeKeyFails.length >= FREEZE_KEY_MAX_FAILS;
 }
-adminRouter.get('/publish-freeze', (req, res) => {
+async function freezeKeyIsSet() {
+    if (!settingsCollection) return false;
+    const doc = await settingsCollection.findOne({ _id: FREEZE_KEY_ID });
+    return !!(doc && doc.hash && doc.salt);
+}
+// 'ok' | 'unset' | 'wrong' | 'locked' | 'unavailable'
+async function checkFreezeKey(key) {
+    if (!settingsCollection) return 'unavailable';
+    if (freezeKeyLockedOut()) return 'locked';
+    const doc = await settingsCollection.findOne({ _id: FREEZE_KEY_ID });
+    if (!doc || !doc.hash || !doc.salt) return 'unset';
+    if (!freezeKeyOk(key)) { freezeKeyFails.push(Date.now()); return 'wrong'; }
+    const got = await freezeKeyHash(key, doc.salt), want = Buffer.from(doc.hash, 'hex');
+    if (got.length === want.length && crypto.timingSafeEqual(got, want)) return 'ok';
+    freezeKeyFails.push(Date.now());
+    return 'wrong';
+}
+function refuseFreezeKey(res, r) {
+    if (r === 'unset') return res.status(409).json({ success: false, keySet: false, error: 'Set a password for the freeze switch first' });
+    if (r === 'locked') return res.status(429).json({ success: false, error: 'Too many wrong passwords — try again in 15 minutes' });
+    if (r === 'unavailable') return res.status(503).json({ success: false, error: 'The database is not reachable right now' });
+    return res.status(401).json({ success: false, error: 'Wrong password' });
+}
+async function publishFreezeView() {
+    const s = publishFreeze.status();
+    let keySet = false;
+    try { keySet = await freezeKeyIsSet(); } catch (e) { /* shown as not set: nothing can change without it */ }
+    return { success: true, frozen: s.frozen, frozenAt: s.frozenAt, changedAt: s.changedAt, changedBy: s.changedBy, available: !!(s.available && settingsCollection), keySet };
+}
+adminRouter.get('/publish-freeze', async (req, res) => {
     res.set('Cache-Control', 'no-store');
-    res.json(publishFreezeView());
+    res.json(await publishFreezeView());
+});
+// the password typed on the card: right or not (nothing else changes)
+adminRouter.post('/publish-freeze/unlock', async (req, res) => {
+    res.set('Cache-Control', 'no-store');
+    try {
+        const r = await checkFreezeKey(req.body && req.body.key);
+        if (r !== 'ok') return refuseFreezeKey(res, r);
+        res.json({ success: true });
+    } catch (err) {
+        console.log('Freeze password check error:', (err && err.message) || err);
+        res.status(500).json({ success: false, error: 'Could not check the password' });
+    }
+});
+// set the password (first time), or change it (with the current one)
+adminRouter.post('/publish-freeze/key', async (req, res) => {
+    res.set('Cache-Control', 'no-store');
+    const body = req.body || {};
+    if (!freezeKeyOk(body.newKey)) return res.status(400).json({ success: false, error: 'The new password must be 4 to 64 characters' });
+    try {
+        const r = await checkFreezeKey(body.key);
+        if (r !== 'ok' && r !== 'unset') return refuseFreezeKey(res, r);
+        const salt = crypto.randomBytes(16).toString('hex');
+        const hash = (await freezeKeyHash(body.newKey, salt)).toString('hex');
+        await settingsCollection.updateOne({ _id: FREEZE_KEY_ID }, { $set: { hash, salt, algo: 'scrypt-16384-8-1', updatedAt: Date.now(), updatedBy: req.ownerEmail } }, { upsert: true });
+        await logAuditAction(req.ownerEmail, r === 'unset' ? 'Freeze switch password set' : 'Freeze switch password changed', 'Global live score control', null, null);
+        res.json({ success: true, keySet: true });
+    } catch (err) {
+        console.log('Freeze password save error:', (err && err.message) || err);
+        res.status(500).json({ success: false, error: 'Could not save the password' });
+    }
 });
 adminRouter.post('/publish-freeze', async (req, res) => {
     res.set('Cache-Control', 'no-store');
     const want = req.body && req.body.frozen;
     if (typeof want !== 'boolean') return res.status(400).json({ success: false, error: 'frozen must be true or false' });
     try {
+        const k = await checkFreezeKey(req.body.key);
+        if (k !== 'ok') return refuseFreezeKey(res, k);
         const before = publishFreeze.isFrozen();
         const r = await publishFreeze.setFrozen(want, req.ownerEmail);
         if (r.changed) {
@@ -7717,7 +7792,7 @@ adminRouter.post('/publish-freeze', async (req, res) => {
             await logAuditAction(req.ownerEmail, want ? 'Global live score & overlays frozen' : 'Global live score & overlays resumed',
                 'All live matches', { frozen: before }, { frozen: want });
         }
-        res.json({ ...publishFreezeView(), changed: r.changed, republished: r.heldRooms.length });
+        res.json({ ...(await publishFreezeView()), changed: r.changed, republished: r.heldRooms.length });
     } catch (err) {
         console.log('Global publishing freeze change error:', (err && err.message) || err);
         res.status((err && err.status) || 500).json({ success: false, error: (err && err.status) ? err.message : 'Could not save the setting — nothing was changed' });

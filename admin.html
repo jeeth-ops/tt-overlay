@@ -177,6 +177,22 @@ tbody tr:hover{background:var(--bg-input);}
 .gf-switch input:focus-visible + .gf-track{box-shadow:0 0 0 3px var(--accent-soft);}
 .gf-switch input:disabled + .gf-track{opacity:.5;cursor:not-allowed;}
 .gf-note{margin-top:12px;font-size:.78rem;color:var(--warn);display:none;}
+.gf-card{position:relative;}
+.gf-body{transition:filter .3s var(--ease),opacity .3s var(--ease);}
+.gf-card.locked{min-height:320px;}
+.gf-card.locked .gf-body{filter:blur(8px);opacity:.5;pointer-events:none;user-select:none;}
+.gf-lock{position:absolute;inset:0;z-index:2;display:none;align-items:center;justify-content:center;padding:20px;border-radius:inherit;}
+.gf-card.locked .gf-lock{display:flex;}
+.gf-lock-box{width:100%;max-width:330px;display:flex;flex-direction:column;align-items:center;gap:8px;text-align:center;}
+.gf-lock-ic{width:46px;height:46px;border-radius:50%;display:grid;place-items:center;font-size:1.25rem;background:var(--bg-input);border:1px solid var(--border);}
+.gf-lock-title{font-size:.95rem;}
+.gf-lock-box .field-hint{margin:0 0 4px;}
+.gf-lock-box input{text-align:center;letter-spacing:.12em;}
+.gf-lock-actions{display:flex;gap:8px;width:100%;}
+.gf-lock-actions .btn{flex:1;padding:10px 15px;}
+.gf-lock-err{min-height:1.1em;font-size:.78rem;font-weight:600;color:var(--accent);}
+.gf-tools{display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin-top:16px;}
+.gf-tools .field-hint{margin:0 0 0 auto;}
 @media (max-width:600px){.gf-row{flex-direction:column;align-items:flex-start;}}
 
 .empty-state{text-align:center;padding:50px 20px;color:var(--text-muted);}
@@ -530,7 +546,10 @@ html[data-theme="light"] .lv-primary{color:var(--brand);}
     <!-- DASHBOARD -->
     <section class="panel active" id="panel-dashboard">
       <div class="stat-grid" id="dashStats"></div>
-      <div class="card gf-card unknown" id="gfCard">
+      <div class="card gf-card unknown locked" id="gfCard">
+        <!-- 🔒 the switch has its own password (checked by the server on every
+             change): blurred and out of reach until it is typed -->
+        <div class="gf-body" id="gfBody" inert>
         <h3><span class="t">🧊 GLOBAL LIVE SCORE CONTROL</span><span class="badge" id="gfBadge"><span class="dot"></span>Loading…</span></h3>
         <p class="card-hint">Control live score and overlay publishing across all authorized scoring panels.</p>
         <div class="gf-row">
@@ -542,6 +561,19 @@ html[data-theme="light"] .lv-primary{color:var(--brand);}
           <div><span>Changed by</span><b id="gfWho">—</b></div>
         </div>
         <div class="gf-note" id="gfNote"></div>
+        <div class="gf-tools"><button class="btn btn-ghost" type="button" id="gfLockBtn">🔒 Lock</button><button class="btn btn-ghost" type="button" id="gfChangeKeyBtn">Change password</button><span class="field-hint" id="gfAutoLock">Locks again by itself after 5 minutes.</span></div>
+        </div>
+        <div class="gf-lock" id="gfLock">
+          <form class="gf-lock-box" id="gfLockForm" autocomplete="off" novalidate>
+            <div class="gf-lock-ic" aria-hidden="true">🔒</div>
+            <b class="gf-lock-title" id="gfLockTitle">Global Live Score Control is locked</b>
+            <p class="field-hint" id="gfLockSub">Type the password to open it.</p>
+            <input type="password" id="gfKeyIn" placeholder="Password" autocomplete="off" maxlength="64" aria-label="Password">
+            <input type="password" id="gfKeyIn2" placeholder="Type it again" autocomplete="off" maxlength="64" aria-label="Type the password again" hidden>
+            <div class="gf-lock-actions"><button class="btn btn-ghost" type="button" id="gfLockCancel" hidden>Cancel</button><button class="btn btn-ok" type="submit" id="gfLockGo">Unlock</button></div>
+            <div class="gf-lock-err" id="gfLockErr" role="alert"></div>
+          </form>
+        </div>
       </div>
       <div class="card">
         <h3><span class="t">⚡ Quick Actions</span></h3>
@@ -994,7 +1026,81 @@ function renderPublishFreeze(s){
   const off = s && s.available === false;
   note.style.display = off ? 'block' : 'none';
   note.textContent = off ? 'The database is not reachable right now, so the switch cannot be changed. Live publishing continues normally.' : '';
+  // still locked: ask to set a password when there is none yet
+  if (card.classList.contains('locked') && gfLockMode !== 'change') {
+    const want = (s && s.keySet === false) ? 'set' : 'unlock';
+    if (want !== gfLockMode) { gfLockMode = want; gfRenderLock(); }
+  }
 }
+// 🔒 the switch's own password: typed once, it is kept in this page only
+// (never stored) and sent with each change; the server checks it every
+// time. Locks again after 5 minutes, or with Lock.
+let gfKey = null, gfLockTimer = null, gfLockMode = 'unlock';
+const GF_UNLOCK_MS = 5 * 60 * 1000;
+function gfSetLocked(locked){
+  const card = document.getElementById('gfCard'), body = document.getElementById('gfBody');
+  if (!card) return;
+  clearTimeout(gfLockTimer);
+  card.classList.toggle('locked', locked);
+  body.inert = locked;
+  if (locked) {
+    gfKey = null;
+    gfLockMode = (gfState && gfState.keySet === false) ? 'set' : 'unlock';
+  } else {
+    gfLockTimer = setTimeout(()=>{ gfSetLocked(true); }, GF_UNLOCK_MS);
+  }
+  gfRenderLock();
+}
+function gfRenderLock(err){
+  const m = gfLockMode;
+  document.getElementById('gfLockTitle').textContent = m === 'set' ? 'Set a password for this switch' : m === 'change' ? 'Change the password' : 'Global Live Score Control is locked';
+  document.getElementById('gfLockSub').textContent = m === 'set' ? 'Nobody can freeze or resume publishing until it has one. 4 to 64 characters.'
+    : m === 'change' ? 'Type the new password twice.' : 'Type the password to open it.';
+  const a = document.getElementById('gfKeyIn'), b = document.getElementById('gfKeyIn2');
+  a.value = ''; b.value = '';
+  a.placeholder = m === 'unlock' ? 'Password' : 'New password';
+  b.hidden = m === 'unlock';
+  document.getElementById('gfLockCancel').hidden = m !== 'change';
+  const go = document.getElementById('gfLockGo');
+  go.disabled = false;
+  go.textContent = m === 'set' ? 'Set password' : m === 'change' ? 'Save password' : 'Unlock';
+  document.getElementById('gfLockErr').textContent = err || '';
+}
+document.getElementById('gfLockForm').addEventListener('submit', async (e)=>{
+  e.preventDefault();
+  const a = document.getElementById('gfKeyIn').value, b = document.getElementById('gfKeyIn2').value;
+  const errEl = document.getElementById('gfLockErr'), go = document.getElementById('gfLockGo');
+  if (!a) { errEl.textContent = 'Type the password'; return; }
+  if (gfLockMode !== 'unlock') {
+    if (a.length < 4 || a.length > 64) { errEl.textContent = 'The password must be 4 to 64 characters'; return; }
+    if (a !== b) { errEl.textContent = 'The two passwords are not the same'; return; }
+  }
+  const mode = gfLockMode;
+  go.disabled = true; go.textContent = 'Checking…'; errEl.textContent = '';
+  try {
+    if (mode === 'unlock') await api('/publish-freeze/unlock', { method:'POST', body: JSON.stringify({ key: a }) });
+    else await api('/publish-freeze/key', { method:'POST', body: JSON.stringify(mode === 'change' ? { key: gfKey, newKey: a } : { newKey: a }) });
+    if (mode !== 'unlock') { gfState = Object.assign({}, gfState || {}, { keySet: true }); toast(mode === 'set' ? 'Password set — the switch is open for 5 minutes.' : 'Password changed.'); }
+    gfKey = a;
+    gfLockMode = 'unlock';
+    gfSetLocked(false);
+  } catch(err){
+    if (err.message === 'denied') return;
+    if (/set a password/i.test(err.message)) { gfState = Object.assign({}, gfState || {}, { keySet: false }); gfLockMode = 'set'; gfRenderLock(err.message); return; }
+    if (mode === 'change' && /wrong password/i.test(err.message)) { gfSetLocked(true); gfRenderLock('The password was changed somewhere else — type the new one'); return; }
+    gfRenderLock(friendlyError(err));
+  }
+});
+document.getElementById('gfLockCancel').addEventListener('click', ()=>{ gfLockMode = 'unlock'; gfSetLocked(false); });
+document.getElementById('gfLockBtn').addEventListener('click', ()=> gfSetLocked(true));
+document.getElementById('gfChangeKeyBtn').addEventListener('click', ()=>{
+  clearTimeout(gfLockTimer);
+  gfLockMode = 'change';
+  const card = document.getElementById('gfCard');
+  card.classList.add('locked'); document.getElementById('gfBody').inert = true;
+  gfRenderLock();
+  document.getElementById('gfKeyIn').focus();
+});
 async function loadPublishFreeze(){
   try { renderPublishFreeze(await api('/publish-freeze')); }
   catch(err){ if (err.message!=='denied') { console.error(err); renderPublishFreeze(null); } }
@@ -1016,12 +1122,16 @@ function publishFreezeConfirm(freeze){
     wrap.querySelector('[data-gf="cancel"]').disabled = true;
     gfBusy = true; renderPublishFreeze(gfState);
     try {
-      const r = await api('/publish-freeze', { method:'POST', body: JSON.stringify({ frozen: freeze }) });
+      const r = await api('/publish-freeze', { method:'POST', body: JSON.stringify({ frozen: freeze, key: gfKey }) });
       gfBusy = false; renderPublishFreeze(r);
+      gfSetLocked(false); // five more minutes from now
       toast(freeze ? 'Live score & overlay publishing is frozen. Scoring continues normally.' : 'Live publishing resumed — every page now shows the latest score.');
     } catch(err){
       gfBusy = false;
-      if (err.message!=='denied') { toast(friendlyError(err),'err'); loadPublishFreeze(); }
+      if (err.message!=='denied') {
+        toast(friendlyError(err),'err'); loadPublishFreeze();
+        if (/password/i.test(err.message)) { gfSetLocked(true); gfRenderLock(err.message); }
+      }
     }
     close();
   };
@@ -1029,7 +1139,7 @@ function publishFreezeConfirm(freeze){
 document.getElementById('gfToggle').addEventListener('change', e=>{
   const want = e.target.checked;
   e.target.checked = !want; // nothing changes until it is confirmed
-  if (!gfState || gfBusy) return;
+  if (!gfState || gfBusy || !gfKey || document.getElementById('gfCard').classList.contains('locked')) return;
   publishFreezeConfirm(want);
 });
 
