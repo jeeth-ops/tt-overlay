@@ -8561,6 +8561,12 @@
              selected one can be dragged — onMove) | 'static'
        placing: true in review mode → the next tap places (onPick)
        onPick({x, y}), onSelect(id), onMove(id, {x, y})
+       fit: true — the drawing is sized to the largest it can be inside
+            host (a box with a size of its own: the page gives it one),
+            the pitch's own shape, never stretched; followed by a
+            ResizeObserver, so a turn of the phone, the address bar or the
+            keyboard resize it at once. A box not on screen yet (0 × 0)
+            leaves it as it is until it is. fitTo(w, h) does it by hand.
      ================================================================ */
   function createView(host, opts) {
     var o = {}, k;
@@ -8571,6 +8577,7 @@
     host.innerHTML = '';
     host.appendChild(wrap);
     var svg, marks, ghost, readout, markerMap = {}, selected = null, drag = null, sceneKey = '', lastList = [], hovered = null;
+    var fitSize = null, fitObs = null, fitRaf = 0;
     function build() {
       var vb = viewBox(o.range, o.rail);
       var key = [o.range, o.rail, o.hand, o.k, o.uid].join('|');
@@ -8585,6 +8592,41 @@
       markerMap = {};
       hovered = null;
       svg.classList.toggle('pmap-capture', placing());
+      if (fitSize) paintFit(fitSize);   // a new drawing (another hand or scale) keeps the size it had
+    }
+    /* ---------- the size: the largest drawing the box holds, in the pitch's shape ---------- */
+    function fitFor(w, h) {
+      var vb = viewBox(o.range, o.rail), ar = vb.w / vb.h;
+      w = Math.floor(num(w)); h = Math.floor(num(h));
+      if (!(w > 0 && h > 0)) return null;
+      var fw = Math.min(w, h * ar);
+      return { w: Math.max(1, Math.floor(fw)), h: Math.max(1, Math.floor(fw / ar)) };
+    }
+    function paintFit(sz) {
+      if (!svg || !sz) return;
+      var st = svg.style;
+      if (st.width !== sz.w + 'px') st.width = sz.w + 'px';
+      if (st.height !== sz.h + 'px') st.height = sz.h + 'px';
+      if (st.maxWidth !== 'none') { st.maxWidth = 'none'; st.maxHeight = 'none'; }
+    }
+    function fitTo(w, h) {
+      var sz = fitFor(w, h);
+      if (!sz) return fitSize;   // not on screen yet: as it was
+      if (!fitSize || fitSize.w !== sz.w || fitSize.h !== sz.h) { fitSize = sz; paintFit(sz); }
+      return fitSize;
+    }
+    function fitHost() {
+      fitRaf = 0;
+      if (!wrap.isConnected) { if (fitObs) { fitObs.disconnect(); fitObs = null; } return; }   // drawn again elsewhere: this one is done
+      var cs = (doc.defaultView || window).getComputedStyle(host);
+      var w = host.clientWidth - num(parseFloat(cs.paddingLeft)) - num(parseFloat(cs.paddingRight));
+      var h = host.clientHeight - num(parseFloat(cs.paddingTop)) - num(parseFloat(cs.paddingBottom));
+      fitTo(w, h);
+    }
+    function fitSoon() {
+      var win = doc.defaultView || window;
+      if (fitRaf) return;
+      fitRaf = win.requestAnimationFrame ? win.requestAnimationFrame(fitHost) : setTimeout(fitHost, 16);
     }
     // a pointer event -> metres (null when it is off the drawing)
     function metresOf(ev) {
@@ -8635,8 +8677,13 @@
       svg.classList.toggle('pmap-pointing', !!hovered);
     }
     function placing() { return o.mode === 'capture' || !!o.placing; }
+    // one finger at a time: a second finger (or a palm) while one is down is not a second mark —
+    // the browser calls it not primary; its moves and lift are not the first finger's either.
+    // (A new first finger always starts afresh, so a lift that never arrived can't lock the pitch.)
+    function other(ev) { return !!drag && drag.pid != null && ev.pointerId != null && ev.pointerId !== drag.pid; }
     function onDown(ev) {
       if (o.mode === 'static' || (ev.button != null && ev.button > 0)) return;
+      if (ev.isPrimary === false) { if (ev.cancelable) ev.preventDefault(); return; }
       var pt = metresOf(ev);
       if (!placing()) {
         var ids = hits(pt);
@@ -8645,7 +8692,7 @@
         var next = at >= 0 ? ids[(at + 1) % ids.length] : ids[0];
         if (o.editable && at >= 0) {
           // pressing the picked ball: a drag moves it, a tap goes on to the next ball under the finger
-          drag = { id: selected, moved: false, x0: ev.clientX, y0: ev.clientY, tapTo: next !== selected ? next : null };
+          drag = { id: selected, pid: ev.pointerId, moved: false, x0: ev.clientX, y0: ev.clientY, tapTo: next !== selected ? next : null };
           try { svg.setPointerCapture(ev.pointerId); } catch (e) { /* not supported */ }
           ev.preventDefault();
           return;
@@ -8654,12 +8701,13 @@
         return;
       }
       if (!pt) return;
-      drag = { id: null, moved: false, x0: ev.clientX, y0: ev.clientY };
+      drag = { id: null, pid: ev.pointerId, moved: false, x0: ev.clientX, y0: ev.clientY };
       try { svg.setPointerCapture(ev.pointerId); } catch (e) { /* not supported */ }
       ghostAt(pt); showReadout(pt);
       ev.preventDefault();
     }
     function onMove(ev) {
+      if (other(ev)) return;
       if (!drag) {
         if (ev.pointerType !== 'mouse') return;
         var hp = metresOf(ev);
@@ -8679,7 +8727,7 @@
       showReadout(pt);
     }
     function onUp(ev) {
-      if (!drag) return;
+      if (!drag || other(ev)) return;
       var d = drag, pt = metresOf(ev);
       drag = null;
       try { svg.releasePointerCapture(ev.pointerId); } catch (e) { /* not supported */ }
@@ -8693,7 +8741,8 @@
       ghostAt(null); showReadout(null); clearHot();
       if (pt && o.onPick) o.onPick({ x: pt.x, y: pt.y });
     }
-    function onCancel() {
+    function onCancel(ev) {
+      if (ev && other(ev)) return;
       var d = drag;
       drag = null; ghostAt(null); showReadout(null); clearHot();
       if (d && d.id && d.moved) setMarkers(lastList, selected);
@@ -8705,6 +8754,8 @@
       svg.addEventListener('pointerup', onUp);
       svg.addEventListener('pointercancel', onCancel);
       svg.addEventListener('pointerleave', onLeave);
+      // a long press on the pitch is a mark being aimed, never the browser's menu
+      svg.addEventListener('contextmenu', function (ev) { if (o.mode !== 'static') ev.preventDefault(); });
     }
     // markers: added, moved, removed and dimmed in place — never redrawn wholesale
     function setMarkers(list, sel) {
@@ -8760,10 +8811,21 @@
       svg.classList.toggle('pmap-capture', placing());
     }
     build(); wire();
+    if (o.fit) {
+      var RO = (doc.defaultView || window).ResizeObserver;
+      if (RO) { fitObs = new RO(fitSoon); fitObs.observe(host); }
+      fitHost();
+    }
     return {
       el: wrap, update: update, setMarkers: setMarkers, select: select, drop: drop, ghostAt: function (p) { ghostAt(p); },
       options: function () { return o; },
-      destroy: function () { host.innerHTML = ''; }
+      fitTo: fitTo, fitFor: fitFor, size: function () { return fitSize; },
+      destroy: function () {
+        if (fitObs) { fitObs.disconnect(); fitObs = null; }
+        var win = doc.defaultView || window;
+        if (fitRaf) { if (win.cancelAnimationFrame) win.cancelAnimationFrame(fitRaf); else clearTimeout(fitRaf); fitRaf = 0; }
+        host.innerHTML = '';
+      }
     };
   }
 
@@ -9098,6 +9160,7 @@
         + '    </div></div></div>';
       anchor.parentNode.insertBefore(c, anchor.nextSibling);
       ui.card = c;
+      cardSig = '';   // a card made again (the old one left the page) is filled in at once, not when something next changes
       cardView = createView(c.querySelector('#pmap-cap-pitch'), { range: 'batting', rail: false, mode: 'capture', uid: 'pmapc', hand: 'R', k: 'pace', onPick: capturePick });
       c.addEventListener('click', onCardClick);
       return c;
@@ -9966,7 +10029,7 @@
   var CSS = [
     '.pmap-view{position:relative;}',
     '.pmap-card[hidden],.pmap-view [hidden],.pmap-card [hidden],.pmap-overlay [hidden]{display:none !important;}',
-    '.pmap-svg{display:block;width:100%;height:auto;touch-action:none;user-select:none;-webkit-user-select:none;overflow:visible;}',
+    '.pmap-svg{display:block;width:100%;height:auto;touch-action:none;user-select:none;-webkit-user-select:none;-webkit-touch-callout:none;-webkit-tap-highlight-color:transparent;overflow:visible;}',
     '.pmap-svg .pmap-edge{fill:none;stroke:rgba(255,255,255,.1);stroke-width:1;}',
     'html[data-theme="light"] .pmap-svg .pmap-edge{stroke:rgba(15,23,42,.16);}',
     '.pmap-svg.pmap-capture{cursor:crosshair;}',

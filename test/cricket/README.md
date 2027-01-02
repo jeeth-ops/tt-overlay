@@ -206,6 +206,11 @@ node test/cricket/pitch-map-report-test.js       # 🎯📑 the report's pitch m
 node test/cricket/bowler-setup-test.js           # 🎯 a new bowler's first-time setup (arm, type, variations): asked once, never again when saved
 node test/cricket/pitch-quick-test.js            # 🎯 the quick pitch popup after each ball, both panels (after the wagon wheel when that opens):
                                                   # a click or a length + a line, Full toss, Esc / keys / undo, the phone, over's end, wickets
+node test/cricket/pitch-map-layout-test.js       # 🎯📱 the pitch stays on screen, the right size: the phone's sheet at 320–430 px (at least half
+                                                  # the height, never stretched), on its side, tablets, turned, opened 30 times; a finger lands
+                                                  # where it is put; the laptop's popup, a dropped line, the tab away; the docked pitch follows a
+                                                  # turn / the keyboard; /pitch-map.js failing or hanging (tried again, then Retry); the laptop
+                                                  # at 1366×768 and 1920×1080
 node test/cricket/delivery-analysis-test.js      # 🏏 Delivery Analysis, the module's inlined copies (--sync re-inlines delivery-analysis.js)
 node test/cricket/delivery-analysis-server-test.js # 🏏 the REAL server keeps each ball's analysis by its delivery id (corrections, recovery, public)
 node test/cricket/delivery-workspace-test.js     # 🏏 the Delivery Analysis Workspace (opened by hand, never after a ball), both panels: over /
