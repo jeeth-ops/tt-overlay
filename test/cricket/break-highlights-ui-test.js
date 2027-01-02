@@ -296,6 +296,10 @@ const HID = { u1: `${ROOM}_SIX_1798800001000`, u3: `${ROOM}_WICKET_1798800003000
     ok('…thumbnails: a frame of the clip on this PC (from the helper), the website\'s poster otherwise', th('u1').w > 0 && th('u1').src.includes(`:${hPort}/highlights/thumb/`) && th('u2').w > 0 && th('u2').src === `${BUCKET}/posters/u2.png`, thumbs);
     ok('listing the clips downloaded none of them', bucketHits.filter((p) => p.startsWith('/clips/')).length === 0, bucketHits);
     ok('Match Break Mode starts OFF (the clip and playlist sections are locked)', await S(() => document.body.classList.contains('inactive')) && /OFF/.test(await txt('#mode-t')));
+    ok('…the locked playback dock stays solid (only what is in it is dimmed): nothing scrolling under it shows through', await S(() => {
+      const d = document.getElementById('sec-play'), cs = getComputedStyle(d);
+      return cs.opacity === '1' && !/rgba\([^)]*,\s*0?\.\d+\)|transparent/.test(cs.backgroundColor) && [...d.children].every((c) => Number(getComputedStyle(c).opacity) < 0.5);
+    }));
 
     // ================================================================ 8 · vMix
     head('8 · vMix connection, the graphics input, the overlay channel');
