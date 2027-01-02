@@ -4169,13 +4169,25 @@ function leadViewOf(s, o){
   const st = v.lead.state === 'LEAD' || v.lead.state === 'TRAIL' ? v.lead.state : 'LEVEL';
   return { team: v.lead.team === 'B' ? 'B' : 'A', runs: n, state: st };
 }
+// The lead face's team: always a short code, to leave the number room —
+// the team's own short name, else made from its name the way the panel
+// makes one (shortNameFor): initials of a longer name, or the first three
+// letters of a one-word name.
+function leadTeamCodeOf(s, key){
+  const t = (key === 'B' ? s.teamB : s.teamA) || {};
+  const own = String(t.short || '').trim();
+  if(own) return own.toUpperCase().slice(0, 5);
+  const w = String(t.name || '').trim().split(/\s+/).filter(Boolean);
+  if(!w.length) return key === 'B' ? 'B' : 'A';
+  return (w.length > 1 ? w.map(x => Array.from(x)[0]).join('') : Array.from(w[0]).slice(0, 3).join('')).slice(0, 4).toUpperCase();
+}
 function renderLeadFace(lv, s, barEntering){
   const $ = (id) => document.getElementById(id);
   const face = $('ch-face-lead');
   face.classList.toggle('trail', lv.state === 'TRAIL');
   face.classList.toggle('level', lv.state === 'LEVEL');
   $('ch-lead-level').hidden = lv.state !== 'LEVEL';
-  $('ch-lead-team').textContent = teamShortOf(s, lv.team).slice(0, 6);
+  $('ch-lead-team').textContent = leadTeamCodeOf(s, lv.team);
   $('ch-lead-w').textContent = lv.state === 'LEAD' ? 'LEAD BY' : lv.state === 'TRAIL' ? 'TRAIL BY' : '';
   if(lv.state !== 'LEVEL'){
     setChaseNum($('ch-lead-n'), lv.runs, leadShown && leadShown.state !== 'LEVEL' ? leadShown.runs : null);
