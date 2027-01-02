@@ -4,7 +4,7 @@
 //
 //  • the laptop's Bowler Type & Pitch Map switch off: nothing on the phone;
 //  • on: one row under the over — the last ball, "tap to mark";
-//  • the sheet: the laptop's own drawing (/pitch-map.js, loaded only then),
+//  • the sheet: the laptop's own drawing (/pitch-map.js, fetched once the map is on),
 //    every length its own colour and name; a tap where it pitched is saved on
 //    the laptop by the ball's id (the ball log and the server), and the
 //    newest ball marked closes the sheet by itself;
@@ -112,6 +112,19 @@ function ok(name, cond, info){
     await tap(k); await qEmpty();
     return until(async () => { const b = await lastBall(); return b && b.id !== before ? b : null; }, 6000, 40);
   }
+  // a finger on a key where it is now: Playwright's own tap first scrolls the score card to its end,
+  // which leaves too little room above the keys for a docked pitch (the step then comes in the sheet)
+  async function phoneBallHere(k){
+    const before = ((await lastBall()) || {}).id;
+    // (once the key is the one under the finger: nothing fading out over it, as Playwright's own tap waits)
+    const [x, y] = await until(() => Ph.evaluate((k) => {
+      const b = document.querySelector(`#pad [data-ball="${k}"]`), r = b.getBoundingClientRect(), x = r.left + r.width / 2, y = r.top + r.height / 2;
+      const e = document.elementFromPoint(x, y);
+      return e && b.contains(e) && !b.disabled ? [x, y] : null;
+    }, k), 4000, 30);
+    await Ph.touchscreen.tap(x, y); await qEmpty();
+    return until(async () => { const b = await lastBall(); return b && b.id !== before ? b : null; }, 6000, 40);
+  }
   const near = (a, b, d) => Math.abs(a - b) <= d;
 
   // ---------------------------------------------------------------- off
@@ -129,14 +142,16 @@ function ok(name, cond, info){
   const r1 = await until(async () => { const r = await row(); return r.shown ? r : null; }, 5000, 40);
   ok('the row shows by itself when the laptop turns it on', !!r1, await row());
   ok('…for the last ball: “0.1 · tap to mark where it pitched”', r1 && /^0\.1 · tap to mark where it pitched$/.test(r1.text), r1);
-  ok('…still nothing loaded until it is opened', !(await Ph.evaluate(() => !!window.PitchMap)));
+  // (the drawing is fetched in the background once the map is on — only then — so the sheet opens at once)
+  ok('…and the drawing is fetched in the background, ready before the sheet is opened',
+    !!(await until(() => Ph.evaluate(() => !!(window.PitchMap && window.PitchMap.createView)), 8000, 40)));
   await shot('row');
 
   console.log('\n— the sheet');
   await openSheet();
   const s1 = await sheet();
   ok('“Where did it pitch?” opens with the laptop\'s own drawing', s1.open && s1.pitch, s1);
-  ok('/pitch-map.js loaded only now, from this server', await Ph.evaluate(() => [...document.scripts].some(s => /\/pitch-map\.js$/.test(s.src)) && !!window.PitchMap.createView));
+  ok('/pitch-map.js loaded from this server', await Ph.evaluate(() => [...document.scripts].some(s => /\/pitch-map\.js$/.test(s.src)) && !!window.PitchMap.createView));
   ok('the ball: 0.1, 1 run, Lalit to Arav (right-handed)', /0\.1/.test(s1.sub) && /1 run/.test(s1.sub) && /Lalit to Arav \(right-handed\)/.test(s1.sub), s1.sub);
   ok('…no bowling type made up: “not set (set it on the laptop)”', /Bowling type not set \(set it on the laptop\)/.test(s1.sub), s1.sub);
   ok('…“0 of 1 marked this innings”', /0 of 1 marked this innings/.test(s1.sub), s1.sub);
@@ -175,13 +190,18 @@ function ok(name, cond, info){
 
   // ---------------------------------------------------------------- older balls
   console.log('\n— a ball from the phone: its pitch comes up by itself');
-  const b2 = await phoneBall('0');
+  // the score card at its top, as when the page opens: room above the keys for a pitch to aim at
+  // (the card scrolled up leaves too little — under 240 px of pitch — and the step comes in the
+  // sheet instead: pitch-map-layout-test)
+  await Ph.evaluate(() => { document.getElementById('v-score').scrollTop = 0; });
+  await sleep(150);
+  const b2 = await phoneBallHere('0');
   const st2 = await until(async () => { const d = await pdock(); return d.show && d.pitch ? d : null; }, 6000, 40);
   ok('the pitch comes up by itself after the ball, above the keys (0.2)', !!st2 && st2.over === '0.2' && st2.above, st2 || [await pdock(), await Ph.evaluate(() => window.__crPhone.pitchStep()), await Ph.evaluate(() => ({ last: null })), await R.phoneView(), await R.laptopOpen()]);
   ok('…with “Full toss” and “Skip”', !!st2 && st2.btns === 'Full toss|Skip', st2);
   await sleep(350); await shot('step-dock');
   ok('…the sheet stays shut (the keys are free)', !(await sheet()).open);
-  const b3 = await phoneBall('4');
+  const b3 = await phoneBallHere('4');
   const st3 = await until(async () => { const d = await pdock(); return d.show && d.over === '0.3' ? d : null; }, 6000, 40);
   ok('the next ball scored while it is up: 0.2 is let go, the pitch of 0.3 comes up', !!st3 && !(await byId(b2.id)).pitch, st3 || [await pdock(), await Ph.evaluate(() => window.__crPhone.pitchStep()), await R.phoneView(), await R.laptopOpen()]);
   await Ph.tap('#pmdock [data-pm="done"]');
@@ -275,7 +295,8 @@ function ok(name, cond, info){
     const r = b.getBoundingClientRect(), el = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2);
     return { text: b.textContent, id: b.dataset.pmOpen, top: !!el && !!el.closest('.wwd-pm'), over: el && !el.closest('.wwd-pm') ? (el.id || el.className || el.tagName) + ' in ' + ((el.closest('[id]') || {}).id || '') : '' };
   });
-  const db = await until(dockBtn, 4000, 40);
+  // (reachable once any sheet just closed has let go of taps — its 0.4 s shield against a tap going through)
+  const db = await until(async () => { const d = await dockBtn(); return d && d.top ? d : null; }, 4000, 40) || await dockBtn();
   ok('a run: the wheel docks over the score card, with its own “🎯 Pitch” for that ball', dockUp && db && db.text === '🎯 Pitch' && db.id === b5.id && db.top, { dockUp, db });
   await shot('wheel-pitch-btn');
   // the pitch first, the shot after: the wheel waits for it

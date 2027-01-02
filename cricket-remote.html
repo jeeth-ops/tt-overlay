@@ -989,8 +989,12 @@
         session = res.session; store.set(SESSION_KEY, session);
         joined = true; hostOnline = !!res.hostOnline; joinedAt = Date.now();
         gate(false);
-        // the laptop's latest — always replaces what this phone had
+        // the laptop's latest — always replaces what this phone had. What it had is
+        // forgotten first: a part that did not change while the line was down (a
+        // card, the on-air list) was otherwise taken for "already here" and left
+        // out — gone from the phone until it next changed, or the page was reloaded
         Object.keys(P).forEach(k => delete P[k]);
+        lastJson = {};
         Object.keys(res.parts || {}).forEach(k => applyPart(k, res.parts[k], true));
         markOldClips();
         synced = !!P.score;

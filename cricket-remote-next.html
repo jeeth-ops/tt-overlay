@@ -900,9 +900,40 @@
   .pms-balls button.mk i{box-shadow:0 0 0 2px var(--sheet),0 0 0 3.5px var(--ok)}
   .pms-pitch{position:relative;min-height:180px;display:flex;flex-direction:column;justify-content:center}
   .pms-pitch .pmap-view{width:fit-content;max-width:100%;margin:0 auto}
+  /* (pmLayout / the view's fit give the drawing its size in px; this is only until they have) */
   .pms-pitch .pmap-svg{width:auto;max-width:100%;height:min(42vh,400px);margin:0 auto}
   .pms-pitch .pmap-readout{backdrop-filter:none;-webkit-backdrop-filter:none;background:rgba(15,20,34,.94)}
-  .pms-load{text-align:center;color:var(--tx-3);font-size:13px;font-weight:650}
+  /* while the drawing loads: a pitch-shaped space (nothing jumps when it comes), a spinner, and after the
+     last try a Retry — scoring goes on either way */
+  .pms-load{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:9px;padding:12px;text-align:center;color:var(--tx-3);font-size:13px;font-weight:650}
+  .pms-load b{font-size:14px;font-weight:800;color:var(--tx)}
+  .pms-load button{margin-top:2px;height:42px;padding:0 20px;border-radius:13px;background:var(--acc);border:0;font:inherit;font-size:14px;font-weight:800;color:var(--acc-ink)}
+  .pms-load button:active{transform:scale(.97)}
+  .pms-spin{width:22px;height:22px;border-radius:50%;border:2.5px solid var(--line-2);border-top-color:var(--acc);animation:pmsSpin .8s linear infinite}
+  @keyframes pmsSpin{to{transform:rotate(360deg)}}
+  @media (prefers-reduced-motion:reduce){.pms-spin{animation-duration:2.4s}}
+  /* 🎯 the pitch's own sheet: the pitch takes the room (pmLayout sizes it to what is left of 92% of the
+     visible screen — the address bar and the keyboard taken off), the rest is kept short */
+  .sheet.pm{max-height:92vh;max-height:92dvh;padding-bottom:calc(12px + var(--safe-b))}
+  .sheet.pm .grab{margin-bottom:6px}
+  .sheet.pm h3{font-size:18px;margin:2px 0 3px}
+  .sheet.pm .pms-sub{margin:0 0 8px;font-size:12px;line-height:1.45}
+  .sheet.pm .pms-sub .l{display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  .sheet.pm .pms-balls{margin-bottom:8px}
+  .sheet.pm .pms-balls button{flex-direction:row;gap:6px;min-width:0;height:42px;padding:0 11px 0 7px;font-size:12px}
+  .sheet.pm .pms-read{margin-top:8px;min-height:46px;padding:6px 12px}
+  .sheet.pm .pms-read b{font-size:14px}
+  .sheet.pm .pms-acts{margin-top:8px}
+  .sheet.pm .pms-acts button{height:46px}
+  /* a short phone (an SE): the sheet may take 95%, and the line with the bowling type and the count goes —
+     the pitch needs the room more */
+  .sheet.pm.short{max-height:95vh;max-height:95dvh}
+  .sheet.pm.short .pms-sub .l+.l{display:none}
+  /* a phone on its side: the pitch down the left, the rest beside it */
+  .sheet.pm.wide{max-width:min(880px,100vw)}
+  .sheet.pm.wide #sheet-body{display:grid;grid-template-columns:auto minmax(0,1fr);column-gap:16px;align-items:start}
+  .sheet.pm.wide #sheet-body>*{grid-column:2}
+  .sheet.pm.wide #sheet-body>.pms-pitch{grid-column:1;grid-row:1 / span 6;min-height:0}
   .pms-read{display:flex;align-items:center;gap:10px;margin-top:12px;padding:10px 12px;border-radius:14px;background:var(--chip-bg);border:1px solid var(--line-2)}
   .pms-read .r{flex:1;min-width:0;display:flex;flex-direction:column;gap:1px}
   .pms-read b{font-size:14.5px;font-weight:800}
@@ -911,18 +942,21 @@
   .pms-read em.wait{color:var(--tx-3)}
   /* the pitch as a step after the shot: docked where the wheel was, above the keys */
   .pmdock .pmd-body{flex:1;min-height:0;display:flex;flex-direction:column;gap:6px}
-  .pmdock .pmd-field{flex:1;min-height:0;display:flex;align-items:center;justify-content:center;position:relative}
+  .pmdock .pmd-field{flex:1;min-height:0;min-width:0;display:flex;align-items:center;justify-content:center;position:relative}
   .pmdock .oe-edit,.pmdock .oe-ball{display:none}   /* (the shot is changed from the next bowler's window) */
   .pmdock.tight .pmd-flow,.pmdock .pmd-flow:empty{display:none}
   .pmdock.tight .wwd-top{min-height:34px} .pmdock.tight .wwd-av{width:32px;height:32px;font-size:15px}
   .pmdock.tight .wwd-t b{font-size:16px} .pmdock.tight .wwd-runs{height:34px}
-  /* very little room (a phone scrolled down, a small screen): the buttons beside the pitch, not under it */
-  .pmdock.tight .pmd-body{flex-direction:row}
-  .pmdock.tight .pmd-foot{flex:none;width:40%;flex-direction:column;align-items:stretch;justify-content:flex-end}
-  .pmdock.tight .pmd-foot .pms-read{flex:1;flex-direction:column;align-items:flex-start;justify-content:center}
-  .pmdock.tight .pmd-foot .pms-read b,.pmdock.tight .pmd-foot .pms-read span{white-space:normal}
-  .pmdock .pms-pitch{min-height:0;height:100%;width:100%}
-  .pmdock .pms-pitch .pmap-view{height:100%}
+  /* little room under the pitch (a short, wide space): the buttons beside it, not under it — chosen
+     by pmDockLayout, whichever leaves the bigger pitch */
+  .pmdock.beside .pmd-body{flex-direction:row}
+  .pmdock.beside .pmd-foot{flex:none;width:40%;flex-direction:column;align-items:stretch;justify-content:flex-end}
+  .pmdock.beside .pmd-foot .pms-read{flex:1;flex-direction:column;align-items:flex-start;justify-content:center}
+  .pmdock.beside .pmd-foot .pms-read b,.pmdock.beside .pmd-foot .pms-read span{white-space:normal}
+  /* the pitch's box is the field itself (a size of its own, whatever the browser makes of % heights):
+     the view fits the drawing into it, and follows it when the dock moves or the phone turns */
+  .pmdock .pms-pitch{position:absolute;inset:0;min-height:0;display:flex;align-items:center;justify-content:center}
+  .pmdock .pms-pitch .pmap-view{width:fit-content;max-width:100%;max-height:100%}
   .pmdock .pms-pitch .pmap-svg{height:100%;max-height:100%;width:auto;max-width:100%}
   .pmdock .wwd-av{font-size:18px;background:linear-gradient(135deg,#E0A458,#A8662A);box-shadow:0 0 0 2px rgba(224,164,88,.35)}
   .pmdock .wwd-runs small{font-size:12px;letter-spacing:.06em}
@@ -1260,8 +1294,12 @@
         joined = true; hostOnline = !!res.hostOnline; joinedAt = Date.now();
         answering = res.answering !== false;
         gate(false);
-        // the laptop's latest — always replaces what this phone had
+        // the laptop's latest — always replaces what this phone had. What it had is
+        // forgotten first: a part that did not change while the line was down (the
+        // pitch map, a card) was otherwise taken for "already here" and left out —
+        // gone from the phone until it next changed, or the page was reloaded
         Object.keys(P).forEach(k => delete P[k]);
+        lastJson = {};
         Object.keys(res.parts || {}).forEach(k => applyPart(k, res.parts[k], true));
         markOldClips();
         synced = !!P.score;
@@ -2045,6 +2083,11 @@
     opts = opts || {};
     const was = sheetMode;
     if(LAYERED(was) && was !== mode) dropLayer('sheet');
+    // 🎯 a laptop window (the next bowler, a wicket) takes the sheet from the pitch being marked here:
+    // the window first — the pitch comes back once it is answered (pmResumeCheck). Another sheet
+    // the operator opens (a card, Settings) means they are done with it.
+    if(was === 'pmap' && mode === 'modal') pmResume = { sel: pmSel };
+    else if(LAYERED(mode) && mode !== 'pmap') pmResume = null;
     sheetMode = mode;
     // a different card or a laptop popup takes the sheet: a picker opened for
     // what was there before would now choose for the wrong field — close it
@@ -2052,6 +2095,8 @@
     const sheet = $('sheet');
     sheet.classList.toggle('soft', !!opts.soft);
     sheet.classList.toggle('closable', !!opts.closable);
+    sheet.classList.toggle('pm', mode === 'pmap');
+    if(mode !== 'pmap') sheet.classList.remove('wide', 'short');
     if(was !== mode) $('sheet-body').innerHTML = '';
     setHtml($('sheet-body'), html);
     sheet.classList.add('show'); $('sheet-bg').classList.add('show');
@@ -2124,12 +2169,15 @@
   let dockRaf = 0;
   function redockSoon(){ if(dockRaf) return; dockRaf = requestAnimationFrame(() => {
     dockRaf = 0;
+    if(typeof pmRedock === 'function') pmRedock();   // the pitch, docked as a step after the ball
     if(!(P.modal && P.modal.id === 'ww-overlay')) return;
     const d = $('wwdock'), rc = dockRect();
     if(rc && tab === 'score' && d.classList.contains('show') && /\|1$/.test(lastModalJson)){ placeDock(d, rc); return; }
     lastModalJson = ''; renderModal(P.modal);
   }); }
   window.addEventListener('resize', redockSoon);
+  // (an on-screen keyboard or a browser bar can move the keys without a resize of the window)
+  if(window.visualViewport) window.visualViewport.addEventListener('resize', redockSoon);
   $('v-score').addEventListener('scroll', redockSoon, { passive: true });
   function renderModal(m){
     // a pitch step still up for the ball before, or a window of its own ball arriving: settled now, before anything is drawn
@@ -2192,22 +2240,67 @@
   /* ---------------- 🎯 PITCH MAP ----------------
      While the laptop's Bowler Type & Pitch Map switch is on, the score card
      has one row: where the last ball pitched, or a tap to mark it. The pitch
-     opens in a sheet — the laptop's own drawing (/pitch-map.js, loaded only
-     then): a tap is where it pitched, saved on the laptop by the ball's id.
+     opens in a sheet — the laptop's own drawing (/pitch-map.js, fetched in
+     the background once the switch is on, so it opens at once): a tap is
+     where it pitched, saved on the laptop by the ball's id.
      Optional: scoring never waits for it, and a tap for a ball that is no
      longer one of the last few is refused there, never put on another. */
   let pmLoading = null, pmView = null, pmSel = null, pmHeld = null, pmCloseT = 0, pmBusy = null;
-  function pmLoad(){
-    if(window.PitchMap && window.PitchMap.createView) return Promise.resolve(window.PitchMap);
-    if(!pmLoading) pmLoading = new Promise((resolve, reject) => {
+  // the pitch sheet the operator had open when a laptop window took the sheet: it comes back after that window
+  let pmResume = null;
+  /* The drawing (/pitch-map.js) is fetched once. A weak line can fail it or
+     leave it hanging: a try that fails, or has not arrived in 8 s, is tried
+     again — at most 3 tries, 1 s and then 2 s apart (a fresh request each
+     time) — then the pitch shows a Retry. Nothing else on the phone waits
+     for it, and nothing it holds is lost. */
+  const PM_TRIES = 3, PM_WAIT = 8000;
+  let pmLoadState = '', pmTry = 0, pmPreloaded = false;   // state: '' | 'loading' | 'retrying' | 'failed'
+  const pmReady = () => !!(window.PitchMap && window.PitchMap.createView);
+  // a view drawn before (in the dock, or a sheet now closed) is let go, with its size watcher
+  function pmDropView(){ const v = pmView; pmView = null; if(v && v.destroy) try{ v.destroy(); }catch(e){} }
+  function pmLoadOnce(n){
+    return new Promise((resolve, reject) => {
       const sc = document.createElement('script');
-      sc.src = '/pitch-map.js'; sc.async = true;
-      sc.onload = () => (window.PitchMap && window.PitchMap.createView ? resolve(window.PitchMap) : reject(new Error('missing')));
-      sc.onerror = () => reject(new Error('load'));
+      let t = 0, over = false;
+      const end = (ok, why) => {
+        if(over) return;
+        over = true; clearTimeout(t); sc.onload = sc.onerror = null;
+        if(ok) resolve(window.PitchMap); else { try{ sc.remove(); }catch(e){} reject(new Error(why)); }
+      };
+      t = setTimeout(() => end(pmReady(), 'timeout'), PM_WAIT);
+      sc.src = '/pitch-map.js' + (n > 1 ? `?try=${n}.${Date.now().toString(36)}` : '');
+      sc.async = true;
+      sc.onload = () => end(pmReady(), 'missing');
+      sc.onerror = () => end(false, 'load');
       document.head.appendChild(sc);
-    }).then(PM => { try{ PM.injectCss(document); }catch(e){} return PM; }, (e) => { pmLoading = null; throw e; });
+    });
+  }
+  function pmLoad(){
+    if(pmReady()) return Promise.resolve(window.PitchMap);
+    if(!pmLoading){
+      pmLoadState = 'loading'; pmTry = 0;
+      pmLoading = (async () => {
+        for(let n = 1; ; n++){
+          pmTry = n;
+          try{ return await pmLoadOnce(n); }
+          catch(e){
+            if(pmReady()) return window.PitchMap;   // a slow try that arrived after all
+            if(n >= PM_TRIES) throw e;
+            pmLoadState = 'retrying'; pmRender();
+            await new Promise(r => setTimeout(r, 1000 * n));
+          }
+        }
+      })().then(PM => { try{ PM.injectCss(document); }catch(e){} pmLoadState = ''; return PM; },
+        (e) => { pmLoading = null; pmLoadState = 'failed'; throw e; });
+    }
     return pmLoading;
   }
+  // what the pitch's place shows until the drawing is there
+  function pmWaitHtml(dock){
+    if(pmLoadState === 'failed') return `<div class="pms-load bad"><b>The pitch didn’t load</b><span>${dock ? 'Check the connection — or Skip, and mark it from the score card later.' : 'Check the connection — scoring carries on.'}</span><button type="button" data-pm="retry">Retry</button></div>`;
+    return `<div class="pms-load"><i class="pms-spin" aria-hidden="true"></i><span>${pmLoadState === 'retrying' ? `Loading the pitch… (try ${Math.min(pmTry + 1, PM_TRIES)} of ${PM_TRIES})` : 'Loading the pitch…'}</span></div>`;
+  }
+  function pmRetry(){ vibrate(6); pmLoadState = 'loading'; pmRender(); pmLoad().then(() => pmRender(), () => pmRender()); }
   const pmBalls = () => (P.pmap && Array.isArray(P.pmap.balls) ? P.pmap.balls : []);
   const pmNewest = () => { const b = pmBalls(); return b.length ? b[b.length - 1] : null; };
   const pmTarget = () => (pmSel && pmBalls().find(b => b.id === pmSel)) || pmNewest();
@@ -2223,6 +2316,8 @@
     }
     const b = pmNewest();
     row.hidden = false;
+    // the drawing fetched once the map is on, in the background: the pitch opens at once when it is asked for
+    if(!pmPreloaded && !pmReady()){ pmPreloaded = true; pmLoad().catch(() => {}); }
     row.classList.toggle('done', !!(b && b.mark));
     $('pm-s').textContent = !b ? 'After a ball, tap here to mark where it pitched' : b.mark ? `${b.over} · ${pmWords(b.mark)} ✓` : `${b.over} · tap to mark where it pitched`;
     pmRender();
@@ -2253,16 +2348,14 @@
   function pmOpen(id){
     if(!P.pmap) return;
     if(pmStep && pmStep.at === 'dock') pmStepEnd('sheet');   // the full sheet instead: the step is over
-    pmSel = typeof id === 'string' && id ? id : null; pmHeld = null; pmBusy = null; pmView = null; clearTimeout(pmCloseT);
+    pmSel = typeof id === 'string' && id ? id : null; pmHeld = null; pmBusy = null; pmDropView(); clearTimeout(pmCloseT);
+    pmResume = null;
     openSheet(`<h3>🎯 Where did it pitch?</h3><div class="pms-sub" id="pms-sub"></div><div class="pms-balls" id="pms-balls"></div>`
-      + `<div class="pms-pitch" id="pms-pitch"><div class="pms-load">Loading the pitch…</div></div>`
+      + `<div class="pms-pitch" id="pms-pitch">${pmReady() ? '' : pmWaitHtml(false)}</div>`
       + `<div class="pms-read" id="pms-read"></div>`
       + `<div class="pms-acts"><button type="button" data-pm="ft">Full toss</button><button type="button" data-pm="clear">Clear</button><button type="button" class="pri" data-pm="done">Done</button></div>`, 'pmap', { closable: true });
     pmRender();
-    pmLoad().then(() => pmRender(), () => {
-      const box = $('pms-pitch');
-      if(box && sheetMode === 'pmap') box.innerHTML = '<div class="pms-load">The pitch could not load — check the connection, then open it again.</div>';
-    });
+    if(!pmReady()) pmLoad().then(() => pmRender(), () => pmRender());   // (a failure shows its Retry)
   }
   function pmRender(){
     const H = pmHost(); if(!H) return;
@@ -2272,10 +2365,10 @@
     if(pmSel && !list.some(b => b.id === pmSel)) pmSel = null;   // no longer one of the last balls: the newest again
     const t = pmTarget(), bw = v.bowler;
     const subEl = q('pms-sub');
-    if(subEl) subEl.innerHTML = t
-      ? `<b>${esc(t.over)}</b> · ${esc(t.result)} · ${esc(t.bowler || (bw && bw.name) || 'Bowler')} to ${esc(t.striker || 'the batter')} (${t.hand === 'L' ? 'left' : 'right'}-handed)<br>`
-        + `${bw && bw.type ? esc(bw.type) : 'Bowling type not set (set it on the laptop)'} · ${v.marked || 0} of ${v.total || 0} marked ${esc(v.scope || '')}`
-      : 'No ball bowled yet — the pitch is ready for the first one.';
+    if(subEl) setHtml(subEl, t
+      ? `<span class="l"><b>${esc(t.over)}</b> · ${esc(t.result)} · ${esc(t.bowler || (bw && bw.name) || 'Bowler')} to ${esc(t.striker || 'the batter')} (${t.hand === 'L' ? 'left' : 'right'}-handed)</span>`
+        + `<span class="l">${bw && bw.type ? esc(bw.type) : 'Bowling type not set (set it on the laptop)'} · ${v.marked || 0} of ${v.total || 0} marked ${esc(v.scope || '')}</span>`
+      : 'No ball bowled yet — the pitch is ready for the first one.');
     const chips = q('pms-balls');
     if(chips) setHtml(chips, list.length > 1 ? list.map(b => `<button type="button" data-pm-ball="${esc(b.id)}" class="${t && b.id === t.id ? 'on' : ''}${b.mark ? ' mk' : ''}" aria-pressed="${!!(t && b.id === t.id)}"><i class="o-${esc(b.outcome)}">${esc(b.glyph)}</i>${esc(b.over)}</button>`).join('') : '');
     const m = t && t.mark, busy = !!(pmBusy && t && pmBusy.id === t.id);
@@ -2289,13 +2382,24 @@
     // the step after a ball: "Skip" until it is marked
     if(dn){ const w = pmStep && t && t.id === pmStep.id && !m && !busy ? 'Skip' : 'Done'; if(dn.textContent !== w) dn.textContent = w; }
     if(H.id === 'pmdock') H.classList.toggle('marked', !!m && !busy);
-    const PM = window.PitchMap;
-    if(!PM || !PM.createView) return;
+    const PM = window.PitchMap, dock = H.id === 'pmdock';
+    if(!PM || !PM.createView){
+      // not drawn yet: the spinner (or, after the last try, the Retry) in the pitch's own space
+      const w = pmWaitHtml(dock);
+      if(!box.querySelector('.pmap-view') && box.dataset.wait !== w){ box.dataset.wait = w; box.innerHTML = w; }
+      if(!dock) pmLayout();
+      return;
+    }
+    delete box.dataset.wait;
     const hand = t ? t.hand : 'R', k = t ? t.k : ((bw && bw.k) || 'pace');
     if(!pmView || !box.contains(pmView.el)){
+      if(pmView && pmView.destroy) try{ pmView.destroy(); }catch(e){}   // the one drawn before (the dock, a closed sheet): its watcher goes
       box.innerHTML = '';
-      pmView = PM.createView(box, { range: 'batting', rail: true, uid: 'pmr', hand, k, mode: t ? 'capture' : 'static', onPick: pmPick });
+      // the dock's box has a size of its own: the view follows it (a turn of the phone, the keyboard);
+      // the sheet's is worked out by pmLayout from what the screen shows
+      pmView = PM.createView(box, { range: 'batting', rail: true, uid: 'pmr', hand, k, mode: t ? 'capture' : 'static', onPick: pmPick, fit: dock });
     } else pmView.update({ hand, k, mode: t ? 'capture' : 'static' });
+    if(!dock) pmLayout();
     // the other balls' marks faint, the one being marked picked (where the finger put it while it saves)
     const flip = (mk) => (mk.hand && mk.hand !== hand ? -mk.x : mk.x);
     const marks = list.filter(b => b.mark && !b.mark.ft && !(busy && b.id === t.id)).map(b => ({ id: b.id, x: flip(b.mark), y: b.mark.y, hand, outcome: b.outcome, faint: !t || b.id !== t.id }));
@@ -2305,6 +2409,7 @@
   function pmPick(pt){
     const PM = window.PitchMap, id = pmHeld || (pmTarget() && pmTarget().id);
     pmHeld = null;
+    vibrate(5);   // felt the moment the finger lifts; the marker is drawn there at once (pmBusy), the ✓ when the laptop has it
     const t = pmBalls().find(b => b.id === id);
     if(!t || !PM){ toast('That ball is no longer one of the last balls — nothing was saved', 'bad', 3000); return; }
     const c = PM.cleanPitch({ x: pt.x, y: pt.y, hand: t.hand, k: t.k });
@@ -2344,6 +2449,7 @@
     if(ball){ pmSel = ball.dataset.pmBall; clearTimeout(pmCloseT); vibrate(6); pmRender(); return; }
     const b = e.target.closest && e.target.closest('[data-pm]');
     if(!b || b.disabled) return;
+    if(b.dataset.pm === 'retry'){ pmRetry(); return; }
     if(b.dataset.pm === 'done'){ vibrate(6); if(pmStep) pmStepEnd('done'); else closeSheet(); return; }
     const t = pmTarget();
     if(!t) return;
@@ -2386,8 +2492,20 @@
     return (b && b.mark) || pmAsked.has(id) ? 'done' : 'next';
   }
   function pmStepSoon(ms){ clearTimeout(pmStepT); pmStepT = setTimeout(pmStepCheck, ms == null ? 30 : ms); }
+  function pmResumeCheck(){
+    const r = pmResume;
+    if(!r) return;
+    if(!P.pmap || tab !== 'score' || pmStepFor()){ pmResume = null; return; }   // the map off, another screen, or a new ball's own step
+    if(sheetMode || picker || confirmYes || confirmNo || $('dlg').classList.contains('show')) return;   // something else is up: after it
+    if(P.modal && hiddenSig !== sigOfModal(P.modal) && !pmHolds(P.modal)) return;                    // the laptop's window is still waiting
+    if($('wwdock').classList.contains('show')) return;
+    pmResume = null;
+    if(pmStep && pmStep.at === 'sheet') pmOpenStep(pmStep.id);
+    else if(!pmStep) pmOpen(r.sel && pmBalls().some(b => b.id === r.sel) ? r.sel : null);
+  }
   function pmStepCheck(){
     pmStepT = 0;
+    pmResumeCheck();
     if(pmStep){
       const L = P.score && P.score.last;
       // the next ball was scored, the map turned off, another screen: the step is over (the row still marks it later)
@@ -2422,23 +2540,103 @@
   }
   function pmStepOpen(b){
     pmAsk(b.id);
-    pmStep = { id: b.id, at: null, closing: false, room: null };
+    pmStep = { id: b.id, at: null, closing: false, room: null, vp: pmVpKey() };
     pmSel = b.id; pmHeld = null; pmBusy = null; clearTimeout(pmCloseT);
     if(sheetMode === 'modal') closeSheet();
     wwEndAfter(); hideDock();
     const rc = dockRect();
     pmStep.room = rc ? rc.height : 0;
     vibrate(8);
-    if(rc){ pmStep.at = 'dock'; pmDockShow(b, rc); }
-    else { pmStep.at = 'sheet'; pmSel = b.id; pmOpenStep(b.id); }
+    pmStep.at = 'dock';
+    if(!rc || !pmDockShow(b, rc)){ pmStep.at = 'sheet'; pmSel = b.id; pmOpenStep(b.id); }
     if(P.modal && P.modal.flow) refreshFlow();
   }
-  // the sheet, when there is no room above the keys (landscape, a small phone)
+  // the sheet, when there is no room above the keys for a pitch that can be aimed at (landscape, a
+  // small phone, the score card scrolled up)
   function pmOpenStep(id){
     const keep = pmStep; pmStep = null;   // (pmOpen ends a docked step; this one is the sheet's)
     pmOpen(id);
     pmStep = keep;
     pmRender();
+  }
+  /* ---------- the pitch's size ----------
+     The drawing keeps the pitch's own shape (PitchMap.viewBox: 274 × 343.2
+     for the batting half with the length names) and is never stretched. */
+  function pmAR(){ const vb = pmReady() ? window.PitchMap.viewBox('batting', true) : { w: 274, h: 343.2 }; return vb.w / vb.h; }
+  // the sheet: everything but the pitch keeps its height; the pitch gets what is left of 92% of what the
+  // screen shows now (visualViewport: the address bar and an open keyboard taken off), as wide as it can;
+  // a phone on its side (short and wide): the pitch down the left, as tall as the sheet, the rest beside it
+  function pmLayout(){
+    if(sheetMode !== 'pmap') return;
+    const sheet = $('sheet'), box = $('pms-pitch');
+    if(!box || !sheet.classList.contains('show')) return;
+    const vv = window.visualViewport;
+    const vh = Math.round(vv && vv.height ? vv.height : innerHeight), vw = Math.round(vv && vv.width ? vv.width : innerWidth);
+    const wide = vw > vh && vh < 560 && vw >= 560, short = !wide && vh < 640;
+    if(sheet.classList.contains('wide') !== wide) sheet.classList.toggle('wide', wide);
+    if(sheet.classList.contains('short') !== short) sheet.classList.toggle('short', short);
+    const cs = getComputedStyle(sheet), num = (x) => parseFloat(x) || 0;
+    const maxH = Math.floor(vh * (short ? 0.95 : 0.92)), ar = pmAR();
+    let w, h;
+    if(wide){
+      const grab = sheet.querySelector('.grab'), gcs = grab ? getComputedStyle(grab) : null;
+      const above = (grab ? grab.offsetHeight + num(gcs.marginTop) + num(gcs.marginBottom) : 0) + num(cs.paddingTop) + num(cs.paddingBottom);
+      h = maxH - above;
+      w = Math.floor((sheet.clientWidth - num(cs.paddingLeft) - num(cs.paddingRight)) * 0.55);
+    } else {
+      // (the sheet's whole height less the pitch's own is what the rest takes)
+      const rest = sheet.scrollHeight - box.offsetHeight;
+      h = maxH - rest;
+      w = box.clientWidth;
+    }
+    h = Math.max(h, 150);   // a very short screen: the sheet scrolls, the pitch stays usable
+    const sz = pmView && box.contains(pmView.el) ? pmView.fitTo(w, h) : null;
+    // until the drawing is there its place keeps the size it will have: nothing jumps when it comes
+    const ph = sz ? 0 : Math.max(150, Math.floor(Math.min(h, w / ar)));
+    const mh = ph ? ph + 'px' : '';
+    if(box.style.minHeight !== mh) box.style.minHeight = mh;
+  }
+  let pmLayRaf = 0;
+  function pmLayoutSoon(){ if(!pmLayRaf) pmLayRaf = requestAnimationFrame(() => { pmLayRaf = 0; pmLayout(); }); }
+  window.addEventListener('resize', pmLayoutSoon);
+  window.addEventListener('orientationchange', pmLayoutSoon);
+  if(window.visualViewport) window.visualViewport.addEventListener('resize', pmLayoutSoon);
+  // the dock: its buttons under the pitch, or beside it — whichever leaves the bigger pitch
+  function pmDockLayout(d){
+    const f = d.querySelector('.pmd-field'); if(!f) return;
+    const ar = pmAR();
+    const room = () => { const r = f.getBoundingClientRect(); return Math.min(r.height, r.width / ar); };
+    const was = d.classList.contains('beside');
+    d.classList.remove('beside'); const under = room();
+    d.classList.add('beside'); const beside = room();
+    const want = beside > under + 8 || (was && beside >= under - 8);   // (no flip-flop between two near equals)
+    d.classList.toggle('beside', want);
+  }
+  // how tall the docked pitch can be, and the least it may be: a pitch a finger can aim at (240 px,
+  // about 12 px a metre; less on a very short screen) — below that the step goes in the sheet, where
+  // the pitch is at least half the screen
+  function pmDockRoom(d){ const f = d.querySelector('.pmd-field'); if(!f) return 0; const r = f.getBoundingClientRect(); return Math.floor(Math.min(r.height, r.width / pmAR())); }
+  const pmVh = () => { const vv = window.visualViewport; return Math.round(vv && vv.height ? vv.height : innerHeight); };
+  function pmDockMin(){ return Math.min(240, Math.round(pmVh() * 0.3)); }
+  const pmVpKey = () => innerWidth + 'x' + innerHeight + 'x' + pmVh();
+  // the phone turned, the keyboard or the address bar moved the keys: the docked pitch follows them —
+  // never over a key; with no room left above them the same step goes on in the sheet (and when the
+  // screen itself changed, also with too little room for a pitch to aim at — never because of the
+  // operator's own scroll of the score card, which only moves it)
+  function pmRedock(){
+    const d = $('pmdock');
+    if(!pmStep || pmStep.at !== 'dock' || !d.classList.contains('show')) return;
+    const rc = dockRect();
+    const toSheet = () => { const id = pmStep.id; d.classList.remove('show', 'marked'); pmStep.at = 'sheet'; pmOpenStep(id); };
+    if(!rc) return toSheet();
+    const at = d._at;
+    placeDock(d, rc);
+    if(d._at === at) return;   // (a scroll that did not move the keys: nothing to lay out again)
+    d.classList.toggle('tight', !rc.side && rc.height < 430);
+    pmDockLayout(d);
+    const vp = pmVpKey(), screen = vp !== pmStep.vp;
+    pmStep.vp = vp;
+    if(screen && pmDockRoom(d) < pmDockMin()) toSheet();
   }
   function pmStepEnd(why){
     const s = pmStep; if(!s) return;
@@ -2453,23 +2651,24 @@
     placeDock(d, rc);
     // little room above the keys: the steps strip goes, the pitch keeps the space
     d.classList.toggle('tight', !rc.side && rc.height < 430);
+    pmDropView();
     d.innerHTML = `<div class="pmd-flow">${P.modal && P.modal.flow ? flowHtml(P.modal) : ''}</div>`
       + `<div class="wwd-top"><div class="wwd-av" aria-hidden="true">🎯</div>`
       + `<div class="wwd-t"><small>Pitch · Over <em>${esc(b.over || '')}</em></small><b>${esc(b.bowler || (bw && bw.name) || 'Bowler')} <span>to ${esc(b.striker || 'the batter')}</span></b></div>`
       + (b.result ? `<div class="wwd-runs"><small>${esc(b.result)}</small></div>` : '') + `</div>`
-      + `<div class="pmd-body"><div class="pmd-field"><div class="pms-pitch"><div class="pms-load">Loading the pitch…</div></div></div>`
+      + `<div class="pmd-body"><div class="pmd-field"><div class="pms-pitch">${pmReady() ? '' : pmWaitHtml(true)}</div></div>`
       + `<div class="pmd-foot"><div class="pms-read"></div><button type="button" data-pm="ft">Full toss</button><button type="button" class="pri" data-pm="done">Skip</button></div></div>`;
-    pmView = null;
     d.classList.remove('marked');
+    // laid out while still hidden: too little room for a pitch a finger can aim at — the sheet instead
+    pmDockLayout(d);
+    if(pmDockRoom(d) < pmDockMin()){ d.innerHTML = ''; return false; }
     d.classList.add('show');
     pmRender();
-    pmLoad().then(() => pmRender(), () => {
-      const box = d.querySelector('.pms-pitch');
-      if(box && pmStep && pmStep.at === 'dock') box.innerHTML = '<div class="pms-load">The pitch could not load — Skip, and mark it from the score card later.</div>';
-    });
+    if(!pmReady()) pmLoad().then(() => pmRender(), () => pmRender());   // (a failure shows its Retry)
     // the docked pitch opens like the wheel: one fade and settle of the whole field, on the GPU
     const f = d.querySelector('.pmd-field');
     if(f && !WW_RM && f.animate) try{ f.animate([{ opacity: 0, transform: 'scale(.96)' }, { opacity: 1, transform: 'none' }], { duration: 300, easing: WW_OUT }); }catch(e){}
+    return true;
   }
   // the steps on top of the docked pitch follow the laptop's
   function refreshFlow(){
