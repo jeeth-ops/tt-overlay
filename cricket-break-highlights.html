@@ -1,0 +1,1433 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Match Break Highlights · AllSportsLive</title>
+<!--
+  🎞️ MATCH BREAK / HIGHLIGHTS MODE — its own page, apart from the scoring
+  panel: nothing here scores, and nothing here can change the score.
+
+  • The match: read-only, from the same live score the overlay shows.
+  • The clips: this match's clips from the website's clip API.
+  • The playout: the Clipper Helper on this PC (http://localhost:5005),
+    which drives vMix's own API. This page only sends it the playlist,
+    the settings and the operator's commands.
+  • The preview on this page is PREVIEW ONLY: it never reaches vMix.
+-->
+<script src="/socket.io/socket.io.js"></script>
+<script src="/live-sync.js"></script>
+<script src="/break-graphics/labels.js"></script>
+<style>
+:root {
+  --bg: #000; --bg2: #0c0c0f; --card: #151518; --card2: #1c1c20; --card3: #242429;
+  --line: rgba(255,255,255,.08); --line2: rgba(255,255,255,.14);
+  --text: #f5f5f7; --dim: #a1a1a6; --dim2: #6e6e73;
+  --blue: #0a84ff; --green: #30d158; --red: #ff453a; --orange: #ff9f0a; --yellow: #ffd60a;
+  --six: #f0b429; --four: #22a35a; --wicket: #d3253a; --extra: #1a5bb8; --hl: #ff7a1a;
+  --r: 16px;
+  color-scheme: dark;
+}
+* { box-sizing: border-box; }
+html, body { margin: 0; background: var(--bg); color: var(--text); font: 14px/1.4 -apple-system, BlinkMacSystemFont, "SF Pro Text", "Segoe UI", Inter, Roboto, system-ui, sans-serif; -webkit-font-smoothing: antialiased; }
+button, input, select { font: inherit; color: inherit; }
+button { cursor: pointer; }
+button:disabled { cursor: not-allowed; opacity: .38; }
+[hidden] { display: none !important; }
+
+/* header */
+.top { position: sticky; top: 0; z-index: 30; display: flex; align-items: center; gap: 16px; padding: 12px 20px; background: rgba(0,0,0,.82); border-bottom: 1px solid var(--line); backdrop-filter: saturate(180%) blur(20px); -webkit-backdrop-filter: saturate(180%) blur(20px); }
+.brand { display: flex; align-items: baseline; gap: 10px; min-width: 0; flex: 1; }
+.brand b { font-size: 17px; letter-spacing: -.2px; white-space: nowrap; }
+.brand span { color: var(--dim); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.pills { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; justify-content: flex-end; }
+.pill { display: inline-flex; align-items: center; gap: 6px; height: 28px; padding: 0 12px; border-radius: 99px; background: var(--card2); color: var(--dim); font-size: 12.5px; font-weight: 600; white-space: nowrap; }
+.pill::before { content: ''; width: 7px; height: 7px; border-radius: 50%; background: var(--dim2); }
+.pill.ok { color: var(--text); } .pill.ok::before { background: var(--green); }
+.pill.bad { color: #ffd1cc; } .pill.bad::before { background: var(--red); }
+.pill.warn { color: #ffe2b8; } .pill.warn::before { background: var(--orange); }
+.air { display: inline-flex; align-items: center; gap: 8px; height: 32px; padding: 0 16px; border-radius: 99px; font-weight: 800; font-size: 13px; letter-spacing: .6px; white-space: nowrap; }
+.air.preview { background: var(--card3); color: var(--dim); }
+.air.live { background: var(--red); color: #fff; box-shadow: 0 0 0 0 rgba(255,69,58,.6); animation: onair 1.6s infinite; }
+.air.live::before { content: ''; width: 9px; height: 9px; border-radius: 50%; background: #fff; }
+@keyframes onair { 0% { box-shadow: 0 0 0 0 rgba(255,69,58,.55); } 70% { box-shadow: 0 0 0 10px rgba(255,69,58,0); } 100% { box-shadow: 0 0 0 0 rgba(255,69,58,0); } }
+
+.banner { margin: 12px 20px 0; padding: 12px 16px; border-radius: 12px; background: rgba(255,159,10,.12); border: 1px solid rgba(255,159,10,.35); color: #ffe2b8; font-weight: 600; }
+.banner.bad { background: rgba(255,69,58,.12); border-color: rgba(255,69,58,.4); color: #ffd1cc; }
+.banner a { color: #fff; }
+
+/* layout */
+.wrap { padding: 16px 20px 40px; display: flex; flex-direction: column; gap: 16px; }
+.grid { display: grid; grid-template-columns: minmax(340px, 1.15fr) minmax(360px, 1fr) minmax(320px, .9fr); gap: 16px; align-items: start; }
+.col { display: flex; flex-direction: column; gap: 16px; min-width: 0; }
+@media (max-width: 1380px) { .grid { grid-template-columns: 1fr 1fr; } .col.c3 { grid-column: 1 / -1; display: grid; grid-template-columns: 1fr 1fr; } }
+@media (max-width: 900px) { .grid { grid-template-columns: 1fr; } .col.c3 { grid-template-columns: 1fr; } }
+.card { background: var(--card); border: 1px solid var(--line); border-radius: var(--r); padding: 16px; min-width: 0; }
+.card h2 { margin: 0 0 12px; display: flex; align-items: center; gap: 10px; font-size: 15px; font-weight: 700; letter-spacing: -.1px; }
+.card h2 .n { width: 22px; height: 22px; border-radius: 7px; background: var(--card3); color: var(--dim); font-size: 12px; display: inline-flex; align-items: center; justify-content: center; font-weight: 800; }
+.card h2 .sp { flex: 1; }
+.card h2 small { color: var(--dim); font-weight: 600; font-size: 12.5px; }
+.muted { color: var(--dim); }
+.tiny { font-size: 12px; color: var(--dim); }
+.row { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+.row.tight { gap: 6px; }
+.stack { display: flex; flex-direction: column; gap: 10px; }
+.sep { height: 1px; background: var(--line); margin: 14px 0; }
+body.inactive .gate { opacity: .35; pointer-events: none; filter: saturate(.6); }
+body.inactive .gate-note { display: block; }
+.gate-note { display: none; }
+
+/* controls */
+.btn { height: 34px; padding: 0 14px; border-radius: 10px; border: 0; background: var(--card3); color: var(--text); font-weight: 650; white-space: nowrap; }
+.btn:hover:not(:disabled) { background: #2f2f35; }
+.btn.blue { background: var(--blue); } .btn.blue:hover:not(:disabled) { background: #3396ff; }
+.btn.green { background: #1f8f45; } .btn.green:hover:not(:disabled) { background: #24a350; }
+.btn.red { background: #c9302c; } .btn.red:hover:not(:disabled) { background: #dc3a36; }
+.btn.ghost { background: transparent; border: 1px solid var(--line2); }
+.btn.sm { height: 28px; padding: 0 10px; font-size: 12.5px; border-radius: 8px; }
+.mini { width: 28px; height: 28px; border-radius: 8px; border: 0; background: var(--card3); display: inline-flex; align-items: center; justify-content: center; font-size: 13px; padding: 0; }
+.mini:hover:not(:disabled) { background: #34343a; }
+.field { display: flex; flex-direction: column; gap: 6px; }
+.field > span { font-size: 12px; font-weight: 650; color: var(--dim); }
+.inp, select.inp { height: 34px; border-radius: 10px; border: 1px solid var(--line2); background: var(--bg2); padding: 0 12px; outline: none; min-width: 0; }
+.inp:focus { border-color: var(--blue); box-shadow: 0 0 0 3px rgba(10,132,255,.25); }
+.chips { display: flex; gap: 6px; flex-wrap: wrap; }
+.chip { height: 30px; padding: 0 12px; border-radius: 99px; border: 1px solid var(--line2); background: transparent; font-weight: 650; font-size: 13px; color: var(--dim); }
+.chip.on { background: var(--text); color: #000; border-color: var(--text); }
+.seg { display: inline-flex; padding: 3px; border-radius: 10px; background: var(--bg2); border: 1px solid var(--line); flex-wrap: wrap; }
+.seg button { height: 28px; padding: 0 12px; border: 0; border-radius: 8px; background: transparent; color: var(--dim); font-weight: 650; font-size: 12.5px; }
+.seg button.on { background: var(--card3); color: var(--text); box-shadow: 0 1px 3px rgba(0,0,0,.4); }
+.sw { display: flex; align-items: center; gap: 12px; cursor: pointer; user-select: none; min-height: 32px; }
+.sw input { position: absolute; opacity: 0; width: 0; height: 0; }
+.sw i { position: relative; width: 44px; height: 26px; border-radius: 26px; background: #39393d; flex: 0 0 auto; transition: background .2s; }
+.sw i::after { content: ''; position: absolute; left: 2px; top: 2px; width: 22px; height: 22px; border-radius: 50%; background: #fff; transition: transform .2s; box-shadow: 0 2px 4px rgba(0,0,0,.3); }
+.sw input:checked + i { background: var(--green); }
+.sw input:checked + i::after { transform: translateX(18px); }
+.sw input:disabled + i { opacity: .4; }
+.sw span { flex: 1; } .sw small { display: block; color: var(--dim); font-size: 12px; }
+.slider { display: grid; grid-template-columns: 110px 1fr 46px; align-items: center; gap: 10px; }
+.slider label { color: var(--dim); font-size: 12.5px; font-weight: 650; }
+.slider output { text-align: right; font-variant-numeric: tabular-nums; font-weight: 700; }
+input[type=range] { -webkit-appearance: none; appearance: none; width: 100%; height: 4px; border-radius: 4px; background: #3a3a40; outline: none; }
+input[type=range]::-webkit-slider-thumb { -webkit-appearance: none; width: 20px; height: 20px; border-radius: 50%; background: #fff; box-shadow: 0 1px 4px rgba(0,0,0,.5); cursor: pointer; }
+input[type=range]:disabled { opacity: .4; }
+
+/* match card */
+.fixture { display: grid; grid-template-columns: 1fr auto 1fr; align-items: center; gap: 12px; padding: 12px; border-radius: 12px; background: var(--card2); }
+.fx-team { display: flex; align-items: center; gap: 10px; min-width: 0; }
+.fx-team.b { flex-direction: row-reverse; text-align: right; }
+.fx-logo { width: 42px; height: 42px; border-radius: 50%; background: var(--card3); display: flex; align-items: center; justify-content: center; font-weight: 800; font-size: 12px; overflow: hidden; flex: 0 0 auto; }
+.fx-logo img { width: 100%; height: 100%; object-fit: contain; }
+.fx-name { font-weight: 750; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.fx-score { font-size: 20px; font-weight: 800; font-variant-numeric: tabular-nums; }
+.fx-score small { font-size: 12px; color: var(--dim); font-weight: 600; margin-left: 4px; }
+.fx-vs { color: var(--dim2); font-weight: 800; }
+.kv { display: grid; grid-template-columns: 110px 1fr; gap: 6px 12px; margin-top: 12px; font-size: 13px; }
+.kv b { color: var(--dim); font-weight: 600; }
+.mode { display: flex; align-items: center; gap: 12px; padding: 12px; border-radius: 12px; border: 1px dashed var(--line2); margin-top: 14px; }
+.mode.on { border-style: solid; border-color: rgba(48,209,88,.5); background: rgba(48,209,88,.07); }
+.mode .t { flex: 1; }
+.mode .t b { display: block; }
+
+/* clips */
+.filters { display: flex; flex-direction: column; gap: 10px; margin-bottom: 12px; }
+.clips { display: grid; grid-template-columns: repeat(auto-fill, minmax(196px, 1fr)); gap: 10px; max-height: 760px; overflow: auto; padding: 2px; }
+.clip { position: relative; border-radius: 12px; background: var(--card2); border: 2px solid transparent; overflow: hidden; cursor: pointer; }
+.clip.sel { border-color: var(--blue); }
+.clip.inlist .thumb::after { content: 'IN PLAYLIST'; position: absolute; left: 8px; bottom: 8px; padding: 3px 7px; border-radius: 6px; background: rgba(0,0,0,.72); font-size: 10.5px; font-weight: 800; letter-spacing: .5px; color: var(--green); }
+.thumb { position: relative; aspect-ratio: 16/9; background: #222 center/cover no-repeat; display: flex; align-items: center; justify-content: center; }
+.thumb img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
+.thumb .ph { font-weight: 900; font-size: 22px; letter-spacing: 1px; color: rgba(255,255,255,.85); }
+.badge { position: absolute; left: 8px; top: 8px; padding: 3px 8px; border-radius: 6px; font-size: 11px; font-weight: 900; letter-spacing: .6px; color: #fff; background: var(--hl); }
+.k-six { background: var(--six); color: #111a33; } .k-four { background: var(--four); } .k-wicket { background: var(--wicket); } .k-extra { background: var(--extra); } .k-highlight { background: var(--hl); }
+.dur { position: absolute; right: 8px; bottom: 8px; padding: 2px 6px; border-radius: 6px; background: rgba(0,0,0,.72); font-size: 11px; font-weight: 700; font-variant-numeric: tabular-nums; }
+.tick { position: absolute; right: 8px; top: 8px; width: 22px; height: 22px; border-radius: 50%; border: 2px solid rgba(255,255,255,.8); background: rgba(0,0,0,.35); }
+.clip.sel .tick { background: var(--blue); border-color: var(--blue); }
+.clip.sel .tick::after { content: '✓'; display: block; text-align: center; line-height: 18px; font-size: 13px; font-weight: 900; }
+.meta { padding: 8px 10px 10px; }
+.meta .t { font-weight: 750; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.meta .s { color: var(--dim); font-size: 12px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.meta .r { display: flex; align-items: center; gap: 6px; margin-top: 6px; }
+.where { font-size: 11px; font-weight: 700; padding: 2px 7px; border-radius: 6px; background: var(--card3); color: var(--dim); white-space: nowrap; }
+.where.local { color: var(--green); } .where.cloud { color: #9ecbff; } .where.bad { color: #ff8a80; } .where.busy { color: var(--orange); }
+.meta .r .sp { flex: 1; }
+.empty { padding: 28px 12px; text-align: center; color: var(--dim); border: 1px dashed var(--line2); border-radius: 12px; }
+
+/* playlist */
+.plist { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 6px; max-height: 560px; overflow: auto; }
+.pi { display: grid; grid-template-columns: 18px 26px auto 1fr auto auto; align-items: center; gap: 8px; padding: 8px 10px; border-radius: 12px; background: var(--card2); border: 1px solid transparent; }
+.pi.drag { opacity: .4; }
+.pi.over-top { box-shadow: inset 0 2px 0 var(--blue); } .pi.over-bottom { box-shadow: inset 0 -2px 0 var(--blue); }
+.pi.cur { border-color: rgba(255,69,58,.7); background: rgba(255,69,58,.09); }
+.pi.failed { border-color: rgba(255,159,10,.5); }
+.pi.done { opacity: .55; }
+.grip { color: var(--dim2); cursor: grab; font-weight: 900; letter-spacing: -2px; user-select: none; }
+.pi .num { color: var(--dim); font-weight: 800; font-variant-numeric: tabular-nums; text-align: right; }
+.kind { font-size: 11px; font-weight: 900; padding: 3px 7px; border-radius: 6px; letter-spacing: .4px; white-space: nowrap; color: #fff; }
+.pi .txt { min-width: 0; }
+.pi .txt b { display: block; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.pi .txt small { color: var(--dim); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; display: block; }
+.pi .acts { display: flex; gap: 4px; }
+.plfoot { display: flex; align-items: center; gap: 10px; margin-top: 12px; flex-wrap: wrap; }
+.plfoot .sp { flex: 1; }
+
+/* preview */
+.pv { position: relative; aspect-ratio: 16/9; border-radius: 12px; overflow: hidden; background: #000; border: 1px solid var(--line); }
+.pv video { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: contain; background: #000; }
+/* the graphics page is light-scheme (vMix shows it as is): a dark-scheme parent would make Chromium
+   paint the iframe opaque white over the preview video — the same scheme keeps it see-through */
+.pv iframe { position: absolute; inset: 0; width: 100%; height: 100%; border: 0; background: transparent; pointer-events: none; color-scheme: light; }
+.pv .tagp { position: absolute; right: 10px; top: 10px; z-index: 2; padding: 4px 10px; border-radius: 8px; background: rgba(0,0,0,.75); color: var(--dim); font-weight: 800; font-size: 11px; letter-spacing: .8px; }
+.pv .msg { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; color: var(--dim); text-align: center; padding: 20px; font-size: 13px; }
+
+/* dock */
+.dock { position: sticky; top: 57px; z-index: 20; padding: 14px 16px; box-shadow: 0 10px 30px rgba(0,0,0,.6); }
+.dock-top { display: grid; grid-template-columns: minmax(260px, 1.3fr) minmax(220px, 1fr) auto; gap: 18px; align-items: center; }
+@media (max-width: 1100px) { .dock-top { grid-template-columns: 1fr; } }
+.now .l { font-size: 11px; font-weight: 800; letter-spacing: .8px; color: var(--dim); text-transform: uppercase; }
+.now .v { font-size: 17px; font-weight: 750; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; margin-top: 2px; }
+.now .v .kind { vertical-align: 2px; margin-right: 6px; }
+.prog { height: 6px; border-radius: 6px; background: var(--card3); overflow: hidden; margin-top: 10px; }
+.prog i { display: block; height: 100%; width: 0; background: var(--text); border-radius: 6px; }
+.times { display: flex; justify-content: space-between; margin-top: 4px; font-size: 12px; color: var(--dim); font-variant-numeric: tabular-nums; }
+.phase { display: inline-flex; align-items: center; gap: 8px; font-weight: 750; }
+.phase::before { content: ''; width: 9px; height: 9px; border-radius: 50%; background: var(--dim2); }
+.phase.p-playing::before, .phase.p-starting::before, .phase.p-transition::before, .phase.p-ending::before { background: var(--red); }
+.phase.p-paused::before { background: var(--yellow); }
+.phase.p-held::before { background: var(--orange); }
+.phase.p-break::before, .phase.p-stopped::before, .phase.p-finished::before { background: var(--blue); }
+.transport { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 14px; align-items: center; }
+.transport .btn { height: 40px; padding: 0 16px; font-size: 13.5px; border-radius: 11px; }
+.transport .play { height: 44px; padding: 0 22px; font-size: 14.5px; }
+.transport .gap { width: 10px; }
+.transport .sp { flex: 1; }
+.notes { margin-top: 12px; display: flex; flex-direction: column; gap: 6px; }
+.note { padding: 8px 12px; border-radius: 10px; font-size: 12.5px; background: var(--card2); color: var(--dim); }
+.note.warn { background: rgba(255,159,10,.12); color: #ffe2b8; }
+.note.err { background: rgba(255,69,58,.1); color: #ffd1cc; }
+
+/* music */
+.tracks { display: flex; flex-direction: column; gap: 6px; margin: 10px 0; }
+.track { display: grid; grid-template-columns: auto 1fr auto auto; align-items: center; gap: 10px; padding: 8px 10px; border-radius: 10px; background: var(--card2); }
+.track input { accent-color: var(--blue); }
+.track .t b { display: block; } .track .t small { color: var(--dim); }
+.upload { padding: 12px; border-radius: 12px; border: 1px dashed var(--line2); display: flex; flex-direction: column; gap: 10px; }
+.check { display: flex; gap: 10px; align-items: flex-start; font-size: 12.5px; color: var(--dim); }
+.check input { margin-top: 2px; accent-color: var(--green); }
+.vmixstate { display: grid; grid-template-columns: 130px 1fr; gap: 6px 12px; font-size: 13px; margin-top: 10px; }
+.vmixstate b { color: var(--dim); font-weight: 600; }
+.ok-t { color: var(--green); } .bad-t { color: #ff8a80; } .warn-t { color: var(--orange); }
+
+#toast { position: fixed; left: 50%; bottom: 24px; transform: translateX(-50%); z-index: 50; display: flex; flex-direction: column; gap: 8px; align-items: center; pointer-events: none; }
+#toast div { padding: 10px 16px; border-radius: 12px; background: rgba(40,40,46,.96); border: 1px solid var(--line2); font-weight: 650; box-shadow: 0 8px 30px rgba(0,0,0,.5); max-width: 80vw; }
+#toast div.err { background: rgba(120,24,20,.96); }
+</style>
+</head>
+<body class="inactive">
+<header class="top">
+  <div class="brand"><b>🎞️ Match Break Highlights</b><span id="hdr-match">Loading match…</span></div>
+  <div class="pills">
+    <span id="air" class="air preview" title="What this page is doing to the broadcast">PREVIEW ONLY</span>
+    <span id="pill-live" class="pill">Live score</span>
+    <span id="pill-helper" class="pill">Clipper Helper</span>
+    <span id="pill-vmix" class="pill">vMix</span>
+  </div>
+</header>
+<div id="banner" class="banner" hidden></div>
+
+<div class="wrap">
+  <!-- ======================================================== 7 PLAYBACK CONTROLS -->
+  <section class="card dock gate" id="sec-play" aria-label="Playback controls">
+    <h2><span class="n">7</span> Playback Controls <span class="sp"></span><span id="phase" class="phase p-idle">Ready</span></h2>
+    <div class="dock-top">
+      <div class="now">
+        <div class="l">On air now</div>
+        <div class="v" id="now-v">Nothing — the highlights are not playing</div>
+        <div class="prog"><i id="prog"></i></div>
+        <div class="times"><span id="t-pos">0:00</span><span id="t-pl">—</span><span id="t-dur">0:00</span></div>
+      </div>
+      <div class="now">
+        <div class="l">Next</div>
+        <div class="v" id="next-v">—</div>
+        <div class="tiny" id="pl-total" style="margin-top:10px">Playlist: 0 clips</div>
+      </div>
+      <div class="now" style="text-align:right">
+        <div class="l">Output</div>
+        <div class="v" id="out-v">vMix Program is not being changed</div>
+        <div class="tiny" id="out-sub" style="margin-top:10px">&nbsp;</div>
+      </div>
+    </div>
+    <div class="transport">
+      <button class="btn green play" id="b-play">▶ PLAY HIGHLIGHTS</button>
+      <button class="btn" id="b-pause">❚❚ PAUSE</button>
+      <button class="btn" id="b-resume">▶ RESUME</button>
+      <button class="btn red" id="b-stop">■ STOP</button>
+      <span class="gap"></span>
+      <button class="btn" id="b-prev">⏮ PREVIOUS</button>
+      <button class="btn" id="b-replay">↺ REPLAY CURRENT</button>
+      <button class="btn" id="b-next">NEXT ⏭</button>
+      <button class="btn" id="b-skip" title="Cut straight to the next clip, no transition">SKIP ⏩</button>
+      <button class="btn ghost" id="b-playlist">☰ PLAYLIST</button>
+      <span class="sp"></span>
+      <button class="btn blue" id="b-break">RETURN TO MATCH BREAK GRAPHICS</button>
+      <button class="btn blue" id="b-live">RETURN TO LIVE BROADCAST</button>
+    </div>
+    <div class="notes" id="notes"></div>
+  </section>
+
+  <main class="grid">
+    <div class="col c1">
+      <!-- ==================================================== 1 MATCH INFORMATION -->
+      <section class="card" id="sec-match">
+        <h2><span class="n">1</span> Match Information <span class="sp"></span><small id="match-id"></small></h2>
+        <div class="fixture">
+          <div class="fx-team a"><div class="fx-logo" id="fx-logo-a">A</div><div style="min-width:0"><div class="fx-name" id="fx-name-a">Team A</div><div class="fx-score" id="fx-score-a">—</div></div></div>
+          <div class="fx-vs">VS</div>
+          <div class="fx-team b"><div class="fx-logo" id="fx-logo-b">B</div><div style="min-width:0"><div class="fx-name" id="fx-name-b">Team B</div><div class="fx-score" id="fx-score-b">—</div></div></div>
+        </div>
+        <div class="kv">
+          <b>Tournament</b><span id="kv-tour">—</span>
+          <b>Match</b><span id="kv-title">—</span>
+          <b>Status</b><span id="kv-status">—</span>
+        </div>
+        <div class="sep"></div>
+        <div class="field"><span>Break type</span>
+          <div class="chips" id="break-chips">
+            <button class="chip" data-v="LUNCH">Lunch</button><button class="chip" data-v="TEA">Tea</button><button class="chip" data-v="INNINGS">Innings</button>
+            <button class="chip" data-v="DRINKS">Drinks</button><button class="chip" data-v="RAIN">Rain</button><button class="chip" data-v="MATCH">Match</button><button class="chip" data-v="CUSTOM">Custom</button>
+          </div>
+        </div>
+        <div class="field" id="custom-wrap" style="margin-top:10px" hidden><span>Custom break title</span><input class="inp" id="custom-label" maxlength="40" placeholder="e.g. BAD LIGHT"></div>
+        <div class="field" style="margin-top:10px"><span>Status line on the break card <em class="tiny">(blank = from the live score)</em></span><input class="inp" id="status-override" maxlength="120" placeholder=""></div>
+        <div class="mode" id="mode">
+          <div class="t"><b id="mode-t">Match Break Mode is OFF</b><span class="tiny" id="mode-s">Turn it on to pick this match's clips and play them out through vMix. Live scoring and the score overlay are not touched.</span></div>
+          <button class="btn blue" id="b-activate">Activate Match Break Mode</button>
+        </div>
+      </section>
+
+      <!-- ==================================================== 2 AVAILABLE CLIPS -->
+      <section class="card gate" id="sec-clips">
+        <h2><span class="n">2</span> Available Clips <span class="sp"></span><small id="clips-count">—</small></h2>
+        <div class="filters">
+          <div class="chips" id="kind-chips">
+            <button class="chip on" data-v="all">All</button><button class="chip" data-v="six">Sixes</button><button class="chip" data-v="four">Fours</button><button class="chip" data-v="wicket">Wickets</button><button class="chip" data-v="other">Other</button>
+          </div>
+          <div class="row">
+            <select class="inp" id="f-team" style="flex:1"><option value="">Both teams batting</option><option value="A">Team A batting</option><option value="B">Team B batting</option></select>
+            <select class="inp" id="f-inn" style="flex:1"><option value="">All innings</option></select>
+            <input class="inp" id="f-q" placeholder="Search player" style="flex:1.4">
+          </div>
+          <div class="row">
+            <label class="check" style="flex:1"><input type="checkbox" id="f-hidden"> Also show clips the scorer marked “not a highlight”</label>
+            <button class="btn sm ghost" id="b-reload">↻ Refresh</button>
+          </div>
+          <div class="row">
+            <button class="btn sm" id="b-selall">Select all shown</button>
+            <button class="btn sm ghost" id="b-selnone">Clear selection</button>
+            <span class="sp" style="flex:1"></span>
+            <button class="btn sm blue" id="b-add">＋ Add selected to playlist</button>
+          </div>
+        </div>
+        <div class="clips" id="clips"><div class="empty">Loading this match's clips…</div></div>
+      </section>
+    </div>
+
+    <div class="col c2">
+      <!-- ==================================================== 3 SELECTED PLAYLIST -->
+      <section class="card gate" id="sec-playlist">
+        <h2><span class="n">3</span> Selected Playlist <span class="sp"></span><small id="pl-sum">0 clips</small></h2>
+        <ol class="plist" id="plist"></ol>
+        <div class="empty" id="pl-empty">No clips yet. Pick clips on the left and press “Add selected to playlist”. Nothing plays until you press PLAY HIGHLIGHTS.</div>
+        <div class="plfoot">
+          <span class="tiny" id="pl-ready">—</span>
+          <span class="sp"></span>
+          <button class="btn sm ghost" id="b-prepare" title="Download any clip that is not on this PC yet, once">⬇ Get clips ready on this PC</button>
+          <button class="btn sm ghost" id="b-clear">Clear playlist</button>
+        </div>
+      </section>
+
+      <!-- ==================================================== PREVIEW -->
+      <section class="card gate" id="sec-preview">
+        <h2>Preview <span class="sp"></span><small>this screen only · never on air</small></h2>
+        <div class="pv">
+          <video id="pv-video" playsinline preload="metadata"></video>
+          <iframe id="pv-gfx" src="/break-graphics/graphics?preview=1" title="Graphics preview"></iframe>
+          <span class="tagp">PREVIEW ONLY</span>
+          <div class="msg" id="pv-msg">Press ▶ on a clip or a playlist item to preview it here with its graphics.</div>
+        </div>
+        <div class="row" style="margin-top:10px">
+          <button class="btn sm" id="pv-playlist">▶ Preview playlist</button>
+          <button class="btn sm ghost" id="pv-stop">■ Stop preview</button>
+          <span class="sp" style="flex:1"></span>
+          <label class="sw" style="min-height:28px"><input type="checkbox" id="pv-mute"><i></i><span class="tiny">Mute preview</span></label>
+        </div>
+        <div class="row tight" style="margin-top:8px">
+          <span class="tiny">Graphics:</span>
+          <button class="btn sm ghost" data-pv="opening">Opening</button>
+          <button class="btn sm ghost" data-pv="sting">Sting</button>
+          <button class="btn sm ghost" data-pv="intro">Next highlight</button>
+          <button class="btn sm ghost" data-pv="ending">Ending</button>
+          <button class="btn sm ghost" data-pv="break">Break card</button>
+          <button class="btn sm ghost" data-pv="clear">Clear</button>
+        </div>
+        <div class="tiny" id="pv-now" style="margin-top:8px">&nbsp;</div>
+      </section>
+    </div>
+
+    <div class="col c3">
+      <!-- ==================================================== 4 GRAPHICS SETTINGS -->
+      <section class="card gate" id="sec-graphics">
+        <h2><span class="n">4</span> Graphics Settings</h2>
+        <div class="stack">
+          <label class="sw"><input type="checkbox" id="g-opening"><i></i><span>Opening titles<small>ALLSPORTSLIVE PRESENTS · MATCH HIGHLIGHTS · the teams</small></span></label>
+          <label class="sw"><input type="checkbox" id="g-clip"><i></i><span>Clip captions<small>SIX! / FOUR! / WICKET! with the player, over and ball</small></span></label>
+          <label class="sw"><input type="checkbox" id="g-tag"><i></i><span>“Match highlights” corner tag</span></label>
+          <div class="field"><span>Between clips</span><div class="seg" id="g-trans"><button data-v="sting">Sting</button><button data-v="intro">Next-highlight card</button><button data-v="fade">Fade</button><button data-v="cut">Cut</button></div></div>
+          <div class="field"><span>At the end</span><div class="seg" id="g-end"><button data-v="card">Thank-you card, then break card</button><button data-v="break">Straight to break card</button></div></div>
+          <div class="field"><span>Headline</span><input class="inp" id="g-head" maxlength="40" placeholder="MATCH HIGHLIGHTS"></div>
+        </div>
+      </section>
+
+      <!-- ==================================================== 5 BACKGROUND MUSIC -->
+      <section class="card gate" id="sec-music">
+        <h2><span class="n">5</span> Background Music</h2>
+        <label class="sw"><input type="checkbox" id="m-on"><i></i><span>Background music<small>One track for the whole playlist, under the clips</small></span></label>
+        <div class="tracks" id="tracks"></div>
+        <div class="empty tiny" id="tracks-empty" style="padding:14px">No music on this PC yet. None is included: add only music AllSportsLive has the licence or permission to broadcast.</div>
+        <audio id="m-audio" preload="none"></audio>
+        <details>
+          <summary class="tiny" style="cursor:pointer;margin:6px 0">＋ Add a licensed track</summary>
+          <div class="upload">
+            <input type="file" id="m-file" accept="audio/*,.mp3,.wav,.m4a,.aac,.wma,.ogg,.flac">
+            <div class="row"><input class="inp" id="m-title" placeholder="Title" maxlength="80" style="flex:1"><input class="inp" id="m-note" placeholder="Licence / source (e.g. Artlist licence #)" maxlength="160" style="flex:1.4"></div>
+            <label class="check"><input type="checkbox" id="m-lic"> I confirm AllSportsLive has the licence or the permission to broadcast this track.</label>
+            <div class="row"><button class="btn sm blue" id="m-up" disabled>Upload to this PC</button><span class="tiny" id="m-prog"></span></div>
+          </div>
+        </details>
+      </section>
+
+      <!-- ==================================================== 6 AUDIO SETTINGS -->
+      <section class="card gate" id="sec-audio">
+        <h2><span class="n">6</span> Audio Settings</h2>
+        <div class="stack">
+          <label class="sw"><input type="checkbox" id="a-clip"><i></i><span>Clip audio<small>The clips' own commentary and crowd sound</small></span></label>
+          <div class="slider"><label for="a-cvol">Clip volume</label><input type="range" id="a-cvol" min="0" max="100" step="1"><output id="o-cvol">100</output></div>
+          <div class="slider"><label for="a-mvol">Music volume</label><input type="range" id="a-mvol" min="0" max="100" step="1"><output id="o-mvol">60</output></div>
+          <div class="slider"><label for="a-fin">Music fade in</label><input type="range" id="a-fin" min="0" max="10" step="0.5"><output id="o-fin">2s</output></div>
+          <div class="slider"><label for="a-fout">Music fade out</label><input type="range" id="a-fout" min="0" max="10" step="0.5"><output id="o-fout">3s</output></div>
+          <div class="tiny" id="a-duck">While a clip plays with its own sound, the music drops to 45% of its level, so it never plays at full volume over the commentary.</div>
+        </div>
+      </section>
+
+      <!-- ==================================================== 8 VMIX CONNECTION / STATUS -->
+      <section class="card" id="sec-vmix">
+        <h2><span class="n">8</span> vMix Connection / Playback Status</h2>
+        <div class="row">
+          <div class="field" style="flex:1.4"><span>vMix PC</span><input class="inp" id="v-host" placeholder="127.0.0.1"></div>
+          <div class="field" style="flex:.7"><span>Port</span><input class="inp" id="v-port" inputmode="numeric" placeholder="8088"></div>
+        </div>
+        <div class="note warn" id="v-host-note" hidden>Is that another PC? vMix has to run on the same PC as this Clipper Helper: vMix opens the clips from this PC's disk and the graphics page from this PC's Clipper Helper, which vMix on another PC cannot do. If the address is this PC's own, all is well (127.0.0.1 is the surest).</div>
+        <div class="row" style="margin-top:8px">
+          <div class="field" style="flex:1"><span>Web Controller user <em class="tiny">(if set)</em></span><input class="inp" id="v-user" autocomplete="off"></div>
+          <div class="field" style="flex:1"><span>Password <em class="tiny">(if set)</em></span><input class="inp" id="v-pass" type="password" autocomplete="new-password" placeholder=""></div>
+        </div>
+        <div class="row" style="margin-top:10px"><button class="btn sm blue" id="v-save">Save &amp; test connection</button><span class="tiny" id="v-test"></span></div>
+        <div class="vmixstate" id="v-state">
+          <b>Connection</b><span id="vs-conn">—</span>
+          <b>Program now</b><span id="vs-prog">—</span>
+          <b>Graphics input</b><span id="vs-gfx">—</span>
+        </div>
+        <div class="row" style="margin-top:10px"><button class="btn sm" id="v-addgfx">Add graphics input to vMix</button></div>
+        <div class="sep"></div>
+        <div class="stack">
+          <div class="field"><span>Overlay channel for the highlights graphics</span><select class="inp" id="v-ch"></select><span class="tiny" id="v-ch-note"></span></div>
+          <div class="field"><span>Live camera input (RETURN TO LIVE BROADCAST)</span><select class="inp" id="v-live"></select></div>
+          <div class="field"><span>Match-break graphics (RETURN TO MATCH BREAK GRAPHICS)</span>
+            <div class="seg" id="v-bsrc"><button data-v="card">AllSportsLive break card</button><button data-v="input">A vMix input</button></div>
+            <select class="inp" id="v-binput" style="margin-top:6px" hidden></select>
+          </div>
+        </div>
+        <div class="sep"></div>
+        <div class="tiny" id="v-help">In vMix: <b>Settings → Web Controller</b> → tick <b>Enable</b> (port 8088). The Clipper Helper on this PC talks to vMix there; the clips play as vMix inputs, the graphics from the “ASL Highlights Graphics” Web Browser input.</div>
+      </section>
+    </div>
+  </main>
+</div>
+<div id="toast"></div>
+
+<script>
+(function () {
+  'use strict';
+  const qs = new URLSearchParams(location.search);
+  const MATCH_ID = (qs.get('room') || qs.get('matchId') || qs.get('id') || '').trim();
+  // the helper on this PC; another port only for a local test helper
+  const HELPER = (() => {
+    const h = qs.get('helper');
+    if (h && /^http:\/\/(localhost|127\.0\.0\.1)(:\d{2,5})?$/i.test(h)) return h.replace(/\/$/, '');
+    return 'http://localhost:5005';
+  })();
+  const Labels = window.ASLBreakLabels;
+  const $ = (id) => document.getElementById(id);
+  const CONTROLLER = (() => {
+    const make = () => 'w' + Math.random().toString(36).slice(2, 10) + Date.now().toString(36).slice(-4);
+    try { let v = sessionStorage.getItem('aslBreakController'); if (!v) { v = make(); sessionStorage.setItem('aslBreakController', v); } return v; } catch (_) { return make(); }
+  })();
+  const ACTIVE_KEY = 'aslBreakActive:' + MATCH_ID;
+
+  const S = {
+    live: null,
+    clips: [], byId: new Map(), clipsErr: '',
+    media: {},            // id → { status, progress }
+    sel: new Set(),
+    playlist: [],         // clip ids, in order
+    filter: { kind: 'all', team: '', inn: '', q: '', hidden: false },
+    active: false,
+    breakType: 'DRINKS', breakLabel: '',
+    statusOverride: '',
+    hs: null,             // the helper's /highlights/status
+    helperState: 'unknown', helperMsg: '',
+    sessionReady: false,  // the helper's own session has been read (never overwrite it blind)
+    settingsShown: false,
+    otherMatchOnAir: false,
+    busy: new Set(),
+    posAt: 0,
+  };
+
+  // ============================================================ small helpers
+  function el(tag, cls, text) { const e = document.createElement(tag); if (cls) e.className = cls; if (text != null) e.textContent = text; return e; }
+  function mmss(ms) { const s = Math.max(0, Math.round((ms || 0) / 1000)); return Math.floor(s / 60) + ':' + String(s % 60).padStart(2, '0'); }
+  function toast(msg, bad) {
+    const t = el('div', bad ? 'err' : '', msg);
+    $('toast').appendChild(t);
+    setTimeout(() => t.remove(), bad ? 6500 : 3200);
+  }
+  function debounce(fn, ms) { let t = null; const f = (...a) => { clearTimeout(t); t = setTimeout(() => { t = null; fn(...a); }, ms); }; f.flush = (...a) => { if (t) { clearTimeout(t); t = null; return fn(...a); } }; f.cancel = () => { clearTimeout(t); t = null; }; f.pending = () => !!t; return f; }
+  function kindOf(clip) { return Labels.describe(clip).kind; }
+  function teamOf(k) { const s = S.live || {}; return (k === 'B' ? s.teamB : s.teamA) || {}; }
+  function teamName(k) { const t = teamOf(k); return t.name || t.short || (k === 'B' ? 'Team B' : 'Team A'); }
+  function teamShort(k) { const t = teamOf(k); return String(t.short || t.name || (k === 'B' ? 'B' : 'A')).toUpperCase().slice(0, 6); }
+
+  async function helper(path, opts) {
+    opts = opts || {};
+    const ctrl = new AbortController();
+    const t = setTimeout(() => ctrl.abort(), opts.timeout || 9000);
+    try {
+      const init = { method: opts.method || (opts.body !== undefined ? 'POST' : 'GET'), signal: ctrl.signal, cache: 'no-store' };
+      if (opts.raw !== undefined) { init.body = opts.raw; init.headers = { 'Content-Type': 'application/octet-stream' }; }
+      else if (opts.body !== undefined) { init.body = JSON.stringify(opts.body); init.headers = { 'Content-Type': 'application/json' }; }
+      const res = await fetch(HELPER + path, init);
+      let data = null;
+      try { data = await res.json(); } catch (_) { /* not JSON */ }
+      if (!res.ok) {
+        const e = new Error((data && (data.error || data.message)) || ('The Clipper Helper answered ' + res.status));
+        e.status = res.status; e.data = data; e.code = data && data.code;
+        throw e;
+      }
+      return data || {};
+    } catch (err) {
+      if (err.name === 'AbortError') throw Object.assign(new Error('The Clipper Helper did not answer in time'), { offline: true });
+      if (err instanceof TypeError) throw Object.assign(new Error('The Clipper Helper is not running on this PC'), { offline: true });
+      throw err;
+    } finally { clearTimeout(t); }
+  }
+
+  // ============================================================ 1 · the live match (read-only)
+  function merge(prev, next) {
+    const m = Object.assign({}, prev || {}, next);
+    for (const k of ['teamA', 'teamB', 'score']) if (next[k]) m[k] = Object.assign({}, prev && prev[k], next[k]);
+    return m;
+  }
+  // Each side's figures, the way the score overlay writes them (its
+  // regulationTotalOf / testInningsLine): nothing is worked out that the
+  // scorer did not record.
+  function multiInnings(s) { return !!s && (s.format === 'Test' || (s.format === 'Custom' && (!!s.customMultiInnings || !!(s.situation && s.situation.multi)))); }
+  function scoreLinesOf(s) {
+    if (!s) return [];
+    const out = [];
+    const arch = Array.isArray(s.inningsArchive) ? s.inningsArchive : [];
+    const liveInn = (k) => s.phase !== 'SUPER_OVER' && s.battingTeam === k && !arch.some((i) => i.no === s.inningsNumber);
+    const started = !!(s.score && ((s.score.runs || 0) || (s.score.wickets || 0) || (s.score.overs || 0) || (s.score.balls || 0)));
+    const fig = (runs, wkts, declared) => (wkts >= 10 ? String(runs) : runs + '/' + wkts + (declared ? 'd' : ''));
+    for (const k of ['A', 'B']) {
+      const mine = arch.filter((i) => i.team === k);
+      if (multiInnings(s)) {
+        const inns = mine.map((i) => fig(i.runs, i.wickets, i.declared));
+        if (liveInn(k) && (started || !inns.length)) inns.push(fig(s.score.runs || 0, s.score.wickets || 0, !!s.declared));
+        if (inns.length && (inns.length > 1 || started || mine.length)) out.push({ team: k, score: inns.join(' & '), overs: '' });
+        else out.push({ team: k, text: 'Yet to bat' });
+        continue;
+      }
+      if (liveInn(k) && (started || !mine.length)) {
+        if (started) out.push({ team: k, score: fig(s.score.runs || 0, s.score.wickets || 0), overs: (s.score.overs || 0) + '.' + (s.score.balls || 0) + ' ov' });
+        else out.push({ team: k, text: 'Yet to bat' });
+      } else if (mine.length) {
+        const last = mine[mine.length - 1];
+        out.push({ team: k, score: fig(last.runs, last.wickets, last.declared), overs: last.overs != null ? last.overs + ' ov' : '' });
+      } else out.push({ team: k, text: 'Yet to bat' });
+    }
+    return out;
+  }
+  function statusOf(s) {
+    if (!s) return '';
+    if (s.matchResultText) return String(s.matchResultText);
+    if (s.target && s.battingTeam) {
+      const need = Math.max(0, s.target - ((s.score && s.score.runs) || 0));
+      return need > 0 ? teamShort(s.battingTeam) + ' need ' + need + ' run' + (need === 1 ? '' : 's') + ' to win · Target ' + s.target : 'Target ' + s.target;
+    }
+    return '';
+  }
+  function tournamentOf(s) { return (s && (s.matchLeague || (s.matchMode === 'tournament' ? s.leagueName : ''))) || ''; }
+  function matchForHelper() {
+    const s = S.live || {};
+    const t = (k) => { const x = teamOf(k); return { name: x.name || '', short: x.short || '', color: x.color || '', logoStyle: x.logoStyle || 'sticker', logoBg: x.logoBg || '' }; };
+    return {
+      teams: { A: t('A'), B: t('B') }, tournament: tournamentOf(s), title: s.matchTitle || '', venue: s.venue || '', format: s.format || '',
+      scoreLines: scoreLinesOf(s), status: S.statusOverride || statusOf(s),
+    };
+  }
+  function renderMatch() {
+    const s = S.live;
+    $('match-id').textContent = MATCH_ID ? 'Match ' + MATCH_ID : '';
+    if (!s) { $('hdr-match').textContent = MATCH_ID ? 'Waiting for the live score…' : 'No match id in the link'; return; }
+    $('hdr-match').textContent = teamName('A') + ' vs ' + teamName('B') + (tournamentOf(s) ? ' · ' + tournamentOf(s) : '');
+    const lines = scoreLinesOf(s);
+    for (const k of ['A', 'B']) {
+      const lk = k.toLowerCase();
+      $('fx-name-' + lk).textContent = teamName(k);
+      const ln = lines.filter((l) => l.team === k)[0];
+      const sc = $('fx-score-' + lk);
+      sc.textContent = '';
+      if (ln && ln.score) { sc.appendChild(document.createTextNode(ln.score)); if (ln.overs) sc.appendChild(el('small', '', ln.overs)); }
+      else sc.appendChild(el('small', '', ln ? ln.text : '—'));
+      const lg = $('fx-logo-' + lk);
+      const t = teamOf(k);
+      lg.textContent = '';
+      if (t.logoUrl) { const img = el('img'); img.alt = ''; img.src = t.logoUrl; img.onerror = () => { lg.textContent = teamShort(k); }; lg.appendChild(img); if (t.logoStyle === 'circle' && t.logoBg) lg.style.background = t.logoBg; }
+      else { lg.textContent = teamShort(k).slice(0, 3); if (t.color) lg.style.background = t.color; }
+    }
+    // the clip filters name the real teams
+    $('f-team').options[1].textContent = teamName('A') + ' batting';
+    $('f-team').options[2].textContent = teamName('B') + ' batting';
+    $('kv-tour').textContent = tournamentOf(s) || '—';
+    $('kv-title').textContent = [s.matchTitle, s.venue, s.format].filter(Boolean).join(' · ') || '—';
+    const st = statusOf(s);
+    $('kv-status').textContent = st || (s.inningsNumber ? ['1st', '2nd', '3rd', '4th'][s.inningsNumber - 1] + ' innings' : '—');
+    $('status-override').placeholder = st || 'e.g. Play resumes at 3:30 pm';
+  }
+  function connectLive() {
+    if (!MATCH_ID || typeof io !== 'function') { $('pill-live').className = 'pill bad'; $('pill-live').textContent = 'No live score'; return; }
+    const socket = io({ query: window.LiveSync ? LiveSync.query({ uid: MATCH_ID }) : { uid: MATCH_ID } });
+    if (window.LiveSync) LiveSync.attach(socket, { liveCricketScore: 'cricket' });
+    socket.on('connect', () => { $('pill-live').className = 'pill ok'; $('pill-live').textContent = 'Live score'; });
+    socket.on('disconnect', () => { $('pill-live').className = 'pill warn'; $('pill-live').textContent = 'Live score reconnecting'; });
+    socket.on('connect_error', () => { $('pill-live').className = 'pill warn'; $('pill-live').textContent = 'Live score reconnecting'; });
+    // the ONLY thing this page takes from the room; it never emits
+    socket.on('liveCricketScore', (st) => {
+      if (!st || !Object.keys(st).length) return;
+      S.live = merge(S.live, st);
+      renderMatch();
+      pushLogos();
+      syncMatch();
+      pvMatch();
+      renderClips();
+    });
+  }
+
+  // team logos go to the helper as pictures (its graphics page must work without the internet)
+  const sentLogo = { A: null, B: null };
+  async function pushLogos() {
+    if (S.helperState !== 'ok') return;
+    for (const k of ['A', 'B']) {
+      const url = teamOf(k).logoUrl || '';
+      const sig = url.length + ':' + url.slice(0, 48) + url.slice(-48);
+      if (sentLogo[k] === sig) continue;
+      sentLogo[k] = sig;
+      let blob = null;
+      if (url) { try { const r = await fetch(url); if (r.ok) blob = await r.blob(); } catch (_) { blob = null; } }
+      try {
+        await fetch(HELPER + '/highlights/logo/' + k + '?type=' + encodeURIComponent((blob && blob.type) || ''), { method: 'POST', headers: { 'Content-Type': 'application/octet-stream' }, body: blob || new Blob([]) });
+      } catch (_) { sentLogo[k] = null; }
+    }
+  }
+
+  // ============================================================ 2 · this match's clips
+  let clipsLoading = false;
+  async function loadClips(quiet) {
+    if (!MATCH_ID || clipsLoading) return;
+    clipsLoading = true;
+    try {
+      const all = [];
+      for (let skip = 0; skip < 3000; skip += 100) {
+        const r = await fetch('/api/clips/match/' + encodeURIComponent(MATCH_ID) + '?limit=100&skip=' + skip + (S.filter.hidden ? '&all=1' : ''), { cache: 'no-store' });
+        const d = await r.json().catch(() => ({}));
+        if (!r.ok || !d.success) throw new Error(d.error || ('The website answered ' + r.status));
+        all.push.apply(all, d.clips || []);
+        if (!d.clips || d.clips.length < 100) break;
+      }
+      S.clips = all;
+      for (const c of all) S.byId.set(c.clipId, c);
+      S.clipsErr = '';
+      const inns = [...new Set(all.map((c) => c.innings).filter((n) => n != null))].sort();
+      const fi = $('f-inn'); const keep = fi.value;
+      fi.innerHTML = '<option value="">All innings</option>' + inns.map((n) => '<option value="' + Number(n) + '">' + Labels.ordinal(Number(n)) + ' innings</option>').join('');
+      fi.value = inns.map(String).includes(keep) ? keep : '';
+      await resolveMedia();
+    } catch (err) {
+      S.clipsErr = err.message || String(err);
+      if (!quiet) toast('Could not load the clips: ' + S.clipsErr, true);
+    } finally {
+      clipsLoading = false;
+      renderClips();
+      renderPlaylist();
+    }
+  }
+  // which clips are already on this PC (nothing is downloaded for this)
+  async function resolveMedia() {
+    if (S.helperState !== 'ok' || !S.clips.length) return;
+    try {
+      const r = await helper('/highlights/resolve', { body: { clips: S.clips.slice(0, 500).map((c) => ({ id: c.clipId, helperClipId: c.helperClipId || '' })) } });
+      Object.assign(S.media, r.media || {});
+    } catch (_) { /* shown as cloud */ }
+  }
+  let resolvedAt = 0;
+  function resolveSoon() {
+    if (Date.now() - resolvedAt < 3000) return;
+    resolvedAt = Date.now();
+    resolveMedia().then(() => renderClips());
+  }
+  function mediaOf(id) {
+    const h = S.hs && S.hs.session && S.hs.session.items && S.hs.session.items.find((x) => x.id === id);
+    return (h && h.media) || S.media[id] || null;
+  }
+  function whereLabel(m, clip) {
+    if (!m) return clip && clip.ready ? ['cloud', 'On the website'] : ['busy', 'Processing'];
+    switch (m.status) {
+      case 'local': return ['local', 'On this PC'];
+      case 'cached': return ['local', 'Ready on this PC'];
+      case 'downloading': return ['busy', 'Downloading ' + (m.progress || 0) + '%'];
+      case 'queued': case 'retry': return ['busy', 'Queued'];
+      case 'processing': return ['busy', 'Website processing'];
+      case 'failed': return ['bad', 'Download failed'];
+      case 'missing': return ['bad', 'Missing'];
+      default: return clip && clip.ready ? ['cloud', 'On the website'] : ['busy', 'Processing'];
+    }
+  }
+  function clipMatches(c) {
+    const f = S.filter;
+    const k = kindOf(c);
+    if (f.kind !== 'all' && (f.kind === 'other' ? ['six', 'four', 'wicket'].includes(k) : k !== f.kind)) return false;
+    if (f.team && c.battingTeam !== f.team) return false;
+    if (f.inn && String(c.innings) !== f.inn) return false;
+    if (f.q) {
+      const hay = [c.striker, c.bowler, c.fielder, c.dismissedPlayer, c.nonStriker].filter(Boolean).join(' ').toLowerCase();
+      if (!hay.includes(f.q.toLowerCase())) return false;
+    }
+    return true;
+  }
+  function thumbSrc(c) {
+    const m = mediaOf(c.clipId);
+    if (m && (m.status === 'local' || m.status === 'cached') && S.helperState === 'ok') return HELPER + '/highlights/thumb/' + encodeURIComponent(c.clipId) + '?h=' + encodeURIComponent(c.helperClipId || '');
+    return c.posterUrl || '';
+  }
+  function renderClips() {
+    const box = $('clips');
+    const shown = S.clips.filter(clipMatches);
+    $('clips-count').textContent = S.clips.length ? shown.length + ' of ' + S.clips.length : '';
+    box.textContent = '';
+    if (S.clipsErr && !S.clips.length) { box.appendChild(el('div', 'empty', 'Could not load the clips: ' + S.clipsErr)); return; }
+    if (!S.clips.length) { box.appendChild(el('div', 'empty', MATCH_ID ? 'No clips for this match yet. Clips appear here as the Clipper cuts them.' : 'Open this page from the Cricket Panel (it needs the match id).')); return; }
+    if (!shown.length) { box.appendChild(el('div', 'empty', 'No clip matches these filters.')); return; }
+    const inList = new Set(S.playlist);
+    for (const c of shown) {
+      const d = Labels.describe(c);
+      const card = el('div', 'clip' + (S.sel.has(c.clipId) ? ' sel' : '') + (inList.has(c.clipId) ? ' inlist' : ''));
+      card.dataset.id = c.clipId;
+      const th = el('div', 'thumb');
+      const src = thumbSrc(c);
+      if (src) { const img = el('img'); img.loading = 'lazy'; img.alt = ''; img.src = src; img.onerror = () => { img.remove(); }; th.appendChild(img); }
+      th.appendChild(el('span', 'ph', d.headline.replace(/!$/, '')));
+      th.appendChild(el('span', 'badge k-' + d.kind, d.headline.replace(/!$/, '')));
+      th.appendChild(el('span', 'tick'));
+      if (c.duration) th.appendChild(el('span', 'dur', mmss(c.duration * 1000)));
+      card.appendChild(th);
+      const meta = el('div', 'meta');
+      meta.appendChild(el('div', 't', d.name || d.headline));
+      meta.appendChild(el('div', 's', [d.detail, d.over ? d.over.toLowerCase().replace(' · ', ', ') : '', d.innings ? d.innings.toLowerCase() : ''].filter(Boolean).join(' · ') || '—'));
+      const r = el('div', 'r');
+      if (c.battingTeam) r.appendChild(el('span', 'where', teamShort(c.battingTeam)));
+      const w = whereLabel(mediaOf(c.clipId), c);
+      r.appendChild(el('span', 'where ' + w[0], w[1]));
+      r.appendChild(el('span', 'sp'));
+      const pv = el('button', 'mini', '▶'); pv.title = 'Preview (this screen only)'; pv.dataset.act = 'preview'; r.appendChild(pv);
+      const add = el('button', 'mini', inList.has(c.clipId) ? '✓' : '＋'); add.title = inList.has(c.clipId) ? 'In the playlist' : 'Add to the playlist'; add.dataset.act = 'add'; add.disabled = inList.has(c.clipId); r.appendChild(add);
+      meta.appendChild(r);
+      card.appendChild(meta);
+      box.appendChild(card);
+    }
+  }
+  $('clips').addEventListener('click', (e) => {
+    const card = e.target.closest('.clip');
+    if (!card) return;
+    const id = card.dataset.id;
+    const act = e.target.closest('[data-act]');
+    if (act && act.dataset.act === 'preview') { e.stopPropagation(); pvClip(id); return; }
+    if (act && act.dataset.act === 'add') { e.stopPropagation(); addToPlaylist([id]); return; }
+    if (S.sel.has(id)) S.sel.delete(id); else S.sel.add(id);
+    card.classList.toggle('sel', S.sel.has(id));
+  });
+  $('kind-chips').addEventListener('click', (e) => {
+    const b = e.target.closest('.chip'); if (!b) return;
+    S.filter.kind = b.dataset.v;
+    for (const x of $('kind-chips').children) x.classList.toggle('on', x === b);
+    renderClips();
+  });
+  $('f-team').addEventListener('change', (e) => { S.filter.team = e.target.value; renderClips(); });
+  $('f-inn').addEventListener('change', (e) => { S.filter.inn = e.target.value; renderClips(); });
+  $('f-q').addEventListener('input', debounce((e) => { S.filter.q = e.target.value.trim(); renderClips(); }, 150));
+  $('f-hidden').addEventListener('change', (e) => { S.filter.hidden = e.target.checked; loadClips(); });
+  $('b-reload').addEventListener('click', () => loadClips());
+  $('b-selall').addEventListener('click', () => { for (const c of S.clips.filter(clipMatches)) S.sel.add(c.clipId); renderClips(); });
+  $('b-selnone').addEventListener('click', () => { S.sel.clear(); renderClips(); });
+  $('b-add').addEventListener('click', () => {
+    // in match order, whatever order they were ticked in
+    const ids = S.clips.filter((c) => S.sel.has(c.clipId)).map((c) => c.clipId);
+    if (!ids.length) { toast('Tick the clips to add first'); return; }
+    addToPlaylist(ids);
+    S.sel.clear();
+    renderClips();
+  });
+
+  // ============================================================ 3 · the playlist
+  const MAX_ITEMS = 120;
+  function addToPlaylist(ids) {
+    if (!canEditPlaylist()) return;
+    const have = new Set(S.playlist);
+    const add = ids.filter((id) => !have.has(id));
+    if (S.playlist.length + add.length > MAX_ITEMS) { toast('A playlist holds up to ' + MAX_ITEMS + ' clips', true); return; }
+    S.playlist = S.playlist.concat(add);
+    renderPlaylist(); renderClips(); syncSession();
+    if (add.length) toast(add.length + ' clip' + (add.length === 1 ? '' : 's') + ' added');
+  }
+  function canEditPlaylist() {
+    if (S.otherMatchOnAir) { toast('The Clipper Helper is playing another match\'s highlights — stop them first', true); return false; }
+    const hs = S.hs;
+    if (hs && hs.playout.onAir && hs.session.controllerId && hs.session.controllerId !== CONTROLLER && !['stopped', 'finished', 'break'].includes(hs.playout.phase)) { toast('Another Match Break window is playing these highlights — change the playlist there', true); return false; }
+    return true;
+  }
+  function curId() { const p = S.hs && S.hs.playout; return p && p.onAir && p.current ? p.current.id : null; }
+  function itemState(id) { const x = S.hs && S.hs.session && S.hs.session.items && S.hs.session.items.find((i) => i.id === id); return x || null; }
+  let dragId = null;
+  function renderPlaylist() {
+    const ol = $('plist');
+    ol.textContent = '';
+    $('pl-empty').hidden = S.playlist.length > 0;
+    const cur = curId();
+    const p = S.hs && S.hs.playout;
+    let total = 0, ready = 0;
+    S.playlist.forEach((id, i) => {
+      const c = S.byId.get(id);
+      const d = c ? Labels.describe(c) : { kind: 'highlight', headline: 'CLIP', name: 'Not in this match\'s clips any more', over: '' };
+      if (c && c.duration) total += c.duration;
+      const li = el('li', 'pi');
+      li.draggable = true;
+      li.dataset.id = id;
+      if (id === cur) li.classList.add('cur');
+      const ist = itemState(id);
+      if (ist && ist.failed) li.classList.add('failed');
+      if (p && p.onAir && p.index > i && cur) li.classList.add('done');
+      li.appendChild(el('span', 'grip', '⋮⋮'));
+      li.appendChild(el('span', 'num', String(i + 1)));
+      li.appendChild(el('span', 'kind k-' + d.kind, d.headline.replace(/!$/, '')));
+      const txt = el('div', 'txt');
+      txt.appendChild(el('b', '', d.name || d.headline));
+      const m = mediaOf(id);
+      const w = whereLabel(m, c);
+      if (w[0] === 'local') ready++;
+      txt.appendChild(el('small', '', [d.over ? d.over.toLowerCase().replace(' · ', ', ') : '', c && c.duration ? mmss(c.duration * 1000) : '', ist && ist.failed ? '⚠ ' + ist.failed : ''].filter(Boolean).join(' · ')));
+      li.appendChild(txt);
+      li.appendChild(el('span', 'where ' + w[0], id === cur ? 'ON AIR' : w[1]));
+      const acts = el('div', 'acts');
+      const mk = (t, act, title, dis) => { const b = el('button', 'mini', t); b.dataset.act = act; b.title = title; b.disabled = !!dis; acts.appendChild(b); };
+      mk('↑', 'up', 'Move up', i === 0);
+      mk('↓', 'down', 'Move down', i === S.playlist.length - 1);
+      mk('▶', 'preview', 'Preview (this screen only)');
+      mk('⤴', 'from', 'Play highlights from this clip', !!(p && p.onAir && ['starting', 'playing', 'transition', 'paused', 'ending', 'held'].includes(p.phase)));
+      mk('✕', 'remove', id === cur ? 'On air — STOP first' : 'Remove', id === cur);
+      li.appendChild(acts);
+      ol.appendChild(li);
+    });
+    const n = S.playlist.length;
+    $('pl-sum').textContent = n + ' clip' + (n === 1 ? '' : 's') + (total ? ' · ' + mmss(total * 1000) : '');
+    $('pl-ready').textContent = n ? ready + ' of ' + n + ' on this PC' + (ready < n ? ' — the rest download once, before they are needed' : ' ✓') : '—';
+    $('pl-total').textContent = 'Playlist: ' + n + ' clip' + (n === 1 ? '' : 's') + (total ? ' · about ' + mmss(total * 1000) : '');
+  }
+  $('plist').addEventListener('click', (e) => {
+    const b = e.target.closest('[data-act]'); if (!b) return;
+    const li = b.closest('.pi'); const id = li.dataset.id; const i = S.playlist.indexOf(id);
+    const act = b.dataset.act;
+    if (act === 'preview') return pvClip(id);
+    if (act === 'from') return command('play', { from: i });
+    if (!canEditPlaylist()) return;
+    if (act === 'up' && i > 0) { S.playlist.splice(i, 1); S.playlist.splice(i - 1, 0, id); }
+    else if (act === 'down' && i < S.playlist.length - 1) { S.playlist.splice(i, 1); S.playlist.splice(i + 1, 0, id); }
+    else if (act === 'remove') { if (id === curId()) return toast('That clip is on air — STOP first', true); S.playlist.splice(i, 1); }
+    renderPlaylist(); renderClips(); syncSession();
+  });
+  $('plist').addEventListener('dragstart', (e) => { const li = e.target.closest('.pi'); if (!li) return; dragId = li.dataset.id; li.classList.add('drag'); e.dataTransfer.effectAllowed = 'move'; try { e.dataTransfer.setData('text/plain', dragId); } catch (_) { /* old browser */ } });
+  $('plist').addEventListener('dragend', () => { dragId = null; for (const x of $('plist').children) x.classList.remove('drag', 'over-top', 'over-bottom'); });
+  $('plist').addEventListener('dragover', (e) => {
+    if (!dragId) return;
+    e.preventDefault();
+    const li = e.target.closest('.pi');
+    for (const x of $('plist').children) x.classList.remove('over-top', 'over-bottom');
+    if (!li || li.dataset.id === dragId) return;
+    const r = li.getBoundingClientRect();
+    li.classList.add(e.clientY < r.top + r.height / 2 ? 'over-top' : 'over-bottom');
+  });
+  $('plist').addEventListener('drop', (e) => {
+    if (!dragId) return;
+    e.preventDefault();
+    const li = e.target.closest('.pi');
+    const moving = dragId;
+    dragId = null;
+    if (!canEditPlaylist()) return renderPlaylist();
+    const from = S.playlist.indexOf(moving);
+    if (from < 0) return;
+    S.playlist.splice(from, 1);
+    let to = S.playlist.length;
+    if (li && li.dataset.id !== moving) {
+      const r = li.getBoundingClientRect();
+      to = S.playlist.indexOf(li.dataset.id) + (e.clientY < r.top + r.height / 2 ? 0 : 1);
+    }
+    S.playlist.splice(to, 0, moving);
+    renderPlaylist(); syncSession();
+  });
+  $('b-clear').addEventListener('click', () => {
+    if (!S.playlist.length || !canEditPlaylist()) return;
+    if (curId()) return toast('A clip is on air — STOP first', true);
+    if (!confirm('Remove every clip from the playlist?')) return;
+    S.playlist = []; renderPlaylist(); renderClips(); syncSession();
+  });
+  $('b-prepare').addEventListener('click', async () => {
+    try { await syncSession.flush(); const st = await helper('/highlights/prepare', { body: {} }); onStatus(st); toast('Getting the clips ready on this PC'); } catch (err) { toast(err.message, true); }
+  });
+
+  // what the helper needs of each clip: its id and the words for its graphics — never a storage link
+  function itemFor(id) {
+    const c = S.byId.get(id) || {};
+    return {
+      id, helperClipId: c.helperClipId || '',
+      clip: { eventType: c.eventType, outcome: c.outcome, runs: c.runs, striker: c.striker, bowler: c.bowler, fielder: c.fielder, nonStriker: c.nonStriker, dismissedPlayer: c.dismissedPlayer, dismissalType: c.dismissalType, over: c.over, ballInOver: c.ballInOver, innings: c.innings, battingTeam: c.battingTeam, duration: c.duration },
+    };
+  }
+  async function sendSession(quiet) {
+    if (!S.sessionReady || S.helperState !== 'ok' || S.otherMatchOnAir) return false;
+    try {
+      const st = await helper('/highlights/session', { body: { controllerId: CONTROLLER, matchId: MATCH_ID, site: location.origin, breakType: S.breakType, breakLabel: S.breakLabel, match: matchForHelper(), items: S.playlist.map(itemFor) } });
+      onStatus(st);
+      if (S.playlist.some((id) => { const m = mediaOf(id); return !m || m.status === 'cloud'; })) helper('/highlights/prepare', { body: {} }).then(onStatus).catch(() => {});
+      return true;
+    } catch (err) {
+      if (err.data && err.data.state) onStatus(err.data.state);
+      if (!quiet) toast(err.message, true);
+      // the helper's playlist is the one on air: show it again
+      if (err.status === 409 && S.hs) adoptPlaylist(S.hs);
+      return false;
+    }
+  }
+  const syncSession = debounce(() => sendSession(false), 250);
+  const syncMatch = debounce(async () => {
+    if (!S.sessionReady || S.helperState !== 'ok' || S.otherMatchOnAir || !S.active) return;
+    try { const st = await helper('/highlights/session', { body: { controllerId: CONTROLLER, matchId: MATCH_ID, site: location.origin, breakType: S.breakType, breakLabel: S.breakLabel, match: matchForHelper() } }); onStatus(st); } catch (_) { /* next change tries again */ }
+  }, 900);
+  function adoptPlaylist(st) {
+    const ids = (st.session.items || []).map((x) => x.id);
+    S.playlist = ids;
+    renderPlaylist(); renderClips();
+  }
+
+  // ============================================================ the helper: status, old builds, other sites
+  let pollTimer = null, polling = false;
+  async function poll() {
+    clearTimeout(pollTimer);
+    if (polling) return;
+    polling = true;
+    try {
+      const st = await helper('/highlights/status', { timeout: 4500 });
+      const cameBack = S.helperState !== 'ok';
+      if (cameBack) { S.helperState = 'ok'; S.helperMsg = ''; resolveMedia().then(() => { renderClips(); renderPlaylist(); }); sentLogo.A = sentLogo.B = null; }
+      onStatus(st);
+      if (!S.sessionReady) firstSession(st);
+      // the helper (re)started after the live score came in: it gets the match and the logos now
+      if (cameBack) { pushLogos(); syncMatch(); }
+    } catch (err) {
+      if (err.status === 404) await oldHelper();
+      else { S.helperState = 'offline'; S.helperMsg = err.message; }
+      renderHelper();
+    } finally {
+      polling = false;
+      const fast = S.hs && S.hs.playout && S.hs.playout.onAir && ['starting', 'playing', 'transition', 'paused', 'held', 'ending'].includes(S.hs.playout.phase);
+      pollTimer = setTimeout(poll, document.hidden && !fast ? 5000 : fast ? 500 : 2000);
+    }
+  }
+  async function oldHelper() {
+    try {
+      const st = await helper('/status', { timeout: 3000 });
+      S.helperState = 'old';
+      S.helperMsg = 'The Clipper Helper on this PC (v' + (st.helperVersion || st.version || '?') + ') is older than Match Break Highlights. Update ClipperHelper.exe (rebuild it with "npm run build" in clipper-helper, or copy the new one), start it again, and this page connects by itself.';
+    } catch (_) { S.helperState = 'offline'; S.helperMsg = 'The Clipper Helper is not running on this PC'; }
+  }
+  function firstSession(st) {
+    S.sessionReady = true;
+    const sess = st.session || {};
+    const onAir = st.playout && st.playout.onAir;
+    S.otherMatchOnAir = !!(onAir && sess.matchId && MATCH_ID && sess.matchId !== MATCH_ID);
+    if (sess.matchId === MATCH_ID && (sess.items || []).length) {
+      adoptPlaylist(st);
+      S.breakType = sess.breakType || S.breakType;
+      S.breakLabel = sess.breakLabel || '';
+      if (onAir || sessionStorage.getItem(ACTIVE_KEY) === '1') setActive(true, true);
+    } else if (sessionStorage.getItem(ACTIVE_KEY) === '1') setActive(true, true);
+    renderBreakChips();
+  }
+  function onStatus(st) {
+    if (!st || !st.playout) return;
+    S.hs = st;
+    S.posAt = Date.now();
+    const sess = st.session || {};
+    S.otherMatchOnAir = !!(st.playout.onAir && sess.matchId && MATCH_ID && sess.matchId !== MATCH_ID);
+    for (const it of sess.items || []) if (it.media) S.media[it.id] = it.media;
+    renderMode();
+    // a clip taken out of the playlist while it was still being fetched to this
+    // PC: ask where it is now, rather than show a stale "downloading"
+    const inSess = new Set((sess.items || []).map((x) => x.id));
+    if (Object.keys(S.media).some((id) => !inSess.has(id) && ['queued', 'downloading'].includes(S.media[id] && S.media[id].status))) resolveSoon();
+    if (!S.settingsShown) { showSettings(st.settings); showVmixSettings(st.settings); S.settingsShown = true; }
+    renderHelper();
+    renderDock();
+    renderVmix();
+    renderMusic();
+    renderPlaylist();
+  }
+  function renderHelper() {
+    const p = $('pill-helper');
+    const b = $('banner');
+    b.hidden = true; b.className = 'banner';
+    if (S.helperState === 'ok') {
+      p.className = 'pill ok'; p.textContent = 'Clipper Helper';
+      if (S.otherMatchOnAir) { b.hidden = false; b.className = 'banner bad'; b.textContent = 'The Clipper Helper on this PC is playing highlights of another match (' + S.hs.session.matchId + '). STOP or RETURN there before using this match.'; }
+    } else if (S.helperState === 'old') {
+      p.className = 'pill warn'; p.textContent = 'Clipper Helper: update needed';
+      b.hidden = false; b.textContent = S.helperMsg;
+    } else {
+      p.className = 'pill bad'; p.textContent = 'Clipper Helper offline';
+      b.hidden = false; b.className = 'banner bad';
+      b.textContent = (S.helperMsg || 'The Clipper Helper is not running on this PC') + '. Highlights play through the Clipper Helper on the vMix PC — start ClipperHelper.exe (▶ Start Clipper in the Cricket Panel) and open this page on that PC. Clips can still be browsed and previewed.';
+    }
+    const v = $('pill-vmix');
+    const vm = S.hs && S.hs.vmix;
+    if (S.helperState !== 'ok' || !vm) { v.className = 'pill'; v.textContent = 'vMix ?'; }
+    else if (vm.connected) { v.className = 'pill ok'; v.textContent = 'vMix ' + (vm.version || 'connected'); }
+    else { v.className = 'pill bad'; v.textContent = 'vMix not connected'; }
+  }
+
+  // ============================================================ 7 · playback
+  const PHASE = { idle: 'Ready', starting: 'Starting…', playing: 'Playing', transition: 'Changing clip…', paused: 'Paused', held: 'Held — needs you', ending: 'Ending', stopped: 'Stopped — break graphic on air', finished: 'Finished — break graphic on air', break: 'Break graphic on air' };
+  const RUNNING = ['starting', 'playing', 'transition', 'paused', 'ending', 'held'];
+  function renderDock() {
+    const st = S.hs;
+    const p = st && st.playout;
+    const ok = S.helperState === 'ok' && !S.otherMatchOnAir;
+    const phase = p ? p.phase : 'idle';
+    const onAir = !!(p && p.onAir);
+    const vmixOk = !!(st && st.vmix && st.vmix.connected);
+    const ph = $('phase');
+    ph.className = 'phase p-' + phase;
+    ph.textContent = PHASE[phase] || phase;
+    const air = $('air');
+    if (onAir && phase !== 'idle') { air.className = 'air live'; air.textContent = 'LIVE ON AIR · vMix'; }
+    else { air.className = 'air preview'; air.textContent = 'PREVIEW ONLY'; }
+    const cur = p && p.current;
+    const nv = $('now-v'); nv.textContent = '';
+    if (cur && onAir && RUNNING.includes(phase)) {
+      nv.appendChild(el('span', 'kind k-' + cur.kind, cur.headline.replace(/!$/, '')));
+      nv.appendChild(document.createTextNode((cur.name || '') + (cur.over ? ' · ' + cur.over.toLowerCase() : '')));
+    } else nv.textContent = onAir ? (PHASE[phase] || '') : 'Nothing — the highlights are not playing';
+    const nx = $('next-v'); nx.textContent = '';
+    const nextIt = p && p.next;
+    if (nextIt && (RUNNING.includes(phase) || !onAir)) { nx.appendChild(el('span', 'kind k-' + nextIt.kind, nextIt.headline.replace(/!$/, ''))); nx.appendChild(document.createTextNode((nextIt.name || '') + ' (' + (nextIt.index + 1) + ')')); }
+    else nx.textContent = onAir && RUNNING.includes(phase) ? (st.settings.graphics.ending === 'card' ? 'Thank-you card, then the break card' : 'The break card') : '—';
+    $('t-pl').textContent = p && onAir && p.index >= 0 && RUNNING.includes(phase) ? 'Clip ' + (p.index + 1) + ' of ' + p.total : (p ? p.total + ' in playlist' : '—');
+    tickProgress();
+    $('out-v').textContent = onAir ? (st.vmix.program ? 'Program: ' + st.vmix.program : 'Program: —') : 'vMix Program is not being changed';
+    $('out-sub').textContent = onAir ? ('Graphics on overlay ' + st.graphics.overlayChannel + (st.playout.music ? ' · music ' + st.playout.music.level + '%' : '') + (st.settings.audio.clipAudio ? ' · clip audio ' + st.settings.audio.clipVolume + '%' : ' · clip audio off')) : (vmixOk ? 'vMix connected — ready when you are' : 'Connect vMix in section 8');
+    // buttons
+    // one command at a time — but STOP and the two RETURNs are never locked
+    // behind a NEXT (or a PLAY) that is still on its way
+    const busy = S.busy.size > 0;
+    const set = (id, on) => { $(id).disabled = !ok || busy || !on; };
+    const setExit = (id, cmd, on) => { $(id).disabled = !ok || S.busy.has(cmd) || !on; };
+    set('b-play', vmixOk && S.playlist.length > 0 && (!onAir || ['stopped', 'finished', 'break'].includes(phase)));
+    set('b-pause', onAir && phase === 'playing');
+    set('b-resume', onAir && ['paused', 'held'].includes(phase));
+    setExit('b-stop', 'stop', (onAir && RUNNING.includes(phase)) || S.busy.has('play'));
+    for (const b of ['b-prev', 'b-replay', 'b-next', 'b-skip']) set(b, onAir && ['playing', 'paused', 'held', 'transition'].includes(phase));
+    // also before PLAY: puts the break card (or the break input) on air over live
+    setExit('b-break', 'return-break', vmixOk && (onAir ? phase !== 'break' : S.active));
+    setExit('b-live', 'return-live', onAir || S.busy.has('play') || !!(st && st.graphics && st.graphics.scene && st.graphics.scene !== 'clear'));
+    $('b-playlist').disabled = false;
+    // notes: what needs the operator now
+    const notes = $('notes'); notes.textContent = '';
+    const add = (cls, text) => notes.appendChild(el('div', 'note ' + cls, text));
+    if (p && p.message) add('warn', p.message);
+    if (ok && !vmixOk) add('err', 'vMix is not connected: ' + ((st && st.vmix && st.vmix.error) || 'check section 8') + '.');
+    if (ok && st.graphics.pageInBuild === false) add('err', 'This Clipper Helper build has no graphics page (break-graphics.html) — rebuild ClipperHelper.exe from the latest code, or put break-graphics.html and break-font-BigShoulders-Bold.ttf next to it.');
+    if (ok && vmixOk && !st.graphics.inputKey) add('warn', 'The graphics input is not in vMix yet — press “Add graphics input to vMix” in section 8.');
+    else if (ok && vmixOk && st.graphics.inputKey && !st.graphics.pageConnected) add('warn', 'vMix has the graphics input but it is not showing the page yet — check the input is “ASL Highlights Graphics” and reload it in vMix (right-click → Reload). Until it shows, nothing goes on air.');
+    if (ok && st.graphics.overlayBusyBy && !onAir) add('warn', 'Overlay channel ' + st.graphics.overlayChannel + ' is showing “' + st.graphics.overlayBusyBy + '” — choose a free overlay channel in section 8.');
+    if (p && p.errors && p.errors.length) for (const e of p.errors.slice(0, 3)) add('err', new Date(e.at).toLocaleTimeString() + ' — ' + e.text);
+  }
+  function tickProgress() {
+    const p = S.hs && S.hs.playout;
+    if (!p) return;
+    const running = p.onAir && p.phase === 'playing';
+    const pos = Math.min(p.durationMs || 0, (p.positionMs || 0) + (running ? Date.now() - S.posAt : 0));
+    const show = p.onAir && RUNNING.includes(p.phase);
+    $('prog').style.width = show && p.durationMs ? Math.min(100, (pos / p.durationMs) * 100) + '%' : '0%';
+    $('t-pos').textContent = show ? mmss(pos) : '0:00';
+    $('t-dur').textContent = show ? mmss(p.durationMs) : '0:00';
+  }
+  setInterval(tickProgress, 250);
+
+  async function command(cmd, extra) {
+    if (S.busy.has(cmd)) return;
+    S.busy.add(cmd); renderDock();
+    try {
+      if (cmd === 'play') {
+        if (!S.active) setActive(true, true);
+        // the helper plays exactly this playlist, with the match as it is now
+        syncSession.cancel(); syncMatch.cancel();
+        if (!(await sendSession(true)) && S.otherMatchOnAir) throw new Error('The Clipper Helper is playing another match\'s highlights');
+      }
+      // the clip on this screen when the button was pressed: if it ended by
+      // itself meanwhile, NEXT does not skip the one after it as well
+      const seen = ['next', 'previous', 'replay', 'skip'].includes(cmd) && S.hs && S.hs.playout && Number.isInteger(S.hs.playout.index) && S.hs.playout.index >= 0 ? { at: S.hs.playout.index } : {};
+      const r = await helper('/highlights/command', { body: Object.assign({ cmd, controllerId: CONTROLLER, matchId: MATCH_ID }, seen, extra || {}), timeout: cmd === 'play' ? 60000 : 30000 });
+      if (r.state) onStatus(r.state);
+      if (r.message && !r.ignored) toast(r.message);
+      else if (r.ignored && r.message) toast(r.message);
+    } catch (err) {
+      if (err.data && err.data.state) onStatus(err.data.state);
+      toast(err.message, true);
+    } finally { S.busy.delete(cmd); renderDock(); setTimeout(poll, 60); }
+  }
+  $('b-play').addEventListener('click', () => command('play', { from: 0 }));
+  $('b-pause').addEventListener('click', () => command('pause'));
+  $('b-resume').addEventListener('click', () => command('resume'));
+  $('b-stop').addEventListener('click', () => command('stop'));
+  $('b-next').addEventListener('click', () => command('next'));
+  $('b-prev').addEventListener('click', () => command('previous'));
+  $('b-replay').addEventListener('click', () => command('replay'));
+  $('b-skip').addEventListener('click', () => command('skip'));
+  $('b-live').addEventListener('click', () => command('return-live'));
+  $('b-break').addEventListener('click', () => command('return-break'));
+  $('b-playlist').addEventListener('click', () => { const s = $('sec-playlist'); s.scrollIntoView({ behavior: 'smooth', block: 'center' }); s.animate([{ boxShadow: '0 0 0 3px var(--blue)' }, { boxShadow: '0 0 0 0 transparent' }], { duration: 1200 }); });
+
+  // ============================================================ 1 · break type + the mode itself
+  function renderBreakChips() {
+    for (const b of $('break-chips').children) b.classList.toggle('on', b.dataset.v === S.breakType);
+    $('custom-wrap').hidden = S.breakType !== 'CUSTOM';
+    if (document.activeElement !== $('custom-label')) $('custom-label').value = S.breakLabel;
+    renderMode();
+  }
+  function renderMode() {
+    const on = S.active;
+    document.body.classList.toggle('inactive', !on);
+    $('mode').classList.toggle('on', on);
+    const title = Labels.breakTitle(S.breakType, S.breakLabel);
+    $('mode-t').textContent = on ? 'Match Break Mode is ON · ' + title : 'Match Break Mode is OFF';
+    $('mode-s').textContent = on ? 'Pick clips, build the playlist, then PLAY HIGHLIGHTS. Live scoring and the score overlay carry on as normal.' : 'Turn it on to pick this match\'s clips and play them out through vMix. Live scoring and the score overlay are not touched.';
+    const p = S.hs && S.hs.playout;
+    const b = $('b-activate');
+    b.textContent = on ? 'Turn off' : 'Activate Match Break Mode';
+    b.className = on ? 'btn ghost' : 'btn blue';
+    b.disabled = on && !!(p && p.onAir);
+    b.title = b.disabled ? 'The highlights are on air — RETURN TO LIVE first' : '';
+  }
+  function setActive(on, quiet) {
+    S.active = !!on;
+    try { sessionStorage.setItem(ACTIVE_KEY, on ? '1' : '0'); } catch (_) { /* private mode */ }
+    renderMode();
+    if (on && !quiet) { syncSession(); toast('Match Break Mode on · ' + Labels.breakTitle(S.breakType, S.breakLabel)); }
+  }
+  $('b-activate').addEventListener('click', () => {
+    if (S.active) { const p = S.hs && S.hs.playout; if (p && p.onAir) return toast('The highlights are on air — RETURN TO LIVE first', true); setActive(false); return; }
+    setActive(true);
+  });
+  $('break-chips').addEventListener('click', (e) => {
+    const b = e.target.closest('.chip'); if (!b) return;
+    S.breakType = b.dataset.v;
+    renderBreakChips(); syncMatch(); pvMatch();
+  });
+  $('custom-label').addEventListener('input', debounce((e) => { S.breakLabel = e.target.value.trim(); renderMode(); syncMatch(); pvMatch(); }, 300));
+  $('status-override').addEventListener('input', debounce((e) => { S.statusOverride = e.target.value.trim(); syncMatch(); pvMatch(); }, 400));
+
+  // ============================================================ 4 / 6 · graphics and audio settings (kept by the helper)
+  function showSettings(s) {
+    if (!s) return;
+    const g = s.graphics, a = s.audio;
+    $('g-opening').checked = g.opening; $('g-clip').checked = g.clipGraphic; $('g-tag').checked = g.cornerTag;
+    for (const b of $('g-trans').children) b.classList.toggle('on', b.dataset.v === g.transition);
+    for (const b of $('g-end').children) b.classList.toggle('on', b.dataset.v === g.ending);
+    if (document.activeElement !== $('g-head')) $('g-head').value = g.headline || '';
+    $('a-clip').checked = a.clipAudio; $('m-on').checked = a.music;
+    const sl = (id, v, o, fmt) => { if (document.activeElement !== $(id)) $(id).value = v; $(o).textContent = fmt(v); };
+    sl('a-cvol', a.clipVolume, 'o-cvol', (v) => v + '%');
+    sl('a-mvol', a.musicVolume, 'o-mvol', (v) => v + '%');
+    sl('a-fin', a.fadeInSec, 'o-fin', (v) => v + 's');
+    sl('a-fout', a.fadeOutSec, 'o-fout', (v) => v + 's');
+    $('a-cvol').disabled = !a.clipAudio;
+    $('a-duck').style.opacity = a.music && a.clipAudio ? 1 : .5;
+  }
+  async function saveSettings(patch) {
+    if (S.helperState !== 'ok') { toast('The Clipper Helper is not connected — settings are kept there', true); return; }
+    try { const st = await helper('/highlights/settings', { body: patch }); onStatus(st); showSettings(st.settings); pvMatch(); }
+    catch (err) { if (err.data && err.data.state) { onStatus(err.data.state); showSettings(err.data.state.settings); } toast(err.message, true); }
+  }
+  $('g-opening').addEventListener('change', (e) => saveSettings({ graphics: { opening: e.target.checked } }));
+  $('g-clip').addEventListener('change', (e) => saveSettings({ graphics: { clipGraphic: e.target.checked } }));
+  $('g-tag').addEventListener('change', (e) => saveSettings({ graphics: { cornerTag: e.target.checked } }));
+  $('g-trans').addEventListener('click', (e) => { const b = e.target.closest('button'); if (b) saveSettings({ graphics: { transition: b.dataset.v } }); });
+  $('g-end').addEventListener('click', (e) => { const b = e.target.closest('button'); if (b) saveSettings({ graphics: { ending: b.dataset.v } }); });
+  $('g-head').addEventListener('change', (e) => saveSettings({ graphics: { headline: e.target.value.trim() || 'MATCH HIGHLIGHTS' } }));
+  $('a-clip').addEventListener('change', (e) => saveSettings({ audio: { clipAudio: e.target.checked } }));
+  $('m-on').addEventListener('change', (e) => {
+    if (e.target.checked && !(S.hs && S.hs.settings.audio.musicTrackId)) { e.target.checked = false; return toast('Choose a track first (add one if the list is empty)', true); }
+    saveSettings({ audio: { music: e.target.checked } });
+  });
+  const slide = (id, out, key, fmt) => {
+    const send = debounce((v) => saveSettings({ audio: { [key]: v } }), 250);
+    $(id).addEventListener('input', (e) => { $(out).textContent = fmt(e.target.value); send(Number(e.target.value)); });
+  };
+  slide('a-cvol', 'o-cvol', 'clipVolume', (v) => v + '%');
+  slide('a-mvol', 'o-mvol', 'musicVolume', (v) => v + '%');
+  slide('a-fin', 'o-fin', 'fadeInSec', (v) => v + 's');
+  slide('a-fout', 'o-fout', 'fadeOutSec', (v) => v + 's');
+
+  // ============================================================ 5 · music
+  function renderMusic() {
+    const st = S.hs; if (!st) return;
+    const tracks = st.music.tracks || [];
+    const box = $('tracks'); box.textContent = '';
+    $('tracks-empty').hidden = tracks.length > 0;
+    const sel = st.settings.audio.musicTrackId;
+    const playingId = st.playout.music && st.playout.music.trackId;
+    for (const t of tracks) {
+      const row = el('label', 'track');
+      const r = el('input'); r.type = 'radio'; r.name = 'track'; r.value = t.id; r.checked = t.id === sel; r.disabled = !!playingId && t.id !== playingId;
+      r.addEventListener('change', () => saveSettings({ audio: { musicTrackId: t.id } }));
+      row.appendChild(r);
+      const tx = el('div', 't');
+      tx.appendChild(el('b', '', t.title));
+      tx.appendChild(el('small', '', [t.durationSec ? mmss(t.durationSec * 1000) : '', t.licensed ? 'licence confirmed' : 'licence NOT confirmed', t.licenceNote].filter(Boolean).join(' · ')));
+      row.appendChild(tx);
+      const pv = el('button', 'mini', '▶'); pv.type = 'button'; pv.title = 'Listen (your speakers only, never on air)';
+      pv.addEventListener('click', (e) => { e.preventDefault(); const au = $('m-audio'); const src = HELPER + '/highlights/music/file/' + encodeURIComponent(t.id); if (au.dataset.id === t.id && !au.paused) { au.pause(); pv.textContent = '▶'; return; } au.src = src; au.dataset.id = t.id; au.play().catch(() => toast('Could not play the preview', true)); for (const b of box.querySelectorAll('.mini.pl')) b.textContent = '▶'; pv.textContent = '❚❚'; });
+      pv.classList.add('pl');
+      row.appendChild(pv);
+      const del = el('button', 'mini', '🗑'); del.type = 'button'; del.title = playingId === t.id ? 'Playing on air' : 'Delete from this PC'; del.disabled = playingId === t.id;
+      del.addEventListener('click', async (e) => { e.preventDefault(); if (!confirm('Delete “' + t.title + '” from this PC?')) return; try { await helper('/highlights/music/' + encodeURIComponent(t.id) + '/delete', { body: {} }); poll(); } catch (err) { toast(err.message, true); } });
+      row.appendChild(del);
+      box.appendChild(row);
+    }
+    if (document.activeElement !== $('m-on')) $('m-on').checked = !!st.settings.audio.music;
+  }
+  const upState = () => { $('m-up').disabled = !($('m-file').files[0] && $('m-lic').checked) || S.helperState !== 'ok'; };
+  $('m-file').addEventListener('change', () => { const f = $('m-file').files[0]; if (f && !$('m-title').value) $('m-title').value = f.name.replace(/\.[^.]+$/, '').slice(0, 80); upState(); });
+  $('m-lic').addEventListener('change', upState);
+  $('m-up').addEventListener('click', () => {
+    const f = $('m-file').files[0];
+    if (!f || !$('m-lic').checked) return;
+    if (f.size > 300 * 1048576) return toast('That file is over 300 MB', true);
+    const q = new URLSearchParams({ name: f.name, title: $('m-title').value.trim(), note: $('m-note').value.trim(), licence: 'confirmed' });
+    const x = new XMLHttpRequest();
+    x.open('POST', HELPER + '/highlights/music/upload?' + q.toString());
+    x.setRequestHeader('Content-Type', 'application/octet-stream');
+    x.upload.onprogress = (e) => { if (e.lengthComputable) $('m-prog').textContent = 'Uploading ' + Math.round((e.loaded / e.total) * 100) + '%'; };
+    x.onload = () => {
+      let d = {}; try { d = JSON.parse(x.responseText); } catch (_) { /* not JSON */ }
+      if (x.status >= 200 && x.status < 300 && d.success) {
+        $('m-prog').textContent = 'Added ✓'; $('m-file').value = ''; $('m-title').value = ''; $('m-note').value = ''; $('m-lic').checked = false; upState();
+        if (!S.hs.settings.audio.musicTrackId) saveSettings({ audio: { musicTrackId: d.track.id } }); else poll();
+      } else { $('m-prog').textContent = ''; toast(d.error || ('Upload failed (' + x.status + ')'), true); }
+    };
+    x.onerror = () => { $('m-prog').textContent = ''; toast('Upload failed — is the Clipper Helper running?', true); };
+    $('m-up').disabled = true;
+    x.send(f);
+  });
+
+  // ============================================================ 8 · vMix
+  const isThisPc = (h) => /^(127\.\d+\.\d+\.\d+|localhost|::1|\[::1\])$/i.test(String(h || '').trim() || '127.0.0.1');
+  function showHostNote() { $('v-host-note').hidden = isThisPc($('v-host').value); }
+  $('v-host').addEventListener('input', showHostNote);
+  function showVmixSettings(s) {
+    if (!s) return;
+    $('v-host').value = s.vmix.host || '127.0.0.1';
+    showHostNote();
+    $('v-port').value = s.vmix.port || 8088;
+    $('v-user').value = s.vmix.user || '';
+    $('v-pass').placeholder = s.vmix.hasPassword ? '•••••• (saved)' : '';
+  }
+  function fillSelect(sel, items, value, first) {
+    const keep = value;
+    sel.textContent = '';
+    if (first) { const o = el('option', '', first); o.value = ''; sel.appendChild(o); }
+    for (const it of items) { const o = el('option', '', it.label); o.value = it.value; if (it.disabled) o.disabled = true; sel.appendChild(o); }
+    sel.value = [...sel.options].some((o) => o.value === keep) ? keep : '';
+  }
+  function renderVmix() {
+    const st = S.hs; if (!st) return;
+    const vm = st.vmix, g = st.graphics, s = st.settings;
+    $('vs-conn').innerHTML = '';
+    $('vs-conn').appendChild(el('span', vm.connected ? 'ok-t' : 'bad-t', vm.connected ? ('Connected · vMix ' + (vm.version || '') + (vm.edition ? ' ' + vm.edition : '')) : ('Not connected — ' + (vm.error || ''))));
+    $('vs-prog').textContent = vm.program || '—';
+    $('vs-gfx').innerHTML = '';
+    $('vs-gfx').appendChild(el('span', g.inputKey ? (g.pageConnected ? 'ok-t' : 'warn-t') : 'bad-t', g.inputKey ? ('“' + g.inputTitle + '”' + (g.pageConnected ? ' · showing the page' : ' · not showing the page yet')) : 'Not in vMix yet'));
+    $('v-addgfx').disabled = !vm.connected || !!g.inputKey;
+    $('v-addgfx').textContent = g.inputKey ? 'Graphics input is in vMix ✓' : 'Add graphics input to vMix';
+    const onAir = st.playout.onAir && st.playout.phase !== 'idle';
+    if (document.activeElement !== $('v-ch')) {
+      const n = Math.max(4, vm.overlayCount || 4);
+      fillSelect($('v-ch'), Array.from({ length: n }, (_, i) => ({ value: String(i + 1), label: 'Overlay ' + (i + 1) })), String(s.overlayChannel));
+      $('v-ch').disabled = onAir;
+    }
+    $('v-ch-note').textContent = g.overlayBusyBy ? 'Busy: showing “' + g.overlayBusyBy + '” — pick another channel.' : (onAir ? 'In use by the highlights.' : 'Free. Keep your score overlay on a different channel.');
+    $('v-ch-note').className = 'tiny ' + (g.overlayBusyBy ? 'warn-t' : '');
+    const inputs = (vm.inputs || []).map((i) => ({ value: i.key, label: i.number + ' · ' + i.title + (i.type ? ' (' + i.type + ')' : '') }));
+    if (document.activeElement !== $('v-live')) fillSelect($('v-live'), inputs, s.liveInputKey, 'The input on Program when PLAY was pressed');
+    for (const b of $('v-bsrc').children) b.classList.toggle('on', b.dataset.v === s.breakSource);
+    $('v-binput').hidden = s.breakSource !== 'input';
+    if (document.activeElement !== $('v-binput')) fillSelect($('v-binput'), inputs, s.breakInputKey, 'Choose the match-break graphics input');
+  }
+  async function saveVmix(patch, test) {
+    try {
+      const st = await helper('/highlights/vmix/settings', { body: patch });
+      onStatus(st);
+      if (test) {
+        $('v-test').textContent = 'Testing…';
+        try { const r = await helper('/highlights/vmix/test', { body: {} }); $('v-test').textContent = '✓ vMix ' + r.version + ' · ' + r.inputs + ' inputs'; if (r.state) onStatus(r.state); }
+        catch (err) { $('v-test').textContent = '✗ ' + err.message; if (err.data && err.data.state) onStatus(err.data.state); }
+      }
+    } catch (err) { toast(err.message, true); }
+  }
+  $('v-save').addEventListener('click', () => {
+    const patch = { vmix: { host: $('v-host').value.trim() || '127.0.0.1', port: Number($('v-port').value) || 8088, user: $('v-user').value.trim() } };
+    if ($('v-pass').value) patch.vmix.password = $('v-pass').value;
+    $('v-pass').value = '';
+    saveVmix(patch, true);
+  });
+  $('v-ch').addEventListener('change', (e) => saveVmix({ overlayChannel: Number(e.target.value) }));
+  $('v-live').addEventListener('change', (e) => saveVmix({ liveInputKey: e.target.value }));
+  $('v-bsrc').addEventListener('click', (e) => { const b = e.target.closest('button'); if (b) saveVmix({ breakSource: b.dataset.v }); });
+  $('v-binput').addEventListener('change', (e) => saveVmix({ breakInputKey: e.target.value }));
+  $('v-addgfx').addEventListener('click', async () => {
+    $('v-addgfx').disabled = true;
+    try { const r = await helper('/highlights/vmix/graphics-input', { body: {}, timeout: 20000 }); if (r.state) onStatus(r.state); toast('Graphics input added to vMix'); }
+    catch (err) { if (err.data && err.data.state) onStatus(err.data.state); toast(err.message, true); }
+    finally { renderVmix(); }
+  });
+
+  // ============================================================ the preview (this screen only — never vMix)
+  const pv = { ready: false, queue: [], seq: 0, list: null, idx: -1, stingT: null };
+  const frame = $('pv-gfx');
+  function pvSend(msg) {
+    if (!pv.ready) { pv.queue.push(msg); return; }
+    try { frame.contentWindow.postMessage({ source: 'asl-break-preview', msg }, location.origin); } catch (_) { /* gone */ }
+  }
+  window.addEventListener('message', (e) => {
+    if (e.source !== frame.contentWindow) return;
+    if (e.data && e.data.type === 'asl-break-ready') { pv.ready = true; pvMatch(true); const q = pv.queue.splice(0); for (const m of q) pvSend(m); }
+  });
+  function pvMatch(force) {
+    if (!pv.ready && !force) return;
+    const m = matchForHelper();
+    for (const k of ['A', 'B']) m.teams[k].logo = teamOf(k).logoUrl || '';
+    const g = (S.hs && S.hs.settings && S.hs.settings.graphics) || { headline: 'MATCH HIGHLIGHTS', cornerTag: true, clipGraphic: true };
+    pvSend({ type: 'match', match: m, breakTitle: Labels.breakTitle(S.breakType, S.breakLabel), graphics: g });
+  }
+  function pvScene(scene, data) { pvSend(Object.assign({ type: 'scene', seq: ++pv.seq, scene, at: Date.now() }, data || {})); }
+  function pvSrc(id) {
+    const c = S.byId.get(id) || {};
+    const m = mediaOf(id);
+    if (m && (m.status === 'local' || m.status === 'cached') && S.helperState === 'ok') return HELPER + '/highlights/media/' + encodeURIComponent(id) + '?h=' + encodeURIComponent(c.helperClipId || '');
+    if (!c.ready) return '';   // still being cut or uploaded: nothing to play yet
+    return c.playbackUrl || c.watchUrl || '';
+  }
+  function pvClip(id, fromList) {
+    if (!fromList) pvStopList();
+    const c = S.byId.get(id);
+    if (!c) return toast('That clip is not in this match\'s clips any more', true);
+    const src = pvSrc(id);
+    if (!src) return toast('This clip is not ready to preview yet', true);
+    const v = $('pv-video');
+    $('pv-msg').hidden = true;
+    v.muted = $('pv-mute').checked;
+    v.src = src;
+    v.play().catch(() => { /* autoplay blocked: the operator presses play */ });
+    const g = (S.hs && S.hs.settings && S.hs.settings.graphics) || {};
+    pvScene('clip', { item: g.clipGraphic === false ? null : Object.assign({ id }, Labels.describe(c)), cornerTag: g.cornerTag !== false });
+    const d = Labels.describe(c);
+    $('pv-now').textContent = 'Previewing: ' + d.list + (fromList ? ' (' + (pv.idx + 1) + ' of ' + pv.list.length + ')' : '') + ' — PREVIEW ONLY, nothing is sent to vMix';
+  }
+  $('pv-video').addEventListener('error', () => {
+    const v = $('pv-video');
+    if (!v.src) return;
+    $('pv-now').textContent = 'This clip could not be played in the preview' + (pv.list ? ' — going on with the next one' : '');
+    if (pv.list) pvNext();
+  });
+  $('pv-video').addEventListener('ended', () => { if (pv.list) pvNext(); });
+  function pvNext() {
+    if (!pv.list) return;
+    pv.idx++;
+    if (pv.idx >= pv.list.length) { pvScene('ending', { coverMs: 720 }); pv.list = null; $('pv-now').textContent = 'Preview finished'; return; }
+    const g = (S.hs && S.hs.settings && S.hs.settings.graphics) || { transition: 'sting' };
+    const id = pv.list[pv.idx];
+    if (g.transition === 'sting' || g.transition === 'intro') {
+      pvScene(g.transition, { next: Object.assign({ id }, Labels.describe(S.byId.get(id) || {})), coverMs: g.transition === 'sting' ? 400 : 480 });
+      clearTimeout(pv.stingT);
+      pv.stingT = setTimeout(() => pvClip(id, true), g.transition === 'sting' ? 650 : 2200);
+    } else pvClip(id, true);
+  }
+  function pvStopList() { pv.list = null; clearTimeout(pv.stingT); }
+  $('pv-playlist').addEventListener('click', () => {
+    if (!S.playlist.length) return toast('The playlist is empty', true);
+    pvStopList();
+    pv.list = S.playlist.slice(); pv.idx = -1;
+    const g = (S.hs && S.hs.settings && S.hs.settings.graphics) || { opening: true };
+    if (g.opening !== false) { pvScene('opening', { headline: g.headline, coverMs: 720 }); clearTimeout(pv.stingT); pv.stingT = setTimeout(() => { pv.idx = 0; pvClip(pv.list[0], true); }, 3600); }
+    else pvNext();
+  });
+  $('pv-stop').addEventListener('click', () => { pvStopList(); const v = $('pv-video'); v.pause(); v.removeAttribute('src'); v.load(); pvScene('clear'); $('pv-msg').hidden = false; $('pv-now').textContent = ' '; });
+  $('pv-mute').addEventListener('change', (e) => { $('pv-video').muted = e.target.checked; });
+  document.querySelectorAll('[data-pv]').forEach((b) => b.addEventListener('click', () => {
+    const k = b.dataset.pv;
+    pvMatch();
+    const first = S.playlist[0] ? Object.assign({ id: S.playlist[0] }, Labels.describe(S.byId.get(S.playlist[0]) || {})) : { kind: 'six', headline: 'SIX!', name: 'Player name', detail: 'off Bowler name', over: '12TH OVER · BALL 4' };
+    const g = (S.hs && S.hs.settings && S.hs.settings.graphics) || {};
+    pvScene(k, k === 'opening' ? { headline: g.headline, coverMs: 720 } : k === 'intro' || k === 'sting' ? { next: first, coverMs: k === 'sting' ? 400 : 480 } : k === 'clear' ? {} : { coverMs: 720 });
+    $('pv-now').textContent = 'Previewing the ' + b.textContent.toLowerCase() + ' graphic — PREVIEW ONLY';
+  }));
+
+  // ============================================================ start
+  renderMatch(); renderBreakChips(); renderPlaylist(); renderDock();
+  connectLive();
+  loadClips();
+  poll();
+  // new clips keep arriving while the match goes on
+  setInterval(() => { if (!document.hidden) loadClips(true); }, 20000);
+  document.addEventListener('visibilitychange', () => { if (!document.hidden) poll(); });
+  window.__breakPage = { S, command, addToPlaylist, CONTROLLER };
+})();
+</script>
+</body>
+</html>

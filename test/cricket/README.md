@@ -23,6 +23,18 @@ node test/cricket/clip-linkage-server-test.js    # the website links a clip to t
 node test/clip-attribution.test.js               # the shared ownership rule + clip organiser folders/names
 node test/ball-archive.test.js                   # 🗂️ ball-by-ball local archive: names, striker folders, index, undo, corrections, restart, disk/storage failures
 node test/cricket/ball-archive-e2e-test.js       # 🗂️ every delivery its own local file: real panels + real Clipper Helper / Stream Engine + a live recording; only highlights reach the website
+node test/cricket/break-highlights-engine-test.js # 🎞️ Match Break Highlights, the playout: the REAL Clipper Helper engine against a vMix emulator
+                                                  # (test/cricket/vmix-emulator.js: its Web Controller API, media that plays in real time) — the
+                                                  # 15 cases: opening / captions / sting / intro / thank-you / break card, music on / off, fades,
+                                                  # ducking under clip audio, clip audio off, PAUSE / RESUME / NEXT / PREVIOUS / REPLAY / SKIP /
+                                                  # STOP, RETURN to the break graphics / to live, missing clips and bad downloads, vMix dropping
+                                                  # mid-show, a helper restart; never a black or frozen frame on Program, no duplicate input,
+                                                  # nothing else in vMix touched (BREAK_SHOTS_DIR=<dir> saves composited frames + a contact sheet)
+NODE_PATH=$(npm root -g) node test/cricket/break-highlights-ui-test.js  # 🎞️ …the operator page end to end: real server + real Clipper
+                                                  # Helper + the emulator, Chromium runs the page and the graphics page as vMix's browser input
+                                                  # does; every control used as an operator would, checked on vMix (Program, overlays, volumes,
+                                                  # inputs added / removed); NEXT as a clip ends by itself skips nothing; STOP is never locked;
+                                                  # the live score, the clips and the Clipper's own files untouched
 node test/cricket/clip-editor-server-test.js     # Advanced Clip Editor, server: owner cases 1-9, 403, rollback
 NODE_PATH=$(npm root -g) node test/cricket/result-matches-panel-test.js  # 🧮 the website's result is the panel's: real server, the panels'
                                                   # own socket events + save — a panel Undo is not an owner correction; an

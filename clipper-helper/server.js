@@ -61,6 +61,12 @@ const { Fmp4Index } = require('./fmp4');
 const organizer = require('./clipOrganizer');
 // 🗂️ Every delivery, saved locally in its batsman's folder — never uploaded.
 const { BallArchive, copyCutArgs } = require('./ballArchive');
+// 🎞️ Match break highlights (plays this match's clips out through vMix).
+// Optional: if it can't load, clipping carries on exactly as before.
+let breakHighlightsModule = null;
+try { breakHighlightsModule = require('./breakHighlights'); } catch (err) {
+  if (!(err && err.code === 'MODULE_NOT_FOUND' && /breakHighlights/.test(err.message))) console.log('⚠️  Match break highlights are unavailable:', err.message);
+}
 
 // When bundled by pkg into ClipperHelper.exe, __dirname points inside a
 // virtual snapshot, not the real folder the .exe sits in.
@@ -1646,6 +1652,32 @@ app.use((req, res, next) => {
   next();
 });
 
+// 🎞️ Match break highlights: /highlights/* (see breakHighlights.js). It only
+// READS the clips this helper cut (by their clip id) — cutting, filing and
+// syncing are untouched.
+let breakHighlights = null;
+if (breakHighlightsModule) {
+  try {
+    breakHighlights = breakHighlightsModule.createBreakHighlights({
+      baseDir: BASE_DIR,
+      getClipsDir,
+      websiteOrigin,
+      ffmpegPath,
+      port: config.port,
+      version: HELPER_VERSION,
+      findLocalClip(helperClipId) {
+        const job = jobs.get(helperClipId);
+        if (!job) return null;
+        return verifyLocalFile(job) ? job.localPath : null;
+      },
+    });
+    app.use('/highlights', breakHighlights.router);
+  } catch (err) {
+    breakHighlights = null;
+    console.log('⚠️  Match break highlights could not start (clipping is not affected):', err.message);
+  }
+}
+
 function pendingCount() {
   return [...jobs.values()].filter((j) => SYNCABLE.includes(j.status)).length;
 }
@@ -1784,6 +1816,8 @@ app.get('/status', async (req, res) => {
     memoryMB: Math.round(process.memoryUsage().rss / 1048576),
     // 🗂️ Every-ball local archive (never uploaded) — counts + disk warning.
     ballArchive: ballArchive.status(session.matchId),
+    helperVersion: HELPER_VERSION,
+    features: breakHighlights ? ['highlights'] : [],
   });
 });
 
@@ -2190,6 +2224,7 @@ const server = app.listen(config.port, () => {
   ballArchive.resume();
   if (ballArchive.opts.enabled) console.log(`🗂️  Ball-by-ball archive (LOCAL ONLY, never uploaded): ${ballArchive.rootDir()}${path.sep}Matches — every delivery in its batsman's folder (${String(config.ballArchiveMode || 'copy')} mode)`);
   else console.log('🗂️  Ball-by-ball archive is OFF (config.json → "ballArchive": false)');
+  if (breakHighlights) console.log(`🎞️  Match break highlights: ready (vMix graphics input → http://127.0.0.1:${config.port}/highlights/graphics)`);
   if (!process.env.CLIPPER_NO_BROWSER) {
     const setupUrl = `http://localhost:${config.port}/setup`;
     const opener = process.platform === 'win32' ? 'start ""' : process.platform === 'darwin' ? 'open' : 'xdg-open';
@@ -2205,6 +2240,7 @@ server.on('error', (err) => {
 function shutdown() {
   for (const t of timers) clearTimeout(t);
   ballArchive.stop();
+  if (breakHighlights) { try { breakHighlights.shutdown(); } catch (_) { /* exiting anyway */ } }
   for (const p of children) { try { p.kill('SIGKILL'); } catch (_) {} }
   flushJobsNow();
   console.log('Clipper Helper stopped — unfinished clips resume next time it starts.');

@@ -4875,7 +4875,11 @@ function serializeClip(c) {
         bowlerPlayerId: c.bowlerPlayerId || null,
         fielderPlayerId: c.fielderPlayerId || null,
         r2Status: c.r2Status || null,
-        driveStatus: c.driveStatus || null
+        driveStatus: c.driveStatus || null,
+        // The Clipper Helper's own id for the clip: lets the Match Break
+        // Highlights playout find the file it already cut on the vMix PC
+        // instead of downloading it again.
+        helperClipId: c.clipId || null
     };
 }
 
@@ -13032,6 +13036,14 @@ app.get('/cricket-overlay2', (req, res) => sendHtmlNoCache(res, __dirname + '/cr
 app.get('/cricket-panel2', (req, res) => sendHtmlNoCache(res, __dirname + '/cricket-panel2.html'));
 app.get('/cricket-scorecard', (req, res) => sendHtmlNoCache(res, __dirname + '/cricket-scorecard.html'));
 app.get('/highlight-studio', (req, res) => sendHtmlNoCache(res, __dirname + '/highlight-studio.html'));
+// 🎞️ Match Break Highlights — the operator page (opened from the Cricket
+// Panel's Output column) and, for its PREVIEW ONLY player, the same
+// graphics page the Clipper Helper serves to vMix. The clipper-helper/
+// folder itself stays private: only these three public files are served.
+app.get('/cricket-break-highlights', (req, res) => sendHtmlNoCache(res, __dirname + '/cricket-break-highlights.html'));
+app.get('/break-graphics/graphics', (req, res) => sendHtmlNoCache(res, __dirname + '/clipper-helper/break-graphics.html'));
+app.get('/break-graphics/labels.js', (req, res) => { res.set('Cache-Control', 'no-cache'); res.type('application/javascript').sendFile(__dirname + '/clipper-helper/break-labels.js'); });
+app.get('/break-graphics/fonts/BigShoulders-Bold.ttf', (req, res) => { res.set('Cache-Control', 'public, max-age=86400'); res.type('font/ttf').sendFile(__dirname + '/clipper-helper/break-font-BigShoulders-Bold.ttf'); });
 app.get('/cricket-overlay3', (req, res) => sendHtmlNoCache(res, __dirname + '/cricket-overlay3.html'));
 app.get('/cricket-panel3', (req, res) => sendHtmlNoCache(res, __dirname + '/cricket-panel3.html'));
 // 🖥️ LED Screen Output — ground display page. Static shell only; it joins
