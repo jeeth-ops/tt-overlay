@@ -17,7 +17,7 @@ async function until(fn, ms, step){ const end = Date.now() + (ms || 8000); for(;
 async function rig(opts){
   opts = opts || {};
   const WORK = F.USERS.work;
-  const { port, mem } = await bootServer({ users: F.EMAIL_OF });
+  const { port, mem } = await bootServer({ users: F.EMAIL_OF, ...(opts.idTokens ? { idTokens: opts.idTokens } : {}) });
   const base = `http://127.0.0.1:${port}`;
   const lpx = opts.proxy ? await proxy(port) : null, ppx = opts.proxy ? await proxy(port) : null;
   const lbase = lpx ? `http://127.0.0.1:${lpx.port}` : base;

@@ -102,6 +102,15 @@ node test/cricket/lead-target-test.js            # 📊 lead / trail and target 
                                                   # out, corrections), the two Match Setup switches, Custom multiple innings (default OFF)
 node test/cricket/squad-selection-test.js        # ✅ squads: a new player starts unselected, Select all / Deselect all, the count, the Playing XI
                                                   # graphic sends only ticked players (never the whole squad); scoring pickers still see a squad
+NODE_PATH=$(npm root -g) node test/cricket/mid-match-player-test.js  # 🧑‍🤝‍🧑 a player added MID-MATCH (npm install --no-save gsap), both panels: real server +
+                                                  # laptop panel + Phone Remote + a second panel on the same match + the overlay. Added after 5 overs
+                                                  # (from the phone, and on the laptop) → in the Playing XI and in every picker (fielder, keeper,
+                                                  # next over's bowler, a ball's bowler, incoming batter); caught by him (phone's popup too, his
+                                                  # Player ID on the delivery and in the fielding stats); he bowls the next over, a new batter
+                                                  # comes in (both on the overlay); a benched player is a Substitute fielder; Edit Scorecard
+                                                  # lists a squad player with no delivery yet; a second device's add shows in the laptop's Team
+                                                  # Squads at once, and a tick made after the other device's update is kept; before the toss a
+                                                  # new player still starts unticked
 node test/cricket/between-overs-test.js          # 🏏 the between-overs cards (over summary, batting, bowling, one per over): the bar leaves
                                                   # before a card comes, the card goes before the bar is back, 4 s held; transform/opacity only
 node test/cricket/situation-e2e-test.js          # 📊 real server + Clipper panel + overlay: the panel's lead / target is what goes on air, the

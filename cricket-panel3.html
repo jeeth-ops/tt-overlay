@@ -3081,7 +3081,7 @@
       </div>
     </div>
   </div>
-  <div class="shortcut-hint">Each player gets a permanent unique Player ID (shown greyed out) that the rest of the system — batting/bowling dropdowns, ball log, stats — always keys off, never just their name. Untick "XI" to bench someone as a substitute without deleting them; benched players won't appear in the live dropdowns. If a squad is left empty, the Striker/Non-striker/Bowler fields below fall back to free-text entry exactly as before. "📋 Import from List" reads player names out of an uploaded photo/PDF of a printed or handwritten roster, so you don't have to type each one in.</div>
+  <div class="shortcut-hint">Each player gets a permanent unique Player ID (shown greyed out) that the rest of the system — batting/bowling dropdowns, ball log, stats — always keys off, never just their name. Untick "XI" to bench someone as a substitute without deleting them; benched players are left out of the live batting and bowling dropdowns (a benched player can still be picked as a substitute fielder). A player added once the match has started (after the toss) goes straight into the Playing XI. If a squad is left empty, the Striker/Non-striker/Bowler fields below fall back to free-text entry exactly as before. "📋 Import from List" reads player names out of an uploaded photo/PDF of a printed or handwritten roster, so you don't have to type each one in.</div>
 </div>
 </div>
 
@@ -13632,6 +13632,18 @@ function rosterPlayers(key){ return teamObj(key).players || []; }
 // this: it sends only ticked players — see bcgLineup.)
 function xiChosen(key){ return rosterPlayers(key).some(p => p && p.isXI !== false); }
 function inPlayingXI(key, p){ return !!p && (p.isXI !== false || !xiChosen(key)); }
+// 🏏 A player added once the match is under way (after the toss, or once a
+// ball, an innings or an over has gone) is joining THIS match: they go
+// straight into the Playing XI, so every scoring picker — the next batter,
+// the bowler, a fielder, the keeper, Edit Scorecard — lists them at once.
+// Only when an XI has been picked: with nobody ticked every squad player is
+// listed already, and ticking one would hide all the others. Before the
+// match a new player still starts unselected (the XI is picked by hand).
+function matchUnderway(){
+  return (state.ballLog || []).length > 0 || (state.inningsArchive || []).length > 0 || Number(state.inningsNumber) > 1
+    || !!(state.toss && (state.toss.winner === 'A' || state.toss.winner === 'B'));
+}
+function newSquadPlayerInXI(key){ return matchUnderway() && xiChosen(key); }
 function findPlayerById(key, id){
   if(!id) return null;
   return rosterPlayers(key).find(p => p.id === id) || null;
@@ -14701,10 +14713,12 @@ function connect(){
     // over. They no longer describe this match: let them go.
     const logSig = (s) => { const l = (s && Array.isArray(s.ballLog)) ? s.ballLog : []; return l.length + '|' + JSON.stringify(l.length ? l[l.length - 1] : null); };
     if(history.length && 'ballLog' in serverState && logSig(serverState) !== logSig(state)){ history = []; saveHistoryLocal(); }
+    const squadsBefore = squadsSig();
     state = mergeWithDefaults({ ...state, ...roomStateForThisPanel(serverState) });
     lastBroadcastState = snapshot();
     if([state.leagueName, state.matchMode].join('|') !== lookingAt) syncBrowsingControls();
     renderPanel();
+    redrawSquadsIfChanged(squadsBefore);
     completeInitialHydration();
   });
 
@@ -18362,12 +18376,18 @@ function renderSquadList(key){
     const row = document.createElement('div');
     row.className = 'squad-player-row';
     row.dataset.id = p.id;
+    // 🔁 the player as the state holds them NOW: another device's change
+    // (or a server correction) replaces the state's player objects, and a
+    // tick / rename / remove made on a row drawn before it would otherwise
+    // land on the old copy and be lost.
+    const livePlayer = () => findPlayerById(key, p.id) || p;
 
     const xiCb = document.createElement('input');
     xiCb.type = 'checkbox';
     xiCb.checked = p.isXI !== false;
     xiCb.title = 'Playing XI (untick to bench as substitute)';
     xiCb.addEventListener('change', () => {
+      p = livePlayer();
       p.isXI = xiCb.checked;
       if(xiCb.checked && p.impactSub && !p.impactIn) p.impactSub = false; // into the XI → no longer a substitute
       renderSquadSelCount(key);
@@ -18379,6 +18399,7 @@ function renderSquadList(key){
     nameInput.type = 'text';
     nameInput.value = p.name;
     nameInput.addEventListener('input', () => {
+      p = livePlayer();
       p.name = nameInput.value;
       renderSquadSelects(key);
       renderRosterControls();
@@ -18395,6 +18416,7 @@ function renderSquadList(key){
     removeBtn.textContent = '✕';
     removeBtn.title = 'Remove from squad';
     removeBtn.addEventListener('click', () => {
+      p = livePlayer();
       if(p.id === state.striker.id || p.id === state.nonStriker.id || p.id === state.bowler.id){
         toast('Can\'t remove a player currently batting/bowling');
         return;
@@ -18418,6 +18440,7 @@ function renderSquadList(key){
       : 'Impact substitute: not in the XI, can be brought on once with 🔁 Impact Player';
     ipBtn.hidden = !(impactOn() || p.impactSub || p.impactIn || p.impactOut);
     ipBtn.addEventListener('click', () => {
+      p = livePlayer();
       if(p.impactIn || p.impactOut){ toast('This substitution has been made — Undo reverses it'); return; }
       if(!p.impactSub && rosterPlayers(key).filter(x => x.impactSub).length >= IMPACT_MAX_SUBS){ toast(`⚠️ At most ${IMPACT_MAX_SUBS} impact substitutes per side`); return; }
       p.impactSub = !p.impactSub;
@@ -18566,6 +18589,34 @@ function paintSquadHeads(){
     badge.classList.toggle('has-logo', !!t.logoUrl);
     badge.style.backgroundImage = t.logoUrl ? `url("${String(t.logoUrl).replace(/"/g, '%22')}")` : '';
   });
+}
+// 🔁 The squads as another device (or the server) left them. renderPanel()
+// refreshes every scoring picker, but the Team Squads card (its rows, the
+// captain / keeper pickers) and an open Wicket Details were drawn from the
+// state before: a player added, renamed, ticked or removed on the other
+// device stayed missing here. They are drawn again when the squads really
+// changed — never under a squad name being typed here (then once it loses focus).
+function squadsSig(s){
+  s = s || state;
+  return ['teamA', 'teamB'].map(k => {
+    const t = s[k] || {};
+    return JSON.stringify([(t.players || []).map(p => p ? [p.id, p.name, p.isXI !== false, !!p.impactSub, !!p.impactIn, !!p.impactOut, p.hand || ''] : null), t.captainId || null, t.wkId || null, t.name || '', t.short || '']);
+  }).join('|');
+}
+let squadsRedrawWaiting = false;
+function redrawSquadsIfChanged(before){
+  if(squadsSig() === before) return;
+  const typingEl = () => { const a = document.activeElement; return a && a.tagName === 'INPUT' && a.type === 'text' && a.closest && a.closest('#squadA-list, #squadB-list') ? a : null; };
+  const draw = () => {
+    renderSquadUI();
+    const wd = document.getElementById('wd-overlay');
+    if(wd && wd.classList.contains('show') && typeof wdState !== 'undefined' && wdState && typeof renderWicketDetails === 'function') renderWicketDetails();
+  };
+  const el = typingEl();
+  if(!el){ draw(); return; }
+  if(squadsRedrawWaiting) return;
+  squadsRedrawWaiting = true;
+  el.addEventListener('blur', () => { squadsRedrawWaiting = false; draw(); }, { once: true });
 }
 function renderSquadUI(){
   document.getElementById('squadA-label').textContent = `${state.teamA.name || 'Team A'} squad`;
@@ -18754,7 +18805,9 @@ async function addSquadPlayer(key){
   // call above was in flight (e.g. double-click, or Enter + click both
   // firing) — same playerId means same person, don't duplicate the row.
   if(t.players.some(p => p.id === playerId)) { renderSquadUI(); return; }
-  t.players.push({ id: playerId, name, isXI: false });   // ✅ a new player starts unselected
+  const joinsXI = newSquadPlayerInXI(key);
+  t.players.push({ id: playerId, name, isXI: joinsXI });   // ✅ a new player starts unselected — unless the match is under way (see matchUnderway)
+  if(joinsXI) toast(`✅ ${name} added to the ${t.short || t.name || 'team'} Playing XI — in every picker now`);
   renderSquadUI();
   renderRosterControls();
   pushState(true);
@@ -19221,10 +19274,11 @@ document.getElementById('import-modal-confirm').addEventListener('click', async 
   btn.textContent = 'Importing…';
   try{
     const playerIds = await Promise.all(toAdd.map(name => resolveOrCreatePlayerId(name)));
+    const joinsXI = newSquadPlayerInXI(key);
     toAdd.forEach((name, i) => {
       const playerId = playerIds[i];
       if(t.players.some(p => p.id === playerId)) return; // already on the squad
-      t.players.push({ id: playerId, name, isXI: false });   // ✅ imported players start unselected
+      t.players.push({ id: playerId, name, isXI: joinsXI });   // ✅ imported players start unselected — unless the match is under way
     });
   } finally {
     btn.disabled = false;
@@ -27197,7 +27251,13 @@ function ensureBowlerDropdowns(){
 function fieldingSidePlayers(){ const k = bowlingTeamKey(); return rosterPlayers(k).filter(p => inPlayingXI(k, p) && !impactBlocked(p, 'field')); }
 function fielderDropdownItems(){
   const key = bowlingTeamKey();
-  return fieldingSidePlayers().map(p => ({ id: p.id, label: p.name + playerBadge(key, p.id) }));
+  // 🧤 the fielding side's XI, then every benched player as a SUBSTITUTE
+  // fielder (a substitute may take a catch or run a batter out) — never one
+  // the Impact Player rule has taken out of the match.
+  const xi = fieldingSidePlayers();
+  const subs = rosterPlayers(key).filter(p => p && String(p.name || '').trim() && !xi.includes(p) && !impactBlocked(p, 'field'));
+  return xi.map(p => ({ id: p.id, label: p.name + playerBadge(key, p.id) }))
+    .concat(subs.map(p => ({ id: p.id, label: p.name + playerBadge(key, p.id), sub: 'Substitute' })));
 }
 
 /* ============================================================
