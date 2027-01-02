@@ -749,9 +749,20 @@ const HID = { u1: `${ROOM}_SIX_1798800001000`, u3: `${ROOM}_WICKET_1798800003000
     await untilOk(async () => !/Clip 5 skipped — /.test(await txt('#notes')), 3000);
     ok('…and ✕ hides that error note (it does not come back)', !/Clip 5 skipped — /.test(await txt('#notes')), await txt('#notes'));
     ok('…the clip on no PC and not on the website was never played or downloaded', hitsOf('u7') === 0 && !inputOf('u7'));
-    await op.click('#b-live');
+    // the operator opens ANOTHER match's Match Break page while these are still on air: the way out is there too
+    const other = await ctx.newPage();
+    watch(other, 'other match page');
+    const otherDialogs = [];
+    other.on('dialog', (d) => { otherDialogs.push(d.message()); d.accept(); });
+    await other.goto(`${SITE}/cricket-break-highlights?room=${OTHER}&helper=http://localhost:${hPort}`);
+    await until(() => other.$eval('#b-other-live', (b) => !b.hidden && !b.disabled).catch(() => false), 8000, 'other-match banner button');
+    ok('another match\'s page says these highlights are on air, with a RETURN TO LIVE button right there', /another match on air \(/.test(await other.$eval('#banner', (e) => e.textContent)));
+    await other.click('#b-other-live');
     await until(async () => (await txt('#air')) === 'PREVIEW ONLY' && emu.active === cam.key && !emu.overlays[4], 8000, 'live again');
-    ok('RETURN TO LIVE → Camera 1, overlay 4 free', true);
+    ok('…it asks first, then RETURN TO LIVE from there ends them → Camera 1, overlay 4 free', otherDialogs.length === 1 && /End the other match/.test(otherDialogs[0]), otherDialogs);
+    await until(() => other.$eval('#banner', (e) => e.hidden), 6000, 'banner gone');
+    ok('…and that page is free to use (the red banner is gone)', true);
+    await other.close();
     await op.click(li('u7') + ' [data-act="remove"]');
     await synced([id('u2'), id('u1'), id('u3'), id('u4')], '(clip 5 removed again)');
 

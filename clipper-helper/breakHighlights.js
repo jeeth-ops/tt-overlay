@@ -1151,7 +1151,8 @@ function createBreakHighlights(deps) {
   async function command(cmd, body) {
     body = body || {};
     if (!COMMANDS.includes(cmd)) return { ok: false, status: 400, error: 'Unknown command' };
-    if (play.onAir && body.matchId && session.matchId && body.matchId !== session.matchId) {
+    // RETURN TO LIVE is the way out, so it works from any match's page: ending the show is always safe
+    if (play.onAir && body.matchId && session.matchId && body.matchId !== session.matchId && cmd !== 'return-live') {
       return { ok: false, status: 409, code: 'OTHER_MATCH', error: `This Clipper Helper has another match's highlights on air (${session.matchId}) — RETURN TO LIVE there first.` };
     }
     if (cmd === 'play' && play.onAir && body.controllerId && session.controllerId && body.controllerId !== session.controllerId && !['stopped', 'finished', 'break', 'held'].includes(play.phase)) {

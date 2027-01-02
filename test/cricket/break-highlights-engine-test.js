@@ -673,7 +673,8 @@ const cmd = (c, extra) => api('POST', '/command', Object.assign({ cmd: c, contro
   r = await api('POST', '/command', { cmd: 'pause' }, { Origin: SITE.replace('127.0.0.1', 'localhost') });
   ok('a page of this website / this PC can', r.status === 200 && phase() === 'paused');
   await cmd('stop');
-  await cmd('return-live');
+  r = await api('POST', '/command', { cmd: 'return-live', controllerId: 'W9', matchId: 'M2' });
+  ok('…but RETURN TO LIVE works from another match\'s page (the way out is never locked): the show ends', r.status === 200 && !status().playout.onAir && phase() === 'idle' && !emu.overlays[4], r.json && (r.json.message || r.json.error));
   r = await api('POST', '/vmix/settings', { overlayChannel: 2 });
   r = await session(['c1']);
   const logN = emu.log.length;
