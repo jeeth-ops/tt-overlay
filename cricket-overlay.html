@@ -594,9 +594,10 @@
      batting side's lead or deficit over every innings played — the panel's
      own figure (state.situation). Team and word small over the number; the
      number navy for a lead, a dark amber for a deficit; level in words. */
-  .ch-lead-k{ display:flex; align-items:baseline; gap:calc(6 * var(--bu)); white-space:nowrap; font-family:var(--font-ui); font-weight:800; font-size:calc(12 * var(--bu)); letter-spacing:calc(1.4 * var(--bu)); color:var(--ink-dim); }
-  .ch-lead-k #ch-lead-team{ color:var(--ink); max-width:calc(70 * var(--bu)); overflow:hidden; text-overflow:clip; }
-  .ch-lead-n{ font-family:var(--font-num); font-weight:900; font-size:calc(36 * var(--bu)); line-height:1; color:#1c4fd8; font-variant-numeric:tabular-nums; }
+  .ch-lead-k{ display:flex; align-items:baseline; gap:calc(6 * var(--bu)); white-space:nowrap; font-family:var(--font-ui); font-weight:800; font-size:calc(13.5 * var(--bu)); letter-spacing:calc(1.3 * var(--bu)); color:var(--ink-dim); }
+  .ch-lead-k #ch-lead-team{ color:var(--ink); max-width:calc(74 * var(--bu)); overflow:hidden; text-overflow:clip; }
+  .ch-lead-n{ font-family:var(--font-num); font-weight:900; font-size:calc(44 * var(--bu)); line-height:1; color:#1c4fd8; font-variant-numeric:tabular-nums; }
+  #ch-face-lead .ch-w{ font-size:calc(14 * var(--bu)); }
   #ch-face-lead.trail .ch-lead-n{ color:#b45309; }
   #ch-face-lead.level .ch-line{ display:none; }
   #crr-seg [hidden]{ display:none; }
@@ -4168,13 +4169,25 @@ function leadViewOf(s, o){
   const st = v.lead.state === 'LEAD' || v.lead.state === 'TRAIL' ? v.lead.state : 'LEVEL';
   return { team: v.lead.team === 'B' ? 'B' : 'A', runs: n, state: st };
 }
+// The lead face's team: always a short code, to leave the number room —
+// the team's own short name, else made from its name the way the panel
+// makes one (shortNameFor): initials of a longer name, or the first three
+// letters of a one-word name.
+function leadTeamCodeOf(s, key){
+  const t = (key === 'B' ? s.teamB : s.teamA) || {};
+  const own = String(t.short || '').trim();
+  if(own) return own.toUpperCase().slice(0, 5);
+  const w = String(t.name || '').trim().split(/\s+/).filter(Boolean);
+  if(!w.length) return key === 'B' ? 'B' : 'A';
+  return (w.length > 1 ? w.map(x => Array.from(x)[0]).join('') : Array.from(w[0]).slice(0, 3).join('')).slice(0, 4).toUpperCase();
+}
 function renderLeadFace(lv, s, barEntering){
   const $ = (id) => document.getElementById(id);
   const face = $('ch-face-lead');
   face.classList.toggle('trail', lv.state === 'TRAIL');
   face.classList.toggle('level', lv.state === 'LEVEL');
   $('ch-lead-level').hidden = lv.state !== 'LEVEL';
-  $('ch-lead-team').textContent = teamShortOf(s, lv.team).slice(0, 6);
+  $('ch-lead-team').textContent = leadTeamCodeOf(s, lv.team);
   $('ch-lead-w').textContent = lv.state === 'LEAD' ? 'LEAD BY' : lv.state === 'TRAIL' ? 'TRAIL BY' : '';
   if(lv.state !== 'LEVEL'){
     setChaseNum($('ch-lead-n'), lv.runs, leadShown && leadShown.state !== 'LEVEL' ? leadShown.runs : null);
