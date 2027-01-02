@@ -8974,20 +8974,33 @@ async function matchRosters(matchId) {
         if (ex) { if (!ex.id && id) ex.id = String(id); return; }
         list.push({ key: k, name: n, id: id ? String(id) : null, from });
     };
+    const rec = matchRecordsCollection
+        ? await matchRecordsCollection.findOne({ $or: [{ matchId }, { roomId: matchId }] }, { projection: { matchId: 1, teamA: 1, teamB: 1, squadA: 1, squadB: 1 } }).catch(() => null)
+        : null;
     try {
         const rs = await getRoomState(`room-${matchId}`);
         const cs = rs && rs.cricketState;
-        ['A', 'B'].forEach(t => {
-            const team = cs && cs['team' + t];
+        // 🧑‍🤝‍🧑 The room's squads only while it still holds THIS match: a room
+        // is used again by the next match, whose squads are other players.
+        const sameMatch = cs && (!cs.tournamentMatchId || cs.tournamentMatchId === matchId || (rec && cs.tournamentMatchId === rec.matchId));
+        if (sameMatch) ['A', 'B'].forEach(t => {
+            const team = cs['team' + t];
             if (!team) return;
             if (team.name || team.short) out[t].name = team.name || team.short;
             (team.players || []).forEach(p => { if (p && p.name) { addP(t, p.name, p.id, 'squad'); out[t].hasSquad = true; } });
         });
     } catch (e) { /* no live room — the deliveries below still give both sides */ }
-    if (matchRecordsCollection) {
-        const rec = await matchRecordsCollection.findOne({ $or: [{ matchId }, { roomId: matchId }] }, { projection: { teamA: 1, teamB: 1 } }).catch(() => null);
-        if (rec && rec.teamA && rec.teamA.name) out.A.name = rec.teamA.name;
-        if (rec && rec.teamB && rec.teamB.name) out.B.name = rec.teamB.name;
+    if (rec) {
+        if (rec.teamA && rec.teamA.name) out.A.name = rec.teamA.name;
+        if (rec.teamB && rec.teamB.name) out.B.name = rec.teamB.name;
+        // 🧑‍🤝‍🧑 The match's own squads, which the panel sends with every
+        // snapshot (a couple of seconds after any change once a ball is
+        // scored): a player added mid-match who has not batted, bowled or
+        // fielded yet is on no delivery, so only this lists them.
+        ['A', 'B'].forEach(t => {
+            const sq = rec['squad' + t];
+            (sq && Array.isArray(sq.players) ? sq.players : []).forEach(p => { if (p && p.name) { addP(t, p.name, p.id, 'squad'); out[t].hasSquad = true; } });
+        });
     }
     if (ballsCollection) {
         const balls = await ballsCollection.find({ matchId }).toArray();
@@ -9513,11 +9526,18 @@ adminRouter.get('/cricket/match/:matchId/balls', async (req, res) => {
     try {
         const matchId = safeMatchId(req.params.matchId);
         const balls = await ballsCollection.find({ matchId }).sort({ innings: 1, over: 1, ballInOver: 1 }).toArray();
-        const roster = new Set();
-        balls.forEach(b => { [b.striker, b.nonStriker, b.bowler].forEach(n => { if (n) roster.add(n); }); });
+        // One name per player (by playerKey, as written on the deliveries):
+        // everyone on a delivery, then every squad player of the match — a
+        // player added mid-match is a "correct batsman / bowler" choice
+        // before they have faced or bowled a ball.
+        const roster = new Map();
+        const add = (n) => { const k = playerKey(personName(n)); if (k && !roster.has(k)) roster.set(k, String(n).trim()); };
+        balls.forEach(b => { [b.striker, b.nonStriker, b.bowler].forEach(n => { if (n) add(n); }); });
+        const squads = await matchRosters(matchId).catch(() => null);
+        if (squads) ['A', 'B'].forEach(t => squads[t].players.forEach(p => add(p.name)));
         res.json({
             success: true,
-            roster: [...roster].sort(),
+            roster: [...roster.values()].sort(),
             balls: balls.map(b => ({ ...b, ballId: b._id.toString(), _id: undefined }))
         });
     } catch (err) {
