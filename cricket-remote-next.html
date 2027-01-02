@@ -920,7 +920,12 @@
   .sheet.pm .pms-sub{margin:0 0 8px;font-size:12px;line-height:1.45}
   .sheet.pm .pms-sub .l{display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
   .sheet.pm .pms-balls{margin-bottom:8px}
-  .sheet.pm .pms-balls button{flex-direction:row;gap:6px;min-width:0;height:42px;padding:0 11px 0 7px;font-size:12px}
+  .sheet.pm .pms-balls button{flex:1 0 auto;flex-direction:row;justify-content:center;gap:5px;min-width:0;height:42px;padding:0 9px 0 6px;font-size:12px}
+  /* six balls on a phone: the row scrolls — the picked ball is kept in view (pmChipsInView), and a soft
+     edge says there are more */
+  .pms-balls.more-r{-webkit-mask-image:linear-gradient(to right,#000 calc(100% - 26px),transparent);mask-image:linear-gradient(to right,#000 calc(100% - 26px),transparent)}
+  .pms-balls.more-l{-webkit-mask-image:linear-gradient(to left,#000 calc(100% - 26px),transparent);mask-image:linear-gradient(to left,#000 calc(100% - 26px),transparent)}
+  .pms-balls.more-l.more-r{-webkit-mask-image:linear-gradient(to right,transparent,#000 26px,#000 calc(100% - 26px),transparent);mask-image:linear-gradient(to right,transparent,#000 26px,#000 calc(100% - 26px),transparent)}
   .sheet.pm .pms-read{margin-top:8px;min-height:46px;padding:6px 12px}
   .sheet.pm .pms-read b{font-size:14px}
   .sheet.pm .pms-acts{margin-top:8px}
@@ -2370,7 +2375,7 @@
         + `<span class="l">${bw && bw.type ? esc(bw.type) : 'Bowling type not set (set it on the laptop)'} · ${v.marked || 0} of ${v.total || 0} marked ${esc(v.scope || '')}</span>`
       : 'No ball bowled yet — the pitch is ready for the first one.');
     const chips = q('pms-balls');
-    if(chips) setHtml(chips, list.length > 1 ? list.map(b => `<button type="button" data-pm-ball="${esc(b.id)}" class="${t && b.id === t.id ? 'on' : ''}${b.mark ? ' mk' : ''}" aria-pressed="${!!(t && b.id === t.id)}"><i class="o-${esc(b.outcome)}">${esc(b.glyph)}</i>${esc(b.over)}</button>`).join('') : '');
+    if(chips){ setHtml(chips, list.length > 1 ? list.map(b => `<button type="button" data-pm-ball="${esc(b.id)}" class="${t && b.id === t.id ? 'on' : ''}${b.mark ? ' mk' : ''}" aria-pressed="${!!(t && b.id === t.id)}"><i class="o-${esc(b.outcome)}">${esc(b.glyph)}</i>${esc(b.over)}</button>`).join('') : ''); pmChipsInView(chips, t && t.id); }
     const m = t && t.mark, busy = !!(pmBusy && t && pmBusy.id === t.id);
     const readEl = q('pms-read');
     if(readEl) readEl.innerHTML = busy ? `<div class="r"><b>${esc(pmBusy.text || 'Saving')}</b><span>${esc(pmBusy.sub || '')}</span></div><em class="wait">saving…</em>`
@@ -2551,6 +2556,27 @@
     if(!rc || !pmDockShow(b, rc)){ pmStep.at = 'sheet'; pmSel = b.id; pmOpenStep(b.id); }
     if(P.modal && P.modal.flow) refreshFlow();
   }
+  // the picked ball's chip kept in view (the newest is the last: with six balls on a phone the row
+  // scrolls) — moved only when the pick or the balls change, never against a finger swiping the row
+  function pmChipsInView(row, id){
+    const key = (id || '') + '|' + row.childElementCount + '|' + (row.lastElementChild ? row.lastElementChild.dataset.pmBall : '');
+    if(row.dataset.view !== key){
+      row.dataset.view = key;
+      if(!row._edge){ row._edge = true; row.addEventListener('scroll', () => pmChipsEdge(row), { passive: true }); }
+      const on = row.querySelector('button.on');
+      if(on){
+        const cr = row.getBoundingClientRect(), r = on.getBoundingClientRect();
+        if(r.right > cr.right - 2) row.scrollLeft += r.right - cr.right + 28;
+        else if(r.left < cr.left + 2) row.scrollLeft -= cr.left - r.left + 28;
+      }
+    }
+    pmChipsEdge(row);
+  }
+  function pmChipsEdge(row){
+    const more = row.scrollWidth > row.clientWidth + 1;
+    row.classList.toggle('more-r', more && row.scrollLeft + row.clientWidth < row.scrollWidth - 2);
+    row.classList.toggle('more-l', more && row.scrollLeft > 2);
+  }
   // the sheet, when there is no room above the keys for a pitch that can be aimed at (landscape, a
   // small phone, the score card scrolled up)
   function pmOpenStep(id){
@@ -2597,7 +2623,12 @@
     if(box.style.minHeight !== mh) box.style.minHeight = mh;
   }
   let pmLayRaf = 0;
-  function pmLayoutSoon(){ if(!pmLayRaf) pmLayRaf = requestAnimationFrame(() => { pmLayRaf = 0; pmLayout(); }); }
+  // (the screen changed: the sheet laid out again, and the picked ball's chip brought back into view)
+  function pmLayoutSoon(){ if(!pmLayRaf) pmLayRaf = requestAnimationFrame(() => {
+    pmLayRaf = 0; pmLayout();
+    const row = sheetMode === 'pmap' ? $('pms-balls') : null;
+    if(row){ row.dataset.view = ''; pmChipsInView(row, ''); }
+  }); }
   window.addEventListener('resize', pmLayoutSoon);
   window.addEventListener('orientationchange', pmLayoutSoon);
   if(window.visualViewport) window.visualViewport.addEventListener('resize', pmLayoutSoon);

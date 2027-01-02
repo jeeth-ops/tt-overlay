@@ -219,6 +219,21 @@ function ok(name, cond, info){
   ok('…answered on the laptop: the pitch being marked comes back', !!back);
   await settle();
 
+  // ---------------------------------------------------------------- six balls in the sheet
+  console.log(`\n— six balls to pick from`);
+  const picked = () => Ph.evaluate(() => {
+    const row = document.getElementById('pms-balls'), c = row && row.querySelector('button.on'); if(!c) return null;
+    const cr = row.getBoundingClientRect(), r = c.getBoundingClientRect();
+    return { n: row.children.length, inView: r.left >= cr.left - 0.5 && r.right <= cr.right + 0.5 && r.right <= innerWidth + 0.5, more: row.scrollWidth > row.clientWidth + 1, edge: row.classList.contains('more-l') || row.classList.contains('more-r'), text: c.textContent.trim() };
+  });
+  for(const [w, h] of [[390, 844], [320, 568], [360, 740]]){
+    await Ph.setViewportSize({ width: w, height: h }); await sleep(400);
+    const pk = await picked();
+    ok(`${w}×${h}: the picked ball's chip (${pk && pk.text}) in view among ${pk && pk.n}${pk && pk.more ? ', the row scrolls and its edge shows there are more' : ''}`, !!pk && pk.n === 6 && pk.inView && (!pk.more || pk.edge), pk);
+  }
+  await Ph.setViewportSize({ width: 390, height: 844 }); await sleep(300);
+  await settle();
+
   // ---------------------------------------------------------------- the line, the tab
   console.log(`\n— the line drops, the tab goes away`);
   ppx.kill(); await sleep(200); ppx.drop(2500);
