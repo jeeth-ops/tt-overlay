@@ -55,6 +55,7 @@ button:disabled { cursor: not-allowed; opacity: .38; }
 .banner { margin: 12px 20px 0; padding: 12px 16px; border-radius: 12px; background: rgba(255,159,10,.12); border: 1px solid rgba(255,159,10,.35); color: #ffe2b8; font-weight: 600; }
 .banner.bad { background: rgba(255,69,58,.12); border-color: rgba(255,69,58,.4); color: #ffd1cc; }
 .banner a { color: #fff; }
+.banner-btn { margin: 8px 0 0; display: block; padding: 8px 14px; border: 0; border-radius: 9px; background: #0a84ff; color: #fff; font-weight: 800; cursor: pointer; }
 
 /* layout */
 .wrap { padding: 16px 20px 40px; display: flex; flex-direction: column; gap: 16px; }
@@ -1026,7 +1027,15 @@ input[type=range]:disabled { opacity: .4; }
     b.hidden = true; b.className = 'banner';
     if (S.helperState === 'ok') {
       p.className = 'pill ok'; p.textContent = 'Clipper Helper';
-      if (S.otherMatchOnAir) { b.hidden = false; b.className = 'banner bad'; b.textContent = 'The Clipper Helper on this PC is playing highlights of another match (' + S.hs.session.matchId + '). STOP or RETURN there before using this match.'; }
+      if (S.otherMatchOnAir) {
+        b.hidden = false; b.className = 'banner bad';
+        b.textContent = 'The Clipper Helper on this PC has highlights of another match on air (' + S.hs.session.matchId + '). End them here, or RETURN there, before using this match. ';
+        const x = el('button', 'banner-btn', 'RETURN TO LIVE — end those highlights');
+        x.id = 'b-other-live';
+        x.disabled = S.busy.has('return-live');
+        x.addEventListener('click', () => { if (confirm('End the other match\'s highlights and go back to the live broadcast?')) command('return-live'); });
+        b.appendChild(x);
+      }
     } else if (S.helperState === 'old') {
       p.className = 'pill warn'; p.textContent = 'Clipper Helper: update needed';
       b.hidden = false; b.textContent = S.helperMsg;
