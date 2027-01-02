@@ -27,6 +27,70 @@ locally"; disk kam ho to warning. Is program me hi poora band karna ho to
 Poori detail: `BALL-ARCHIVE.md` (repo root). Naya feature ke liye
 `ClipperHelper.exe` dobara build karna hai (`npm run build`).
 
+## 🎞️ Match Break Highlights — break me isi match ke clips vMix pe
+
+Lunch / Tea / Innings / Drinks / Rain / Match break (ya apna naam) me isi
+match ke pehle wale clips vMix se chalao: opening titles, har clip pe
+player / over / ball ka caption, clips ke beech sting ya "next highlight"
+card, end me "Thank you for watching", phir break card. Music chahe to ON.
+**Live scoring aur score overlay ko ye bilkul nahi chhoota** — ye alag
+"Match Break / Highlights Mode" hai.
+
+**Ek baar (har vMix PC pe):**
+1. `ClipperHelper.exe` **dobara build karo** (`npm install`, `npm run build`)
+   — `breakHighlights.js`, `vmixClient.js`, `break-labels.js`,
+   `break-graphics.html` aur `break-font-BigShoulders-Bold.ttf` isi folder
+   me hone chahiye (build inhe exe ke andar daal deta hai). Agar kisi build
+   me graphics page na aaye to Match Break page laal note dikhata hai — tab
+   dobara build karo, ya `break-graphics.html` aur font ko
+   `ClipperHelper.exe` ke saath wale folder me rakh do (wahin se chal jaata
+   hai).
+2. Clipper Helper **usi PC pe chale jis pe vMix hai** — vMix clips isi PC ki
+   disk se kholta hai aur graphics isi PC ke helper se.
+3. vMix: **Settings → Web Controller → Enable** (port 8088). Password rakha
+   hai to page pe bhar dena (wo sirf is PC ke helper me rehta hai, website
+   pe kabhi nahi jaata).
+4. Cricket Panel me **🎞️ Match Break Highlights** card → **Open Match Break
+   Highlights** (isi match ka page khulta hai).
+5. Page ka section 8: vMix ka address (isi PC pe: `127.0.0.1`, port `8088`)
+   → **Save & test connection** → **Add graphics input to vMix** (vMix me
+   ek hi Web Browser input banta hai: "ASL Highlights Graphics") → ek
+   **khaali overlay channel** chuno (default 4; busy channel page bata deta
+   hai) → **Live camera input** chuno (RETURN TO LIVE isi pe cut karta hai)
+   → break graphics: AllSportsLive break card ya apna vMix input.
+
+**Break ke time:**
+1. **Activate Match Break Mode** → break type chuno.
+2. Clips tick karo (Six / Four / Wicket / Other, team, innings, player
+   search) → **Add selected** → drag ya ↑ ↓ se order → **Get clips ready
+   on this PC**. Jo clip isi PC ne kaata tha wahi file chalti hai (dobara
+   download nahi hoti); jo sirf website pe hai wo **ek baar**
+   `Clips\_Highlights-Cache\` me aati hai.
+3. **Preview** sirf is screen pe chalta hai — vMix ko kuch nahi jaata.
+4. **PLAY HIGHLIGHTS** (jab tak vMix graphics page nahi dikha raha, PLAY
+   kuch bhi on air nahi karta — vMix me "ASL Highlights Graphics" pe
+   right-click → **Reload**, phir dobara PLAY). Phir PAUSE / RESUME / NEXT / PREVIOUS / REPLAY /
+   SKIP / STOP. **RETURN TO MATCH BREAK GRAPHICS** break card pe le jaata
+   hai; **RETURN TO LIVE BROADCAST** live camera pe cut karta hai, overlay
+   khaali karta hai, highlights ke saare inputs vMix se hata deta hai. Live
+   match ki video apne aap restart nahi hoti.
+
+**Music:** sirf wahi track jiska AllSportsLive ke paas broadcast licence ya
+permission hai — upload pe ye tick karna zaroori hai. Track isi PC pe
+`Highlights-Music\` me rehta hai. Ek playlist me ek track, volume aur fade
+in / out; clip ki apni awaaz chal rahi ho to music 45% pe neeche rehta hai
+(kabhi full volume nahi).
+
+**vMix me kya banta hai:** "ASL HL 01 · …" jaise clip inputs (ek waqt me
+zyada se zyada 3), "ASL HL Music · …", aur graphics input. Score overlay,
+baaki overlays aur tumhare apne inputs ko haath nahi lagta. vMix ka network
+gaya to playout ruk ke intezaar karta hai aur vMix aate hi wahi clip aage
+chalata hai. Jo clip chal nahi sakti wo wajah ke saath skip hoti hai, baaki
+playlist chalti rehti hai.
+
+Is PC pe files: `highlights-settings.json`, `highlights-session.json`,
+`Highlights-Music\` (exe ke saath), `Clips\_Highlights-Cache\`.
+
 ## 🆕 Panel se Start / Stop (koi kaali window nahi)
 
 Ab `ClipperHelper.exe` ko double-click karke kaali window khuli rakhne ki

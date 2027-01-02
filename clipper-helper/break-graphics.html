@@ -1,0 +1,630 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=1920, height=1080">
+<title>AllSportsLive · Match Break Highlights graphics</title>
+<!--
+  🎞️ The Match Break Highlights graphics: a vMix Web Browser input
+  (1920 × 1080, transparent) on its own overlay channel.
+
+  The Clipper Helper drives it (Server-Sent Events from /highlights/events)
+  and it only ever DRAWS what it is told: every word was worked out by the
+  helper from the clip's own metadata. It reports back one thing: the
+  moment a full-screen graphic fully covers the picture, so the helper
+  cuts vMix underneath it and the audience never sees a black frame.
+
+  The Match Break page loads the same file with ?preview=1 for the
+  operator's PREVIEW ONLY player and drives it with postMessage.
+
+  Animations are transform / opacity only (vMix's browser renders without
+  a GPU), nothing is loaded from the internet (the vMix PC may be offline),
+  and the clip caption stays clear of the score bar at the bottom.
+-->
+<style>
+@font-face { font-family: 'ASL Display'; src: url('fonts/BigShoulders-Bold.ttf') format('truetype'); font-weight: 700; font-display: block; }
+:root {
+  --navy: #071c40; --navy-2: #0a2656; --navy-3: #041129; --blue: #0b3d91; --blue-2: #1a5bb8;
+  --gold: #f5c518; --gold-2: #f0b429;
+  --k-six: #f0b429; --k-four: #22a35a; --k-wicket: #d3253a; --k-extra: #1a5bb8; --k-highlight: #ff7a1a;
+  --display: 'ASL Display', Impact, 'Arial Narrow', sans-serif;
+  --ui: 'Segoe UI', 'Inter', 'Helvetica Neue', Arial, sans-serif;
+}
+* { box-sizing: border-box; margin: 0; padding: 0; }
+html, body { width: 100%; height: 100%; background: transparent; overflow: hidden; }
+#stage { position: absolute; left: 0; top: 0; width: 1920px; height: 1080px; transform-origin: 0 0; overflow: hidden;
+  font-family: var(--ui); color: #fff; -webkit-font-smoothing: antialiased; text-rendering: optimizeLegibility; }
+
+/* ---------------------------------------------------------- the cover */
+/* Three skewed bands sweep across: gold, blue, then navy, which fills the frame. */
+#cover { position: absolute; left: 0; top: 0; width: 1920px; height: 1080px; overflow: hidden; pointer-events: none; }
+.band { position: absolute; top: -80px; height: 1240px; left: -340px; width: 2600px; will-change: transform;
+  transform: translate3d(-2900px, 0, 0) skewX(-14deg); }
+.band.b1 { background: linear-gradient(180deg, #ffd84a, var(--gold-2)); }
+.band.b2 { background: linear-gradient(180deg, var(--blue-2), var(--blue)); }
+.band.b3 {
+  background:
+    repeating-linear-gradient(90deg, rgba(245,197,24,0) 0 118px, rgba(245,197,24,.055) 118px 121px),
+    radial-gradient(ellipse 60% 55% at 56% 42%, #123a7c 0%, rgba(18,58,124,0) 70%),
+    linear-gradient(180deg, var(--navy-2) 0%, var(--navy) 55%, var(--navy-3) 100%);
+}
+
+/* ---------------------------------------------------------- full-screen cards */
+.card { position: absolute; left: 0; top: 0; width: 1920px; height: 1080px; display: flex; flex-direction: column;
+  align-items: center; justify-content: center; text-align: center; opacity: 0; visibility: hidden; }
+.card.on { opacity: 1; visibility: visible; }
+.ln { opacity: 0; transform: translate3d(0, 26px, 0); will-change: transform, opacity; }
+.card.on .ln { opacity: 1; transform: none; }
+.card.off .ln { opacity: 0; transform: translate3d(0, -14px, 0); transition: opacity 180ms ease-in, transform 180ms ease-in !important; transition-delay: 0ms !important; }
+
+.eyebrow { font-family: var(--ui); font-weight: 700; font-size: 30px; letter-spacing: 11px; text-transform: uppercase; color: var(--gold); padding-left: 11px; }
+.mega { font-family: var(--display); font-weight: 700; font-size: 196px; line-height: .92; letter-spacing: 3px; text-transform: uppercase; color: #fff; white-space: nowrap; }
+.rule { width: 190px; height: 8px; border-radius: 8px; background: var(--gold); margin: 30px 0 38px; }
+.rule.sm { width: 120px; height: 6px; margin: 22px 0 26px; }
+.tour { font-family: var(--display); font-size: 54px; letter-spacing: 3px; color: var(--gold); text-transform: uppercase; white-space: nowrap; margin-top: 40px; }
+.details { font-family: var(--ui); font-weight: 600; font-size: 29px; letter-spacing: 2px; color: rgba(255,255,255,.74); text-transform: uppercase; white-space: nowrap; margin-top: 14px; }
+
+.teams { display: flex; align-items: center; justify-content: center; gap: 44px; }
+.team { display: flex; align-items: center; gap: 30px; }
+.team.b { flex-direction: row-reverse; }
+.tname { font-family: var(--display); font-size: 86px; line-height: 1; letter-spacing: 2px; text-transform: uppercase; white-space: nowrap; max-width: 620px; overflow: hidden; text-overflow: ellipsis; }
+.vs { width: 96px; height: 96px; border-radius: 50%; background: var(--gold); color: var(--navy); font-family: var(--display); font-size: 44px;
+  display: flex; align-items: center; justify-content: center; flex: 0 0 auto; }
+.logo { width: 150px; height: 150px; flex: 0 0 auto; display: flex; align-items: center; justify-content: center; position: relative; }
+.logo img { max-width: 100%; max-height: 100%; object-fit: contain; display: block; }
+.logo.circle { border-radius: 50%; overflow: hidden; background: #fff; }
+.logo.circle img { width: 100%; height: 100%; object-fit: cover; max-width: none; max-height: none; }
+.logo.init { border-radius: 50%; background: var(--blue); border: 5px solid rgba(255,255,255,.9); font-family: var(--display); font-size: 56px; color: #fff; letter-spacing: 1px; }
+.tbar { height: 7px; border-radius: 7px; margin-top: 14px; width: 100%; background: var(--gold); }
+
+/* opening */
+#sc-opening .eyebrow { margin-bottom: 26px; }
+#sc-opening .teams { margin-top: 4px; }
+
+/* sting: the AllSportsLive mark on the navy band */
+#sc-sting .mark { font-family: var(--display); font-size: 92px; letter-spacing: 6px; color: #fff; text-transform: uppercase; }
+#sc-sting .mark b { color: var(--gold); font-weight: 700; }
+#sc-sting .sub { font-family: var(--ui); font-weight: 700; font-size: 24px; letter-spacing: 12px; color: rgba(255,255,255,.7); margin-top: 18px; padding-left: 12px; text-transform: uppercase; }
+
+/* next highlight */
+.kind { display: inline-flex; align-items: center; justify-content: center; height: 118px; padding: 0 46px; border-radius: 18px;
+  font-family: var(--display); font-size: 92px; letter-spacing: 3px; color: #fff; background: var(--k-highlight); white-space: nowrap; }
+.kind.six { background: var(--k-six); color: #101a33; }
+.kind.four { background: var(--k-four); }
+.kind.wicket { background: var(--k-wicket); }
+.kind.extra { background: var(--k-extra); }
+#sc-intro .eyebrow { margin-bottom: 34px; }
+#sc-intro .who { font-family: var(--display); font-size: 150px; line-height: .95; letter-spacing: 2px; text-transform: uppercase; margin-top: 34px; white-space: nowrap; max-width: 1640px; overflow: hidden; text-overflow: ellipsis; }
+#sc-intro .what { font-family: var(--ui); font-weight: 600; font-size: 40px; color: rgba(255,255,255,.86); margin-top: 18px; white-space: nowrap; max-width: 1640px; overflow: hidden; text-overflow: ellipsis; }
+#sc-intro .when { font-family: var(--display); font-size: 48px; letter-spacing: 4px; color: var(--gold); margin-top: 22px; white-space: nowrap; }
+#sc-intro .side { display: flex; align-items: center; gap: 18px; margin-top: 34px; font-family: var(--ui); font-weight: 700; font-size: 28px; letter-spacing: 4px; text-transform: uppercase; color: rgba(255,255,255,.8); }
+#sc-intro .side .logo { width: 64px; height: 64px; }
+#sc-intro .side .logo.init { font-size: 26px; border-width: 3px; }
+
+/* ending */
+#sc-ending .eyebrow { font-size: 34px; letter-spacing: 13px; }
+#sc-ending .brand { font-family: var(--display); font-size: 214px; line-height: .9; letter-spacing: 5px; margin-top: 30px; }
+#sc-ending .brand b { color: var(--gold); font-weight: 700; }
+#sc-ending .hl { font-family: var(--display); font-size: 62px; letter-spacing: 16px; padding-left: 16px; color: rgba(255,255,255,.9); margin-top: 20px; }
+#sc-ending .fixture { font-family: var(--ui); font-weight: 600; font-size: 29px; letter-spacing: 3px; color: rgba(255,255,255,.66); text-transform: uppercase; margin-top: 46px; white-space: nowrap; }
+
+/* match break */
+.pill { display: inline-flex; align-items: center; height: 96px; padding: 0 54px; border-radius: 96px; background: var(--gold); color: var(--navy);
+  font-family: var(--display); font-size: 66px; letter-spacing: 5px; white-space: nowrap; }
+#sc-break .board { display: flex; align-items: flex-start; justify-content: center; gap: 110px; margin-top: 64px; }
+#sc-break .side { width: 640px; display: flex; flex-direction: column; align-items: center; }
+#sc-break .logo { width: 176px; height: 176px; }
+#sc-break .logo.init { font-size: 64px; }
+#sc-break .tname { font-size: 74px; margin-top: 26px; max-width: 640px; }
+#sc-break .tbar { width: 160px; }
+#sc-break .score { font-family: var(--display); font-size: 112px; line-height: 1; margin-top: 26px; white-space: nowrap; }
+#sc-break .score small { font-family: var(--ui); font-weight: 600; font-size: 34px; color: rgba(255,255,255,.72); margin-left: 14px; letter-spacing: 1px; }
+#sc-break .score.dim { font-family: var(--ui); font-weight: 600; font-size: 36px; color: rgba(255,255,255,.62); letter-spacing: 3px; text-transform: uppercase; margin-top: 44px; }
+#sc-break .mid { font-family: var(--display); font-size: 52px; color: rgba(255,255,255,.4); margin-top: 130px; }
+#sc-break .status { font-family: var(--ui); font-weight: 700; font-size: 38px; letter-spacing: 1px; color: #fff; margin-top: 54px; white-space: nowrap; max-width: 1700px; overflow: hidden; text-overflow: ellipsis; }
+#sc-break .tour { margin-top: 30px; font-size: 44px; }
+
+/* ---------------------------------------------------------- clip caption (lower third) */
+/* Sits above the score bar's band (the bottom ~150 px stays clear). */
+#lt { position: absolute; left: 96px; bottom: 196px; height: 122px; display: flex; align-items: stretch; pointer-events: none; }
+#lt .lt-badge { display: flex; align-items: center; justify-content: center; min-width: 200px; padding: 0 34px; border-radius: 16px 0 0 16px;
+  font-family: var(--display); font-size: 70px; letter-spacing: 2px; white-space: nowrap; color: #fff; background: var(--k-highlight);
+  opacity: 0; transform: translate3d(-36px, 0, 0); will-change: transform, opacity; transition: opacity 200ms ease-in 240ms, transform 240ms ease-in 220ms; }
+#lt.six .lt-badge { background: var(--k-six); color: #101a33; }
+#lt.four .lt-badge { background: var(--k-four); }
+#lt.wicket .lt-badge { background: var(--k-wicket); }
+#lt.extra .lt-badge { background: var(--k-extra); }
+#lt .lt-bar { position: relative; display: flex; align-items: center; gap: 30px; min-width: 520px; max-width: 1180px; padding: 0 40px 6px 38px;
+  border-radius: 0 16px 16px 0; background: linear-gradient(180deg, rgba(12,40,88,.97), rgba(7,28,64,.97)); overflow: hidden;
+  transform: scaleX(0); transform-origin: 0 50%; will-change: transform; transition: transform 260ms cubic-bezier(.5,0,.75,0) 90ms; }
+#lt .lt-bar::after { content: ''; position: absolute; left: 0; right: 0; bottom: 0; height: 6px; background: var(--team, var(--gold)); }
+#lt .lt-text { display: flex; flex-direction: column; justify-content: center; min-width: 0; opacity: 0; transform: translate3d(0, 10px, 0);
+  will-change: transform, opacity; transition: opacity 140ms ease-in, transform 140ms ease-in; }
+#lt .lt-name { font-family: var(--display); font-size: 62px; line-height: 1; letter-spacing: 1px; text-transform: uppercase; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 860px; }
+#lt .lt-sub { font-family: var(--ui); font-weight: 600; font-size: 27px; line-height: 1.2; margin-top: 8px; color: rgba(255,255,255,.86); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 860px; }
+#lt .lt-sub b { font-weight: 700; color: var(--gold); letter-spacing: 1px; }
+#lt .lt-team { display: flex; flex-direction: column; align-items: center; gap: 6px; opacity: 0; transition: opacity 140ms ease-in; }
+#lt .lt-team .logo { width: 70px; height: 70px; }
+#lt .lt-team .logo.init { font-size: 28px; border-width: 3px; }
+#lt .lt-team span { font-family: var(--ui); font-weight: 800; font-size: 19px; letter-spacing: 3px; color: rgba(255,255,255,.8); }
+#lt.on .lt-badge { opacity: 1; transform: none; transition: opacity 200ms ease-out, transform 300ms cubic-bezier(.2,.8,.2,1); }
+#lt.on .lt-bar { transform: scaleX(1); transition: transform 380ms cubic-bezier(.2,.8,.2,1) 80ms; }
+#lt.on .lt-text, #lt.on .lt-team { opacity: 1; transform: none; transition: opacity 260ms ease-out 330ms, transform 320ms cubic-bezier(.2,.8,.2,1) 330ms; }
+#lt.solo .lt-badge { border-radius: 16px; }
+#lt.solo .lt-bar { display: none; }
+
+/* ---------------------------------------------------------- corner tag */
+#tag { position: absolute; left: 96px; top: 62px; height: 54px; display: flex; align-items: center; border-radius: 10px; overflow: hidden;
+  background: rgba(7,28,64,.92); opacity: 0; transform: translate3d(0, -14px, 0); will-change: transform, opacity; transition: opacity 220ms ease-in, transform 220ms ease-in; }
+#tag.on { opacity: 1; transform: none; transition: opacity 300ms ease-out, transform 340ms cubic-bezier(.2,.8,.2,1); }
+#tag i { width: 54px; height: 54px; background: var(--gold); display: flex; align-items: center; justify-content: center; }
+#tag i::before { content: ''; width: 0; height: 0; border-left: 17px solid var(--navy); border-top: 11px solid transparent; border-bottom: 11px solid transparent; margin-left: 5px; }
+#tag span { font-family: var(--display); font-size: 31px; letter-spacing: 4px; padding: 0 22px 0 18px; white-space: nowrap; }
+
+/* no animation at all (a page that reloads mid-show comes straight back) */
+.instant, .instant * { transition: none !important; }
+</style>
+</head>
+<body>
+<div id="stage">
+  <div id="cover"><div class="band b1"></div><div class="band b2"></div><div class="band b3"></div></div>
+
+  <section class="card" id="sc-sting">
+    <div class="ln mark">ALLSPORTS<b>LIVE</b></div>
+    <div class="ln sub" data-f="headline">MATCH HIGHLIGHTS</div>
+  </section>
+
+  <section class="card" id="sc-opening">
+    <div class="ln eyebrow">AllSportsLive presents</div>
+    <div class="ln mega" data-f="headline">MATCH HIGHLIGHTS</div>
+    <div class="ln rule"></div>
+    <div class="ln teams" data-f="teams"></div>
+    <div class="ln tour" data-f="tournament"></div>
+    <div class="ln details" data-f="details"></div>
+  </section>
+
+  <section class="card" id="sc-intro">
+    <div class="ln eyebrow">Next highlight</div>
+    <div class="ln"><span class="kind" data-f="kind"></span></div>
+    <div class="ln who" data-f="name"></div>
+    <div class="ln what" data-f="detail"></div>
+    <div class="ln when" data-f="over"></div>
+    <div class="ln side" data-f="side"></div>
+  </section>
+
+  <section class="card" id="sc-ending">
+    <div class="ln eyebrow">Thank you for watching</div>
+    <div class="ln brand">ALLSPORTS<b>LIVE</b></div>
+    <div class="ln hl" data-f="headline">MATCH HIGHLIGHTS</div>
+    <div class="ln fixture" data-f="fixture"></div>
+  </section>
+
+  <section class="card" id="sc-break">
+    <div class="ln"><span class="pill" data-f="breakTitle">MATCH BREAK</span></div>
+    <div class="ln board" data-f="board"></div>
+    <div class="ln status" data-f="status"></div>
+    <div class="ln tour" data-f="tournament"></div>
+  </section>
+
+  <div id="lt"><div class="lt-badge" data-f="headline"></div><div class="lt-bar"><div class="lt-text"><div class="lt-name" data-f="name"></div><div class="lt-sub" data-f="sub"></div></div><div class="lt-team" data-f="team"></div></div></div>
+  <div id="tag"><i></i><span data-f="headline">MATCH HIGHLIGHTS</span></div>
+</div>
+
+<script>
+(function () {
+  'use strict';
+  var PREVIEW = /[?&]preview=1(&|$)/.test(location.search);
+  var FULL = { opening: 1, sting: 1, intro: 1, ending: 1, break: 1 };
+  var COVER = { sting: 400, intro: 480, opening: 720, ending: 720, break: 720 }; // the helper sends its own; these are the fallback
+  var LT_DELAY_AFTER_CUT = 450, LT_DELAY_AFTER_REVEAL = 180, LT_HOLD = 5600;
+
+  var stage = document.getElementById('stage');
+  function fit() {
+    var s = Math.min(window.innerWidth / 1920, window.innerHeight / 1080) || 1;
+    stage.style.transform = Math.abs(s - 1) < 0.001 ? '' : 'scale(' + s + ')';
+  }
+  window.addEventListener('resize', fit);
+  fit();
+
+  var $ = function (id) { return document.getElementById(id); };
+  var bands = [].slice.call(document.querySelectorAll('.band'));
+  var cards = { opening: $('sc-opening'), sting: $('sc-sting'), intro: $('sc-intro'), ending: $('sc-ending'), break: $('sc-break') };
+  var lt = $('lt'), tag = $('tag');
+
+  var M = { match: { teams: { A: {}, B: {} } }, breakTitle: 'MATCH BREAK', graphics: { headline: 'MATCH HIGHLIGHTS' } };
+  var cur = { seq: -1, scene: 'clear', full: false, msg: null };
+  var timers = [];
+  function later(ms, fn) { var t = setTimeout(fn, Math.max(0, ms)); timers.push(t); return t; }
+  function clearTimers() { for (var i = 0; i < timers.length; i++) clearTimeout(timers[i]); timers = []; }
+
+  // ------------------------------------------------------------ small DOM helpers (text only, never HTML from data)
+  function el(tag, cls, text) { var e = document.createElement(tag); if (cls) e.className = cls; if (text != null) e.textContent = text; return e; }
+  function field(root, name) { return root.querySelector('[data-f="' + name + '"]'); }
+  function setText(root, name, text) {
+    var f = field(root, name);
+    if (!f) return;
+    f.textContent = text || '';
+    var row = f.classList.contains('ln') ? f : f.parentNode.classList && f.parentNode.classList.contains('ln') ? f.parentNode : null;
+    if (row) row.style.display = text ? '' : 'none';
+  }
+  function show(node, yes) { node.style.display = yes ? '' : 'none'; }
+  function up(s) { return String(s || '').toUpperCase(); }
+  // a long name shrinks to fit its box instead of running off the frame
+  // (measured with a Range: scrollWidth rounds, and a text only 0.4 px too
+  // wide still loses its last letters to the ellipsis)
+  function overflowing(node) {
+    var box = node.getBoundingClientRect().width;
+    node.style.textOverflow = 'clip';
+    var r = document.createRange();
+    r.selectNodeContents(node);
+    var w = r.getBoundingClientRect().width;
+    node.style.textOverflow = '';
+    return w > box + 0.25 || node.scrollWidth > node.clientWidth;
+  }
+  function fitText(node, minPx) {
+    if (!node || !node.offsetParent) return;
+    node.style.fontSize = '';
+    var size = parseFloat(window.getComputedStyle(node).fontSize) || 60;
+    var guard = 0;
+    while (overflowing(node) && size > minPx && guard++ < 60) { size -= 2; node.style.fontSize = size + 'px'; }
+  }
+  function team(k) { return (M.match && M.match.teams && M.match.teams[k]) || {}; }
+  function teamName(k) { var t = team(k); return t.name || t.short || (k === 'A' ? 'Team A' : 'Team B'); }
+  function initials(t) {
+    if (t.short) return up(t.short).slice(0, 4);
+    var w = String(t.name || '').split(/\s+/).filter(Boolean);
+    return up(w.length > 1 ? w[0][0] + w[1][0] : (w[0] || '?').slice(0, 3));
+  }
+  function logoNode(k) {
+    var t = team(k);
+    var box = el('div', 'logo');
+    if (t.logo) {
+      if (t.logoStyle === 'circle') { box.className = 'logo circle'; if (t.logoBg) box.style.background = t.logoBg; }
+      var img = el('img');
+      img.alt = '';
+      img.onerror = function () { box.className = 'logo init'; box.textContent = initials(t); if (t.color) box.style.background = t.color; };
+      img.src = t.logo;
+      box.appendChild(img);
+    } else {
+      box.className = 'logo init';
+      box.textContent = initials(t);
+      if (t.color) box.style.background = t.color;
+    }
+    return box;
+  }
+  function teamColor(k) { var c = team(k).color; return /^#[0-9a-f]{3,8}$/i.test(c || '') ? c : ''; }
+  function fixtureLine() {
+    var a = team('A'), b = team('B');
+    if (!a.name && !b.name && !a.short && !b.short) return '';
+    return up(teamName('A')) + '  VS  ' + up(teamName('B'));
+  }
+  function headline() { return up((M.graphics && M.graphics.headline) || 'MATCH HIGHLIGHTS'); }
+
+  // ------------------------------------------------------------ filling each card (only what the helper sent)
+  function fillOpening(msg) {
+    var c = cards.opening;
+    setText(c, 'headline', up(msg.headline || headline()));
+    var teams = field(c, 'teams');
+    teams.innerHTML = '';
+    var a = team('A'), b = team('B');
+    if (a.name || b.name || a.short || b.short) {
+      ['A', 'B'].forEach(function (k, i) {
+        var side = el('div', 'team ' + (k === 'A' ? 'a' : 'b'));
+        side.appendChild(logoNode(k));
+        var wrap = el('div');
+        wrap.appendChild(el('div', 'tname', teamName(k)));
+        var bar = el('div', 'tbar'); var col = teamColor(k); if (col) bar.style.background = col;
+        wrap.appendChild(bar);
+        side.appendChild(wrap);
+        teams.appendChild(side);
+        if (i === 0) teams.appendChild(el('div', 'vs', 'VS'));
+      });
+      teams.style.display = '';
+    } else teams.style.display = 'none';
+    setText(c, 'tournament', up(M.match.tournament));
+    setText(c, 'details', up(M.match.details || [M.match.title, M.match.venue, M.match.format].filter(Boolean).join('  ·  ')));
+  }
+  function fillSting() { setText(cards.sting, 'headline', headline()); }
+  function fillIntro(item) {
+    var c = cards.intro;
+    item = item || {};
+    var k = field(c, 'kind');
+    k.className = 'kind ' + (item.kind || 'highlight');
+    k.textContent = item.headline || 'HIGHLIGHT';
+    setText(c, 'name', item.name || '');
+    setText(c, 'detail', item.detail || '');
+    setText(c, 'over', [item.over, item.innings].filter(Boolean).join('  ·  '));
+    var side = field(c, 'side');
+    side.innerHTML = '';
+    if (item.teamKey && (team(item.teamKey).name || team(item.teamKey).short)) {
+      side.appendChild(logoNode(item.teamKey));
+      side.appendChild(el('span', '', teamName(item.teamKey)));
+      side.style.display = '';
+    } else side.style.display = 'none';
+  }
+  function fillEnding() {
+    var c = cards.ending;
+    setText(c, 'headline', headline());
+    setText(c, 'fixture', [fixtureLine(), up(M.match.tournament)].filter(Boolean).join('   ·   '));
+  }
+  function fillBreak() {
+    var c = cards.break;
+    setText(c, 'breakTitle', up(M.breakTitle || 'MATCH BREAK'));
+    var board = field(c, 'board');
+    board.innerHTML = '';
+    var a = team('A'), b = team('B');
+    var lines = (M.match && M.match.scoreLines) || [];
+    if (a.name || b.name || a.short || b.short) {
+      ['A', 'B'].forEach(function (k, i) {
+        var side = el('div', 'side');
+        side.appendChild(logoNode(k));
+        side.appendChild(el('div', 'tname', teamName(k)));
+        var bar = el('div', 'tbar'); var col = teamColor(k); if (col) bar.style.background = col;
+        side.appendChild(bar);
+        var mine = lines.filter(function (l) { return l && l.team === k; });
+        if (mine.length) {
+          mine.forEach(function (l) {
+            if (l.score) {
+              var s = el('div', 'score', l.score);
+              if (l.overs) s.appendChild(el('small', '', l.overs));
+              side.appendChild(s);
+            } else if (l.text) side.appendChild(el('div', 'score dim', l.text));
+          });
+        }
+        board.appendChild(side);
+        if (i === 0) board.appendChild(el('div', 'mid', 'VS'));
+      });
+      board.style.display = '';
+    } else board.style.display = 'none';
+    setText(c, 'status', M.match.status || '');
+    setText(c, 'tournament', [up(M.match.tournament), up(M.match.venue)].filter(Boolean).join('   ·   '));
+  }
+  function fillLowerThird(item) {
+    lt.className = item.kind || 'highlight';
+    field(lt, 'headline').textContent = item.headline || 'HIGHLIGHT';
+    var hasName = !!item.name;
+    field(lt, 'name').textContent = item.name || '';
+    var sub = field(lt, 'sub');
+    sub.innerHTML = '';
+    if (item.detail) sub.appendChild(document.createTextNode(item.detail));
+    if (item.over) { if (item.detail) sub.appendChild(document.createTextNode('   ·   ')); sub.appendChild(el('b', '', item.over)); }
+    show(field(lt, 'name'), hasName);
+    show(sub, !!(item.detail || item.over));
+    var tm = field(lt, 'team');
+    tm.innerHTML = '';
+    if (item.teamKey && (team(item.teamKey).name || team(item.teamKey).short)) {
+      tm.appendChild(logoNode(item.teamKey));
+      tm.appendChild(el('span', '', up(team(item.teamKey).short || teamName(item.teamKey)).slice(0, 6)));
+      tm.style.display = '';
+    } else tm.style.display = 'none';
+    var col = item.teamKey ? teamColor(item.teamKey) : '';
+    lt.style.setProperty('--team', col || 'var(--gold)');
+    if (!hasName && !item.detail && !item.over) lt.className += ' solo';
+  }
+
+  // ------------------------------------------------------------ the cover
+  var coverState = 'out';
+  var coverFull = false, coverFullTimer = null, coverFullAt = 0; // true once the picture is fully covered (and when it will be)
+  function coverIn(ms, instant) {
+    ms = ms || 450;
+    clearTimeout(coverFullTimer);
+    if (instant) { coverFull = true; coverFullAt = Date.now(); }
+    else if (!(coverState === 'in' && coverFull)) { coverFull = false; coverFullAt = Date.now() + ms; coverFullTimer = setTimeout(function () { if (coverState === 'in') coverFull = true; }, ms); }
+    var d = [0, 0.09, 0.2]; // gold leads, navy lands last and fills the frame
+    bands.forEach(function (b, i) {
+      var dur = Math.round(ms * (1 - d[i]));
+      b.style.transition = instant ? 'none' : 'transform ' + dur + 'ms cubic-bezier(.62,.02,.28,1) ' + Math.round(ms * d[i]) + 'ms';
+      if (coverState === 'out' && !instant) { b.style.transition = 'none'; b.style.transform = 'translate3d(-2900px,0,0) skewX(-14deg)'; b.getBoundingClientRect(); b.style.transition = 'transform ' + dur + 'ms cubic-bezier(.62,.02,.28,1) ' + Math.round(ms * d[i]) + 'ms'; }
+      b.style.transform = 'translate3d(0,0,0) skewX(-14deg)';
+    });
+    coverState = 'in';
+  }
+  function coverOut(ms, instant) {
+    if (coverState === 'out') return;
+    ms = ms || 700;
+    clearTimeout(coverFullTimer);
+    coverFull = false;
+    var d = [0.22, 0.1, 0]; // navy leaves first, gold trails
+    bands.forEach(function (b, i) {
+      var dur = Math.round(ms * (1 - d[i]));
+      b.style.transition = instant ? 'none' : 'transform ' + dur + 'ms cubic-bezier(.62,.02,.28,1) ' + Math.round(ms * d[i]) + 'ms';
+      b.style.transform = 'translate3d(2900px,0,0) skewX(-14deg)';
+    });
+    coverState = 'out';
+  }
+
+  function staggerIn(card, instant, gap) {
+    var rows = card.querySelectorAll('.ln');
+    for (var i = 0; i < rows.length; i++) rows[i].style.transition = instant ? 'none' : 'opacity 420ms ease-out ' + (i * (gap || 80)) + 'ms, transform 520ms cubic-bezier(.2,.8,.2,1) ' + (i * (gap || 80)) + 'ms';
+    card.classList.remove('off');
+    card.classList.add('on');
+  }
+  function hideCards(instant, except) {
+    for (var k in cards) {
+      if (!cards.hasOwnProperty(k) || k === except) continue;
+      var c = cards[k];
+      if (!c.classList.contains('on')) continue;
+      if (instant) { c.classList.remove('on', 'off'); continue; }
+      c.classList.add('off');
+      (function (node) { setTimeout(function () { if (node.classList.contains('off')) node.classList.remove('on', 'off'); }, 200); })(c);
+    }
+  }
+  function fitCard(name) {
+    var c = cards[name];
+    var nodes = c.querySelectorAll('.mega, .tname, .who, .tour, .details, .fixture, .status, .what');
+    for (var i = 0; i < nodes.length; i++) fitText(nodes[i], 24);
+  }
+  function showCard(name, msg, instant) {
+    if (name === 'opening') fillOpening(msg);
+    else if (name === 'sting') fillSting();
+    else if (name === 'intro') fillIntro(msg.next);
+    else if (name === 'ending') fillEnding();
+    else if (name === 'break') fillBreak();
+    hideCards(instant, name);
+    var c = cards[name];
+    var was = c.classList.contains('on') && !c.classList.contains('off');
+    c.classList.add('instant');
+    c.classList.remove('on', 'off');
+    c.getBoundingClientRect();
+    c.classList.remove('instant');
+    // measure while visible so long names shrink to fit
+    c.style.visibility = 'hidden'; c.style.opacity = '1'; c.classList.add('on'); fitCard(name); c.classList.remove('on'); c.style.visibility = ''; c.style.opacity = '';
+    c.getBoundingClientRect();
+    staggerIn(c, instant || was, name === 'sting' ? 40 : 80);
+  }
+
+  // ------------------------------------------------------------ caption + tag
+  var ltTimer = null;
+  function ltIn(instant) {
+    if (instant) { lt.classList.add('instant'); lt.classList.add('on'); lt.getBoundingClientRect(); lt.classList.remove('instant'); }
+    else lt.classList.add('on');
+    fitText(field(lt, 'name'), 34);
+  }
+  function ltOut(instant) {
+    if (instant) { lt.classList.add('instant'); lt.classList.remove('on'); lt.getBoundingClientRect(); lt.classList.remove('instant'); }
+    else lt.classList.remove('on');
+  }
+  function tagSet(on, instant) {
+    field(tag, 'headline').textContent = headline();
+    if (instant) { tag.classList.add('instant'); tag.classList.toggle('on', !!on); tag.getBoundingClientRect(); tag.classList.remove('instant'); }
+    else tag.classList.toggle('on', !!on);
+  }
+
+  // ------------------------------------------------------------ scenes
+  function onScene(msg) {
+    if (!msg || typeof msg.seq !== 'number') return;
+    if (msg.seq === cur.seq && !msg.update) return; // already showing it
+    var name = msg.scene;
+    var instant = !!msg.resync;
+    var isFull = !!FULL[name];
+
+    if (msg.update && name === cur.scene && name === 'intro') { // same card, the next clip changed while it waited
+      fillIntro(msg.next); fitCard('intro');
+      cur.seq = msg.seq; cur.msg = msg;
+      return;
+    }
+    clearTimers();
+
+    if (isFull) {
+      var coverMs = msg.coverMs || COVER[name] || 450;
+      ltOut(instant);
+      tagSet(false, instant);
+      if (cur.full && coverState === 'in') {
+        // the picture is covered already (or nearly): only the words change
+        hideCards(instant, name);
+        later(instant ? 0 : 190, function () { showCard(name, msg, instant); });
+        if (coverFull || instant) ack(msg.seq);
+        else later(Math.max(0, coverFullAt - Date.now()), function () { ack(msg.seq); });
+      } else {
+        hideCards(true);
+        coverIn(coverMs, instant);
+        if (instant) { showCard(name, msg, true); ack(msg.seq); }
+        else {
+          later(coverMs, function () { ack(msg.seq); });
+          later(Math.round(coverMs * 0.82), function () { showCard(name, msg, false); });
+        }
+      }
+    } else {
+      var revealMs = msg.revealMs || 700;
+      var wasCovered = cur.full || coverState === 'in';
+      if (wasCovered) {
+        hideCards(instant);
+        if (instant) coverOut(0, true);
+        else later(120, function () { coverOut(revealMs, false); });
+      }
+      if (name === 'clip') {
+        var since = msg.at ? Date.now() - msg.at : 0;
+        var delay = wasCovered ? 120 + revealMs + LT_DELAY_AFTER_REVEAL : LT_DELAY_AFTER_CUT;
+        var tagOn = msg.cornerTag !== false;
+        if (instant) tagSet(tagOn, true);
+        else later(wasCovered ? 120 + revealMs : 300, function () { tagSet(tagOn, false); });
+        ltOut(instant);
+        if (msg.item) {
+          fillLowerThird(msg.item);
+          if (instant) {
+            // back mid-show: the caption only if it would still be up
+            var left = delay + LT_HOLD - since;
+            if (since >= delay && left > 600) { ltIn(true); later(left, function () { ltOut(false); }); }
+            else if (since < delay) { later(delay - since, function () { ltIn(false); }); later(delay - since + LT_HOLD, function () { ltOut(false); }); }
+          } else {
+            later(delay, function () { ltIn(false); });
+            later(delay + LT_HOLD, function () { ltOut(false); });
+          }
+        }
+      } else if (name === 'paused') {
+        ltOut(instant);
+        tagSet(msg.cornerTag !== false, instant);
+      } else {
+        ltOut(instant);
+        tagSet(false, instant);
+      }
+    }
+    cur = { seq: msg.seq, scene: name, full: isFull, msg: msg };
+  }
+
+  function onMatch(msg) {
+    M.match = msg.match || M.match;
+    if (!M.match.teams) M.match.teams = { A: {}, B: {} };
+    if (msg.breakTitle) M.breakTitle = msg.breakTitle;
+    if (msg.graphics) M.graphics = msg.graphics;
+    // a card on air picks up new score / names straight away
+    if (cur.full && cards[cur.scene] && cards[cur.scene].classList.contains('on') && (cur.scene === 'break' || cur.scene === 'ending')) {
+      if (cur.scene === 'break') fillBreak(); else fillEnding();
+      fitCard(cur.scene);
+    }
+    field(tag, 'headline').textContent = headline();
+  }
+
+  function handle(msg) {
+    if (!msg || typeof msg !== 'object') return;
+    if (msg.type === 'match') onMatch(msg);
+    else if (msg.type === 'scene') onScene(msg);
+  }
+
+  // ------------------------------------------------------------ "covered" back to the helper
+  function ack(seq) {
+    if (PREVIEW) { try { window.parent.postMessage({ type: 'asl-break-ack', seq: seq, phase: 'covered' }, location.origin); } catch (_) { /* no parent */ } return; }
+    try {
+      var x = new XMLHttpRequest();
+      x.open('POST', 'graphics/ack', true);
+      x.setRequestHeader('Content-Type', 'application/json');
+      x.send(JSON.stringify({ seq: seq, phase: 'covered' }));
+    } catch (_) { /* the helper falls back to its own timing */ }
+  }
+
+  // The display font is measured before it has loaded on a cold start:
+  // once it is in, whatever is on screen is fitted again.
+  function refit() {
+    if (cur.full && cards[cur.scene] && cards[cur.scene].classList.contains('on')) fitCard(cur.scene);
+    if (lt.classList.contains('on')) fitText(field(lt, 'name'), 34);
+  }
+  try {
+    if (document.fonts && document.fonts.load) {
+      document.fonts.load('700 100px "ASL Display"').then(refit, function () {});
+      if (document.fonts.addEventListener) document.fonts.addEventListener('loadingdone', refit);
+    }
+  } catch (_) { /* older browser: the fallback font is narrower, so text still fits */ }
+
+  // ------------------------------------------------------------ wiring
+  if (PREVIEW) {
+    window.addEventListener('message', function (e) {
+      var d = e.data;
+      if (e.origin === location.origin && d && d.source === 'asl-break-preview') handle(d.msg);
+    });
+    try { window.parent.postMessage({ type: 'asl-break-ready' }, location.origin); } catch (_) { /* no parent */ }
+  } else {
+    var es = null;
+    var connect = function () {
+      try { es = new EventSource('events'); } catch (_) { setTimeout(connect, 2000); return; }
+      es.onmessage = function (e) { var d; try { d = JSON.parse(e.data); } catch (_) { return; } handle(d); };
+      // EventSource reconnects by itself; what is on screen stays until the helper says otherwise
+    };
+    connect();
+  }
+  window.__aslBreak = { handle: handle, state: function () { return { seq: cur.seq, scene: cur.scene, cover: coverState, covered: coverFull, caption: lt.classList.contains('on'), tag: tag.classList.contains('on'),
+    captionText: lt.classList.contains('on') ? [field(lt, 'headline').textContent, field(lt, 'name').textContent, field(lt, 'sub').textContent].join(' | ') : '',
+    cardText: cur.full && cards[cur.scene] ? cards[cur.scene].innerText.replace(/\s+/g, ' ').trim() : '' }; } };
+})();
+</script>
+</body>
+</html>

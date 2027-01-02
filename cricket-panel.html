@@ -4737,6 +4737,17 @@
 
     </div>
 
+    <!-- 🎞️ Match Break Highlights: its own page (its own tab), so nothing in
+         it can touch scoring here. It plays this match's clips out through
+         vMix via the Clipper Helper above. -->
+    <div class="card" id="card-break-highlights">
+      <h2>🎞️ Match Break Highlights</h2>
+      <button class="full small primary" id="open-break-highlights-btn">Open Match Break Highlights ↗</button>
+      <div style="font-size:11px; opacity:.6; margin-top:6px;">
+        Lunch, tea, drinks, innings break or rain: pick this match's clips and play them out through vMix with AllSportsLive graphics (and licensed music if you want). Opens in its own tab — scoring here carries on untouched. Needs the Clipper Helper above and vMix on this PC.
+      </div>
+    </div>
+
     <div class="card" id="card-milestone-trigger">
       <h2>⚡ Manual Milestone Trigger</h2>
       <button class="full small" data-milestone="POWERPLAY_END">Powerplay Over</button>
@@ -15799,6 +15810,12 @@ document.getElementById('copy-led-link').addEventListener('click', () => {
 document.getElementById('open-led-btn').addEventListener('click', () => {
   const url = document.getElementById('led-link').value;
   if(url) window.open(url, '_blank');
+});
+// 🎞️ Match Break Highlights — one tab per match, reused if it is open already.
+document.getElementById('open-break-highlights-btn').addEventListener('click', () => {
+  const id = currentMatchId();
+  if(!id){ toast('Set the Match ID first'); return; }
+  window.open('/cricket-break-highlights?room=' + encodeURIComponent(id), 'asl-break-highlights-' + id);
 });
 
 /* Real-time push: debounced to ~40ms so text/colour edits feel instant on
