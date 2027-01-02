@@ -704,6 +704,22 @@ const cmd = (c, extra) => api('POST', '/command', Object.assign({ cmd: c, contro
   ok('…the page back within that moment (vMix reloading it, a Clipper Helper restart): PLAY carries on and goes on air', r.status === 200 && status().playout.onAir === true && emu.overlays[4] === gKey, r.json && (r.json.message || r.json.error));
   await cmd('stop');
   await cmd('return-live');
+  // RETURN TO LIVE with no live input chosen and none noted at PLAY (a show restored from disk):
+  // Program already shows the operator's own camera, so that is the live picture — no error
+  r = await cmd('return-break');   // the break card, over the live camera
+  ok('(the break card is on air over the camera)', r.status === 200 && emu.active === cam.key && emu.overlays[4] === gKey, r.json && (r.json.message || r.json.error));
+  eng()._test.play.pre = null;
+  const logL = emu.log.length;
+  r = await cmd('return-live');
+  ok('RETURN TO LIVE with no live input chosen: the camera already on Program is kept — no "which input?" error', r.status === 200 && emu.active === cam.key && !status().playout.onAir && !emu.overlays[4], [r.json && (r.json.message || r.json.error), emu.log.slice(logL).map((l) => l.fn)]);
+  // …and with no live picture known at all (vMix put the graphics input itself on Program): it
+  // never gets stuck — the highlights leave, Program is left as it is, and the operator is told
+  r = await cmd('return-break');
+  emu.active = gKey;
+  eng()._test.play.pre = null;
+  r = await cmd('return-live');
+  ok('RETURN TO LIVE with no live picture anywhere: still ends the show (graphics off, mode free), says to pick the live input', r.status === 200 && r.json.warning === true && /Live camera input/.test(r.json.message) && !status().playout.onAir && !emu.overlays[4] && phase() === 'idle', r.json);
+  emu.active = cam.key;
 
   // ================================================================ G
   head('G · the Clipper Helper restarts mid-show');

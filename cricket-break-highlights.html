@@ -208,7 +208,9 @@ input[type=range]:disabled { opacity: .4; }
 .notes { margin-top: 12px; display: flex; flex-direction: column; gap: 6px; }
 .note { padding: 8px 12px; border-radius: 10px; font-size: 12.5px; background: var(--card2); color: var(--dim); }
 .note.warn { background: rgba(255,159,10,.12); color: #ffe2b8; }
-.note.err { background: rgba(255,69,58,.1); color: #ffd1cc; }
+.note.err { background: rgba(255,69,58,.1); color: #ffd1cc; display: flex; align-items: flex-start; gap: 10px; }
+.note-x { margin-left: auto; flex: none; padding: 0 6px; border: 0; background: none; color: inherit; opacity: .7; font-size: 13px; line-height: 1.4; cursor: pointer; }
+.note-x:hover { opacity: 1; }
 
 /* music */
 .tracks { display: flex; flex-direction: column; gap: 6px; margin: 10px 0; }
@@ -478,7 +480,9 @@ input[type=range]:disabled { opacity: .4; }
   })();
   const ACTIVE_KEY = 'aslBreakActive:' + MATCH_ID;
 
+  const ERR_SHOW_MS = 2 * 60 * 1000;   // an error note goes by itself after this
   const S = {
+    errHidden: (() => { try { return Number(localStorage.getItem('asl-hl-err-hidden')) || 0; } catch (_) { return 0; } })(),
     live: null,
     clips: [], byId: new Map(), clipsErr: '',
     media: {},            // id → { status, progress }
@@ -501,9 +505,12 @@ input[type=range]:disabled { opacity: .4; }
   function el(tag, cls, text) { const e = document.createElement(tag); if (cls) e.className = cls; if (text != null) e.textContent = text; return e; }
   function mmss(ms) { const s = Math.max(0, Math.round((ms || 0) / 1000)); return Math.floor(s / 60) + ':' + String(s % 60).padStart(2, '0'); }
   function toast(msg, bad) {
-    const t = el('div', bad ? 'err' : '', msg);
-    $('toast').appendChild(t);
-    setTimeout(() => t.remove(), bad ? 6500 : 3200);
+    // the same message again (a button pressed twice) keeps the one on screen longer, never stacks
+    const same = [...$('toast').children].find((c) => c.textContent === String(msg));
+    const t = same || el('div', bad ? 'err' : '', msg);
+    if (!same) $('toast').appendChild(t);
+    clearTimeout(t._gone);
+    t._gone = setTimeout(() => t.remove(), bad ? 6500 : 3200);
   }
   function debounce(fn, ms) { let t = null; const f = (...a) => { clearTimeout(t); t = setTimeout(() => { t = null; fn(...a); }, ms); }; f.flush = (...a) => { if (t) { clearTimeout(t); t = null; return fn(...a); } }; f.cancel = () => { clearTimeout(t); t = null; }; f.pending = () => !!t; return f; }
   function kindOf(clip) { return Labels.describe(clip).kind; }
@@ -1089,7 +1096,16 @@ input[type=range]:disabled { opacity: .4; }
     if (ok && vmixOk && !st.graphics.inputKey) add('warn', 'The graphics input is not in vMix yet — press “Add graphics input to vMix” in section 8.');
     else if (ok && vmixOk && st.graphics.inputKey && !st.graphics.pageConnected) add('warn', 'vMix has the graphics input but it is not showing the page yet — check the input is “ASL Highlights Graphics” and reload it in vMix (right-click → Reload). Until it shows, nothing goes on air.');
     if (ok && st.graphics.overlayBusyBy && !onAir) add('warn', 'Overlay channel ' + st.graphics.overlayChannel + ' is showing “' + st.graphics.overlayBusyBy + '” — choose a free overlay channel in section 8.');
-    if (p && p.errors && p.errors.length) for (const e of p.errors.slice(0, 3)) add('err', new Date(e.at).toLocaleTimeString() + ' — ' + e.text);
+    // errors: each has its ✕, and goes by itself after a couple of minutes
+    const seenText = new Set();
+    const errs = (p && p.errors || []).filter((e) => e.at > S.errHidden && Date.now() - e.at < ERR_SHOW_MS && !seenText.has(e.text) && seenText.add(e.text)).slice(0, 3);
+    for (const e of errs) {
+      const n = add('err', new Date(e.at).toLocaleTimeString() + ' — ' + e.text);
+      const x = el('button', 'note-x', '✕');
+      x.title = 'Hide';
+      x.addEventListener('click', () => { S.errHidden = Math.max(S.errHidden, e.at); try { localStorage.setItem('asl-hl-err-hidden', String(S.errHidden)); } catch (_) { /* private mode */ } renderDock(); });
+      n.appendChild(x);
+    }
   }
   function tickProgress() {
     const p = S.hs && S.hs.playout;
@@ -1118,7 +1134,7 @@ input[type=range]:disabled { opacity: .4; }
       const seen = ['next', 'previous', 'replay', 'skip'].includes(cmd) && S.hs && S.hs.playout && Number.isInteger(S.hs.playout.index) && S.hs.playout.index >= 0 ? { at: S.hs.playout.index } : {};
       const r = await helper('/highlights/command', { body: Object.assign({ cmd, controllerId: CONTROLLER, matchId: MATCH_ID }, seen, extra || {}), timeout: cmd === 'play' ? 60000 : 30000 });
       if (r.state) onStatus(r.state);
-      if (r.message && !r.ignored) toast(r.message);
+      if (r.message && !r.ignored) toast(r.message, !!r.warning);
       else if (r.ignored && r.message) toast(r.message);
     } catch (err) {
       if (err.data && err.data.state) onStatus(err.data.state);

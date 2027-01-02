@@ -1001,11 +1001,18 @@ function createBreakHighlights(deps) {
   }
   async function returnLive() {
     const s = await vstate();
-    const target = liveTargetKey(s);
-    if (!target) throw Object.assign(new Error('Which vMix input is the live picture? Pick the "Live camera input" in the vMix section, then press again.'), { code: 'NO_LIVE_INPUT' });
+    // no live input chosen and none noted at PLAY: if Program already shows one of the operator's
+    // own inputs (not a highlights clip, not the graphics), that is the live picture — stay on it
+    const tempKeys = new Set([...play.temp.values()].map((t) => t.key));
+    const onProgram = s && s.activeKey && s.byKey.get(s.activeKey);
+    const ownOnProgram = onProgram && !tempKeys.has(s.activeKey) && s.activeKey !== settings.graphicsInputKey && !String(onProgram.title || '').startsWith(TEMP_PREFIX) ? s.activeKey : null;
+    const target = liveTargetKey(s) || ownOnProgram;
+    // RETURN TO LIVE never gets stuck: with no live picture known at all, the highlights still leave
+    // (graphics off, their inputs gone) and Program is left as it is for the operator to choose
     await leaveTo(target, false);
     await restoreOverlay();
     endSession();
+    return target ? null : 'The highlights are off air. No live camera input is chosen, so vMix Program was left as it is — pick the "Live camera input" in the vMix section for next time.';
   }
   async function returnBreak() {
     const s = await vstate();
@@ -1268,8 +1275,9 @@ function createBreakHighlights(deps) {
           return { message: 'Stopped — the match-break graphic is on air' };
         case 'return-live':
           if (!play.onAir) { play.stopping = false; if (gfx.last.scene !== 'clear') scene('clear'); return { message: 'Live — the highlights never went on air' }; }
-          try { await returnLive(); } finally { play.stopping = false; }
-          return { message: 'Back to the live broadcast' };
+          let note = null;
+          try { note = await returnLive(); } finally { play.stopping = false; }
+          return { message: note || 'Back to the live broadcast', warning: !!note };
         case 'return-break':
           try { await returnBreak(); } finally { play.stopping = false; }
           return { message: settings.breakSource === 'input' ? 'Back to the match-break graphics' : 'The match-break graphic is on air' };
