@@ -745,6 +745,9 @@ const HID = { u1: `${ROOM}_SIX_1798800001000`, u3: `${ROOM}_WICKET_1798800003000
     await until(async () => /Finished — break graphic on air/.test(await txt('#phase')), 12000, 'finished');
     ok('…then the break card (the show ended by itself)', (await gstate()).scene === 'break');
     ok('the operator sees why clip 5 did not play', /Clip 5 skipped — /.test(await txt('#notes')) && await op.$eval(li('u7'), (e) => e.classList.contains('failed') && /⚠/.test(e.innerText)), await txt('#notes'));
+    await op.click('#notes .note.err .note-x');
+    await untilOk(async () => !/Clip 5 skipped — /.test(await txt('#notes')), 3000);
+    ok('…and ✕ hides that error note (it does not come back)', !/Clip 5 skipped — /.test(await txt('#notes')), await txt('#notes'));
     ok('…the clip on no PC and not on the website was never played or downloaded', hitsOf('u7') === 0 && !inputOf('u7'));
     await op.click('#b-live');
     await until(async () => (await txt('#air')) === 'PREVIEW ONLY' && emu.active === cam.key && !emu.overlays[4], 8000, 'live again');
